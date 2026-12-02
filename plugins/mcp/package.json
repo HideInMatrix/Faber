@@ -13,6 +13,6 @@
     "@micromatrix/pi-body": "0.1.0",
     "@micromatrix/plugin-kit": "0.1.0",
     "@modelcontextprotocol/sdk": "1.32.1",
-    "cross-spawn": "7.0.6"
+    "cross-spawn": "7.1.0"
   }
 }

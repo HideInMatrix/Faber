@@ -1,6 +1,6 @@
 {
   "name": "faber-workbench",
-  "version": "1.12.0",
+  "version": "1.12.1",
   "private": true,
   "type": "module",
   "packageManager": "npm@11",
@@ -39,7 +39,7 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "0.87.1",
     "@earendil-works/pi-coding-agent": "0.87.1",
-    "@hideinmatrix/computer-use": "0.10.0",
+    "@hideinmatrix/computer-use": "0.10.2",
     "@modelcontextprotocol/sdk": "1.32.1"
   },
   "devDependencies": {
@@ -55,10 +55,12 @@
     "vue-tsc": "3.3.12"
   },
   "overrides": {
-    "minimatch": "11.0.4",
+    "cross-spawn": "7.1.0",
+    "minimatch": "11.0.8",
     "picomatch": "$picomatch",
     "source-map-js": "1.2.2",
     "undici": "8.12.2",
+    "ws": "8.23.0",
     "zod": "4.6.7"
   }
 }
