@@ -3,21 +3,42 @@ import { t } from '../composables/useLocale'
 
 import RuntimeEditor from './services/RuntimeEditor.vue'
 import { useRuntimeManager } from '../composables/useRuntimeManager'
+import { computed } from 'vue'
+import { Play, Square } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 
 const manager = useRuntimeManager()
+const runtimeTone = computed(() => {
+  if (manager.ready.value && manager.runtime.value?.exit_reason && !manager.running.value) return 'danger'
+  if (manager.lifecycleAction.value || manager.runtime.value?.network_warning && manager.running.value) return 'warning'
+  return manager.running.value ? 'success' : undefined
+})
+const runtimeLabel = computed(() => {
+  if (!manager.ready.value) return t('加载中')
+  if (manager.lifecycleAction.value === 'stop') return t('停止中…')
+  if (manager.lifecycleAction.value === 'start') return t('启动中…')
+  if (manager.running.value) return t(manager.runtime.value?.network_warning ? '运行中 · 公网异常' : '运行中')
+  return t(manager.runtime.value?.exit_reason ? '异常' : '已停止')
+})
 </script>
 
 <template>
-  <section class="grid w-full min-w-0 gap-5">
-    <header class="flex min-h-8 items-center justify-between gap-4">
-      <h1 class="m-0 text-xl leading-7 font-medium tracking-[-0.02em]">Runtime</h1>
-      <span role="status" :class="['rounded-full px-2.5 py-1 text-xs font-medium', manager.running.value ? 'bg-success/10 text-success' : 'bg-secondary text-muted-foreground']">
-        {{ manager.ready.value ? (manager.lifecycleAction.value === 'stop' ? t("停止中…") : manager.running.value ? (manager.runtime.value?.network_warning ? t("运行中 · 公网异常") : t("运行中")) : t("已停止")) : t("加载中") }}
-      </span>
+  <section class="w-full min-w-0">
+    <header class="qc-page-head">
+      <div>
+        <div class="flex flex-wrap items-center gap-3"><h1 class="qc-page-title">Runtime</h1><span class="qc-badge" :data-tone="runtimeTone" role="status">{{ runtimeLabel }}</span></div>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t('配置本机运行服务与远程连接。') }}</p>
+      </div>
+      <div v-if="manager.ready.value" class="flex flex-wrap items-center gap-2">
+        <Button variant="outline" :disabled="manager.busy.value || manager.lifecycleBusy.value || manager.locked.value" @click="manager.saveRuntime">{{ t('保存设置') }}</Button>
+        <Button :variant="manager.running.value || manager.lifecycleAction.value === 'start' ? 'destructiveOutline' : 'default'" :disabled="manager.busy.value || manager.lifecycleAction.value === 'stop'" @click="manager.toggleRunning">
+          <Square v-if="manager.running.value || manager.lifecycleAction.value === 'start'" :size="16" aria-hidden="true" /><Play v-else :size="16" aria-hidden="true" />
+          {{ manager.lifecycleAction.value === 'stop' ? t('停止中…') : manager.lifecycleAction.value === 'start' ? t('取消启动') : manager.running.value ? t('停止 Runtime') : t('启动 Runtime') }}
+        </Button>
+      </div>
     </header>
-    <p v-if="manager.runtime.value?.exit_reason" role="alert" class="rounded-lg border border-destructive/20 bg-destructive/5 p-3 whitespace-pre-wrap text-sm leading-6 text-destructive [overflow-wrap:anywhere]">{{ manager.runtime.value.exit_reason }}</p>
-    <p v-if="manager.runtime.value?.network_warning" role="status" class="whitespace-pre-wrap text-xs text-muted-foreground">{{ manager.runtime.value.network_warning }}</p>
+    <p v-if="manager.runtime.value?.exit_reason" role="alert" class="mb-4 rounded-lg border border-destructive/20 bg-destructive/5 p-3 whitespace-pre-wrap text-sm leading-6 text-destructive [overflow-wrap:anywhere]">{{ manager.runtime.value.exit_reason }}</p>
+    <p v-if="manager.runtime.value?.network_warning" role="status" class="mb-4 whitespace-pre-wrap text-xs text-muted-foreground">{{ manager.runtime.value.network_warning }}</p>
 
     <div v-if="!manager.ready.value" class="flex min-h-72 flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">
       <template v-if="manager.initializationError.value">
@@ -32,10 +53,6 @@ const manager = useRuntimeManager()
       v-if="manager.ready.value"
       v-model:draft="manager.draft.value"
       :locked="manager.locked.value"
-      :busy="manager.busy.value"
-      :lifecycle-busy="manager.lifecycleBusy.value"
-      :lifecycle-action="manager.lifecycleAction.value"
-      :selected-running="manager.running.value"
       :copied-url="manager.copiedUrl.value"
       :runtime-url="manager.runtimeUrl.value"
       :network-providers="manager.networkProviders.value"
@@ -43,9 +60,7 @@ const manager = useRuntimeManager()
       :project-memory-editable="manager.projectMemoryEditable.value"
       @choose-workspace="manager.chooseWorkspace"
       @copy-url="manager.copyUrl"
-      @save="manager.saveRuntime"
       @set-project-memory="manager.setProjectMemory"
-      @toggle-running="manager.toggleRunning"
     />
   </section>
 </template>

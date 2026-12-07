@@ -1,14 +1,22 @@
 <script setup lang="ts">
 import { t } from './composables/useLocale'
 
-import { onMounted, onBeforeUnmount } from 'vue'
+import { computed, onMounted, onBeforeUnmount, provide, ref, watch } from 'vue'
+import { ChevronRight, Moon, Sun } from '@lucide/vue'
 import { useAppUpdater } from './composables/useAppUpdater'
-import { RouterView } from 'vue-router'
+import { RouterView, useRoute } from 'vue-router'
+import { darkAppearance, toggleAppearance } from './composables/useAppearance'
+import { approvalModalActive } from './components/ui/drawer/context'
 import { Toaster } from 'vue-sonner'
 import 'vue-sonner/style.css'
 import { Button } from '@/components/ui/button'
 import AppSidebar from './components/AppSidebar.vue'
 import { usePermissionRequests } from './composables/usePermissionRequests'
+
+const route = useRoute()
+const workBody = ref<HTMLElement | null>(null)
+const pageName = computed(() => ({ runtime: 'Runtime', plugins: t('插件'), logs: t('运行日志'), about: t('关于') })[String(route.name) as 'runtime' | 'plugins' | 'logs' | 'about'] ?? 'Runtime')
+watch(() => route.name, () => { if (workBody.value) workBody.value.scrollTop = 0 })
 
 const updater = useAppUpdater()
 let updateTimer: ReturnType<typeof setInterval> | undefined
@@ -27,15 +35,25 @@ const {
   permissionLabel,
   respondPermission,
 } = usePermissionRequests()
+provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.value)))
 </script>
 
 <template>
-  <div class="flex h-screen bg-background">
+  <div class="qc-shell">
     <AppSidebar />
-
-    <main class="min-w-0 flex-1 overflow-auto">
-      <div class="mx-auto flex min-h-full w-full max-w-none flex-col px-3 py-4 max-[1050px]:px-2.5 max-[1050px]:py-3">
-        <RouterView />
+    <main class="qc-work">
+      <header class="qc-top">
+        <div class="flex min-w-0 items-center gap-2 text-sm">
+          <span class="text-muted-foreground">{{ t('工作台') }}</span>
+          <ChevronRight :size="14" class="text-muted-foreground" aria-hidden="true" />
+          <strong class="font-semibold">{{ pageName }}</strong>
+        </div>
+        <Button variant="ghost" size="icon" :aria-label="t(darkAppearance ? '切换为浅色' : '切换为深色')" :title="t(darkAppearance ? '切换为浅色' : '切换为深色')" @click="toggleAppearance">
+          <Sun v-if="darkAppearance" :size="16" aria-hidden="true" /><Moon v-else :size="16" aria-hidden="true" />
+        </Button>
+      </header>
+      <div ref="workBody" class="qc-work-body">
+        <div class="qc-page"><RouterView /></div>
       </div>
     </main>
   </div>

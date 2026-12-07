@@ -50,16 +50,14 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
 </script>
 
 <template>
-  <section class="grid w-full gap-5">
-    <header class="flex min-h-8 items-center justify-between gap-4">
+  <section class="w-full">
+    <header class="qc-page-head">
       <div>
-        <h1 class="m-0 text-xl leading-7 font-medium tracking-[-0.02em]">{{ t("运行日志") }}</h1>
-        <p class="mt-[3px] mb-0 text-xs leading-[18px] text-muted-foreground">{{ t("查看 MCP Server 与网络提供商的实时运行输出。") }}</p>
+        <h1 class="qc-page-title">{{ t("运行日志") }}</h1>
+        <p class="mt-1 text-sm text-muted-foreground">{{ t("查看 MCP Server 与网络提供商的实时运行输出。") }}</p>
       </div>
       <Button
-        variant="outline"
-        size="sm"
-        class="text-destructive hover:bg-destructive/10 hover:text-destructive"
+        variant="destructiveOutline"
         :disabled="clearing || logs.length === 0"
         @click="clearLogs"
       >

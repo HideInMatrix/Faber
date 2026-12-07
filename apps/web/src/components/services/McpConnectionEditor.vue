@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
+import SideDrawer from '@/components/ui/drawer/SideDrawer.vue'
 import { Button } from '@/components/ui/button'
 import { Trash2 } from '@lucide/vue'
 import { FormField, FormGrid } from '@/components/ui/form'
@@ -145,16 +146,19 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
 </script>
 
 <template>
-  <section class="mt-3 rounded-xl border border-border bg-card p-4">
-    <h3 class="mb-3 text-sm font-medium">{{ t(initial ? '编辑 MCP 服务' : '添加 MCP 服务') }}</h3>
+  <SideDrawer :title="t(initial ? '编辑 MCP 服务' : '添加 MCP 服务')" :busy="busy" @close="emit('cancel')">
     <p v-if="locked" class="mb-3 text-xs text-muted-foreground">{{ t('请先停止 Runtime，再编辑或测试服务。') }}</p>
     <p v-if="loading" class="mb-3 text-xs text-muted-foreground">{{ t('正在读取已保存的配置…') }}</p>
     <div v-if="loadError" class="mb-3 text-xs"><p role="alert" class="text-destructive">{{ loadError }}</p><Button size="sm" variant="outline" @click="load">{{ t('重新加载配置') }}</Button></div>
     <fieldset :disabled="locked || busy || loading || Boolean(loadError)" class="disabled:opacity-60">
+      <h3 class="mb-3 text-sm font-semibold">{{ t('基本信息') }}</h3>
       <FormGrid>
         <FormField :label="t('名称')" span="2"><input v-model="draft.name" :placeholder="t('文档服务')" type="text" /></FormField>
         <FormField :label="t('启动方式')" span="2"><select v-model="draft.startup"><option value="on_demand">{{ t('按需启动') }}</option><option value="on_start">{{ t('随 Runtime 启动') }}</option></select><p class="mt-1 text-xs text-muted-foreground">{{ t('按需启动时，AI 先搜索能力，再连接所需服务；搜索本身不会启动服务。') }}</p></FormField>
         <FormField :label="t('用途说明（可选）')" span="2"><textarea v-model="draft.description" maxlength="2048" :placeholder="t('例如：读取 Figma 设计稿、导出图片。首次连接前也能按用途搜索到服务。')" class="min-h-16" /></FormField>
+      </FormGrid>
+      <h3 class="mb-3 mt-6 border-t border-border pt-4 text-sm font-semibold">{{ t('连接设置') }}</h3>
+      <FormGrid>
         <FormField :label="t('传输')" :span="remote ? '1' : '2'"><select v-model="draft.transport"><option value="http">Streamable HTTP</option><option value="sse">{{ t('HTTP + SSE（旧版）') }}</option><option value="stdio">{{ t('stdio · 本地子进程') }}</option></select></FormField>
         <template v-if="remote">
           <FormField :label="t('认证')"><select v-model="draft.auth"><option value="none">{{ t('无认证') }}</option><option value="bearer">Bearer Token</option><option value="api_key">API Key</option><option value="oauth">{{ t('OAuth 浏览器授权') }}</option></select></FormField>
@@ -188,7 +192,7 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
             <div class="col-span-2 space-y-2"><span class="text-[11px] font-medium">{{ t('环境变量') }}</span><InputGroup v-for="(row,index) in env" :key="index"><InputGroupInput v-model="row.name" :aria-label="t('环境变量名称')" placeholder="API_KEY" type="text" /><InputGroupInput v-model="row.value" :aria-label="t('环境变量值')" class="border-l border-input" :placeholder="row.reference ? '${' + row.reference + '}' : t('值')" type="text" /><InputGroupButton :aria-label="t('移除')" @click="row.reference && removedEnv.add(row.reference); env.splice(index,1)"><Trash2 :size="15" /></InputGroupButton></InputGroup><Button variant="outline" size="sm" @click="env.push({name:'',value:'',reference:''})">{{ t('添加环境变量') }}</Button></div>
           </template>
         </template>
-        <details class="col-span-2 text-xs"><summary class="cursor-pointer">{{ t('高级配置') }}</summary><FormGrid class="mt-3">
+        <details class="qc-fold col-span-2 text-sm"><summary>{{ t('高级配置') }}</summary><FormGrid class="mt-3">
           <FormField label="ID" span="2"><input v-model="draft.id" :disabled="Boolean(initial)" type="text" /></FormField>
           <label class="col-span-2 flex items-center gap-2"><input type="checkbox" :checked="advanced" @change="toggleAdvanced" />{{ t('使用高级 JSON 配置') }}</label>
           <template v-if="advanced"><FormField v-if="!remote" :label="t('参数 JSON 数组')" span="2"><textarea v-model="argsJson" class="h-20" /></FormField><FormField v-if="!remote" :label="t('环境变量引用 JSON')" span="2"><textarea v-model="envJson" class="h-20" /></FormField><FormField v-if="remote" :label="t('Header 引用 JSON')" span="2"><textarea v-model="headersJson" class="h-20" /></FormField></template>
@@ -197,7 +201,11 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
       </FormGrid>
       <p v-if="error" role="alert" class="mt-3 whitespace-pre-wrap break-words text-xs text-destructive">{{ error }}</p>
       <div v-if="result" role="status" class="mt-3 rounded-md border border-input p-3 text-xs"><p>{{ t('发现 {value0} 个工具。',{value0:result.length}) }}</p><ul class="mt-2 max-h-40 overflow-auto font-mono"><li v-for="name in result" :key="name">{{ name }}</li></ul></div>
-      <div class="mt-4 flex justify-end gap-2 border-t border-border pt-3.5"><Button size="sm" variant="outline" @click="emit('cancel')">{{ t('取消') }}</Button><Button size="sm" variant="outline" @click="perform('test')">{{ busy ? t('处理中…') : t('测试连接') }}</Button><Button size="sm" @click="perform('save')">{{ t('保存配置') }}</Button></div>
     </fieldset>
-  </section>
+    <template #footer="{ dismiss, closing }">
+      <Button variant="outline" :disabled="busy || closing" @click="dismiss">{{ t('取消') }}</Button>
+      <Button variant="outline" :disabled="closing || locked || busy || loading || Boolean(loadError)" @click="perform('test')">{{ busy ? t('处理中…') : t('测试连接') }}</Button>
+      <Button :disabled="closing || locked || busy || loading || Boolean(loadError)" @click="perform('save')">{{ t('保存配置') }}</Button>
+    </template>
+  </SideDrawer>
 </template>

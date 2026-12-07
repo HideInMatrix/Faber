@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Ellipsis, Monitor } from '@lucide/vue'
 import { t } from '../../composables/useLocale'
 
 import { computed, onMounted, ref } from 'vue'
@@ -15,6 +16,7 @@ const props = defineProps<{ locked?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const status = ref<ComputerUseStatusDto | null>(null)
 const busy = ref(false)
+const expanded = ref(false)
 const loadingError = ref('')
 const browserEndpoint = ref('')
 const browserMode = ref<'extension' | 'attach' | 'managed'>('extension')
@@ -130,16 +132,24 @@ defineExpose({ refresh: () => action(refresh) })
 </script>
 
 <template>
-  <section class="rounded-xl border border-border bg-card p-4" :aria-label="t('内置 Computer Use')">
-    <div class="flex items-center justify-between gap-4">
-      <div class="flex min-w-0 flex-wrap items-center gap-2">
-        <h2 class="m-0 text-sm font-medium">Computer Use</h2>
-        <span v-if="status?.enabled" role="status" class="rounded-md bg-secondary px-2 py-0.5 text-xs text-muted-foreground">{{ permissionLabel }}</span>
-        <span v-if="status?.enabled && !status.allowActions" class="text-xs text-muted-foreground">{{ t("旧配置只读") }}</span>
+  <tr class="qc-tall">
+    <td><div class="qc-identity">
+      <div class="qc-tile"><Monitor :size="16" aria-hidden="true" /></div>
+      <div class="min-w-0">
+        <strong class="font-semibold">Computer Use</strong>
+        <div class="text-xs text-muted-foreground">{{ status?.enabled ? permissionLabel : !status ? loadingError || t('正在读取配置…') : '' }}</div>
+        <div v-if="status?.enabled && !status.allowActions" class="text-xs text-muted-foreground">{{ t('旧配置只读') }}</div>
       </div>
+    </div></td>
+    <td><span class="qc-badge" :data-tone="status?.enabled ? 'success' : undefined">{{ t(!status ? loadingError ? '异常' : '加载中' : status.enabled ? '已启用' : '已停用') }}</span></td>
+    <td><div class="flex items-center justify-end gap-2">
+      <Button variant="ghost" size="icon" :aria-label="t('Computer Use 设置')" :title="t('Computer Use 设置')" :aria-expanded="expanded" aria-controls="computer-use-settings" @click="expanded = !expanded"><Ellipsis :size="16" aria-hidden="true" /></Button>
       <Switch :model-value="status?.enabled ?? false" :disabled="locked || !status || (!status.enabled && (!status.supported || !status.available || status.conflict))"
         :title="status?.running ? t('停止 Runtime 后可修改') : t('启用电脑控制工具')" :aria-label="t('启用内置 Computer Use')" @update:model-value="toggle" />
-    </div>
+    </div></td>
+  </tr>
+  <tr v-show="expanded"><td colspan="3" class="qc-detail-cell">
+    <section id="computer-use-settings" class="pb-3" :aria-label="t('内置 Computer Use')">
     <p v-if="!status" class="mt-3 text-xs text-muted-foreground">{{ loadingError || t("正在读取配置…") }}</p>
     <p v-else-if="!status.supported || !status.available || status.conflict" role="alert" class="mt-3 text-xs text-destructive">{{ status.conflict ? t("computer_use ID 已被占用，请先为外部 MCP 改名。") : t("原生 helper 缺失或系统不支持，请安装完整的桌面包。") }}</p>
     <div v-else-if="status.enabled" class="mt-3 space-y-3">
@@ -205,5 +215,6 @@ defineExpose({ refresh: () => action(refresh) })
         </div>
       </fieldset>
     </details>
-  </section>
+    </section>
+  </td></tr>
 </template>
