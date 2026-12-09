@@ -27,6 +27,27 @@ export function collectInstallers(bundleRoot, platform) {
   })
 }
 
+// Tauri 2.12 writes tar member names relative to its data directory, without
+// the "./" prefix used by dpkg-deb --build. Both represent the same installed
+// path. Match complete normalized paths, not suffixes or symlink targets.
+export function verifyLinuxPackageContents(listing) {
+  const files = new Map()
+  for (const line of listing.split(/\r?\n/)) {
+    const match = /^(-[rwxStTs-]{9})\s+\S+\s+\d+\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?\s+(.+)$/.exec(line.trimEnd())
+    if (!match) continue
+    const member = match[2].replace(/^\.\//, '').replace(/^\//, '')
+    if (member.split('/').some(part => !part || part === '.' || part === '..')) continue
+    if (files.has(member)) throw new Error('Duplicate Linux package resource: ' + member)
+    files.set(member, match[1])
+  }
+  for (const name of ['micromatrix-service', 'micromatrix-computer', 'cloudflared', 'automation/playwright-core/index.js', 'automation/faber-browser-extension/manifest.json']) {
+    const member = 'usr/lib/faber-runtime/' + name
+    const mode = files.get(member)
+    if (!mode) throw new Error('Missing Linux package resource: ' + member)
+    if (!name.includes('/') && mode[3] !== 'x') throw new Error('Linux package resource is not executable: ' + member)
+  }
+}
+
 export function sha256File(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex')
 }
@@ -53,10 +74,8 @@ export function packageArtifacts(root = process.cwd(), env = process.env) {
   const installers = collectInstallers(bundleRoot, process.platform)
   if (process.platform === 'linux') {
     // Inspect the actual installer, not just the staging tree.
-    const listing = execFileSync('dpkg-deb', ['--contents', installers[0]], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
-    for (const file of ['micromatrix-service', 'micromatrix-computer', 'cloudflared', 'automation/playwright-core/index.js', 'automation/faber-browser-extension/manifest.json']) {
-      if (!listing.split('\n').some(line => line.trimEnd().endsWith('/usr/lib/faber-runtime/' + file))) throw new Error('Missing Linux package resource: ' + file)
-    }
+    const listing = execFileSync('dpkg-deb', ['--contents', installers[0]], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, env: { ...env, LC_ALL: 'C', TZ: 'UTC' } })
+    verifyLinuxPackageContents(listing)
   }
   const updaterFiles = process.platform === 'darwin'
     ? readdirSync(path.join(bundleRoot, 'macos')).filter(name => name.endsWith('.app.tar.gz')).map(name => path.join(bundleRoot, 'macos', name))
