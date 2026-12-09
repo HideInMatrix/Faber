@@ -7,8 +7,8 @@ import { Button } from '@/components/ui/button'
 import { CheckField, FormField, FormGrid } from '@/components/ui/form'
 import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import type { NetworkProviderDto, RuntimeDraft } from '../../types'
-import PermissionModeField from './PermissionModeField.vue'
 import OAuthClientsField from './OAuthClientsField.vue'
+import PermissionModeField from './PermissionModeField.vue'
 
 const draft = defineModel<RuntimeDraft>('draft', { required: true })
 const tunnelTokenVisible = ref(false)
@@ -87,7 +87,7 @@ function onProjectMemoryChange(event: Event) {
       </div>
       <Button variant="outline" @click="emit('copyUrl', runtimeUrl)">
         <Check v-if="copiedUrl === runtimeUrl" :size="16" aria-hidden="true" /><Copy v-else :size="16" aria-hidden="true" />
-        {{ t(copiedUrl === runtimeUrl ? '已复制' : '复制地址') }}
+        {{ t(copiedUrl === runtimeUrl ? '完成' : '复制') }}
       </Button>
     </div>
     <div class="qc-pair">
@@ -220,9 +220,9 @@ function onProjectMemoryChange(event: Event) {
             </div>
           </FormField>
           <CheckField span="2"><input v-model="draft.remember_secrets" type="checkbox" /><span>{{ t("在本机保存网络令牌与 OAuth 密码") }}</span></CheckField>
-          <OAuthClientsField :locked="locked" />
         </FormGrid>
       </section>
     </div>
+    <OAuthClientsField class="mt-6" />
   </section>
 </template>

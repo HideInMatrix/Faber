@@ -17,10 +17,10 @@ npm run build:service
 ## CI 与发布
 
 - 当前 workflow 仅由 `v*` 标签 push 触发；先验证仓库、操作者、SemVer 标签及其与 `master` 的关系，再使用发行凭据。没有 master push 构建或手动预热入口。
-- Ubuntu 完成来源校验、类型检查、前端构建、分发校验和依赖漏洞检查。macOS ARM64、macOS Intel、Windows x64 使用共享前端产物，分别构建原生资源和安装包。
+- Ubuntu 完成来源校验、类型检查、前端构建、分发校验和依赖漏洞检查。macOS ARM64、macOS Intel、Windows x64、Linux x64 使用共享前端产物，分别构建原生资源和安装包。
 - Rust 缓存只恢复、不写入（`save-if: false`）；私有 npm 包不进入可复用公共缓存。release profile 保持 `opt-level = 2`、`lto = "off"`、`codegen-units = 16`，仅剥离 Rust 符号，不对 SEA 或 helper 通用 strip。
 - CI 需要只读 `COMPUTER_USE_PACKAGES_TOKEN`、Tauri 更新签名及固定 macOS 证书配置；证书身份与指纹、私钥密码等按 workflow 配置，不能提交到仓库。
-- 三平台全部成功后，校验签名、版本及校验和，再生成 `latest.json` 并发布。macOS 更新归档不是多余的安装包副本；不能为减小体积而删除。
+- 所有构建矩阵任务成功后，校验签名、版本及校验和，再生成 `latest.json` 并发布。macOS 更新归档不是多余的安装包副本；不能为减小体积而删除。
 
 ## 必须保留的文件
 
@@ -31,3 +31,5 @@ npm run build:service
 - `diagnostics/diagnose-windows-freeze.ps1`：手动采样工具，保留；旧事故说明的删除不表示事故已定位或修复。
 
 对外更新说明仅描述功能与修复，不记录 Computer Use 的内部实现及内部验证过程。
+
+Linux 只发布 Ubuntu / Debian 共用的 amd64 DEB 安装包，不发布 RPM 或 AppImage；不进入桌面自动更新清单，通过 Release 下载新版 DEB 更新。

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Ellipsis, Monitor } from '@lucide/vue'
+import { Copy, Ellipsis, Monitor, Package, Power, RefreshCw, Save, ShieldCheck, X } from '@lucide/vue'
 import { t } from '../../composables/useLocale'
 
 import { computed, onMounted, ref } from 'vue'
@@ -155,14 +155,14 @@ defineExpose({ refresh: () => action(refresh) })
     <div v-else-if="status.enabled" class="mt-3 space-y-3">
       <template v-if="status.platform === 'macos'">
         <div class="flex flex-wrap gap-2">
-          <Button v-if="!granted || status.permission?.screenRecording !== true" size="sm" :variant="granted ? 'outline' : 'default'" :disabled="busy || !status.allowActions || updateInstallationLocked" @click="requestPermission">{{ t("设置权限") }}</Button>
+          <Button v-if="!granted || status.permission?.screenRecording !== true" size="sm" :variant="granted ? 'outline' : 'default'" :disabled="busy || !status.allowActions || updateInstallationLocked" @click="requestPermission" :aria-label="t('设置权限')"><ShieldCheck :size="15" aria-hidden="true" />{{ t('授权') }}</Button>
           <Button size="sm" variant="outline" :disabled="busy || updateInstallationLocked" @click="action(() => check(false))">{{ t("重新检测") }}</Button>
         </div>
       </template>
       <template v-else>
         <Button size="sm" variant="outline" :disabled="busy || updateInstallationLocked" @click="action(() => check(false))">{{ t("重新检测") }}</Button>
       </template>
-      <Button v-if="!status.allowActions" size="sm" variant="outline" :disabled="locked" @click="toggle(true)">{{ t("启用控制动作（保留本机审批）") }}</Button>
+      <Button v-if="!status.allowActions" size="sm" variant="outline" :disabled="locked" @click="toggle(true)" :aria-label="t('启用控制动作（保留本机审批）')"><Power :size="15" aria-hidden="true" />{{ t('启用') }}</Button>
       <p v-if="loadingError || status.error" role="alert" class="whitespace-pre-wrap text-xs text-destructive">{{ loadingError || status.error }}</p>
     </div>
     <!-- Browser configuration is platform-independent; native support still gates desktop activation above. -->
@@ -176,8 +176,8 @@ defineExpose({ refresh: () => action(refresh) })
           <FormField :label="t('浏览器类型')"><select v-model="browserChannel" :aria-label="t('浏览器类型')" @change="browserDirty = true; action(readExtensionStatus, true)"><option value="chrome">Google Chrome</option><option value="msedge">Microsoft Edge</option></select></FormField>
           <p class="text-xs text-muted-foreground">{{ t("复用当前浏览器和登录状态，在目标标签页内操作，不移动系统鼠标或抢占其他窗口。") }}</p>
           <div class="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" @click="prepareExtension">{{ t("准备浏览器扩展") }}</Button>
-            <Button size="sm" variant="outline" @click="action(readExtensionStatus, true)">{{ t("刷新连接状态") }}</Button>
+            <Button size="sm" variant="outline" @click="prepareExtension" :aria-label="t('准备浏览器扩展')"><Package :size="15" aria-hidden="true" />{{ t('准备') }}</Button>
+            <Button size="sm" variant="outline" @click="action(readExtensionStatus, true)" :aria-label="t('刷新连接状态')"><RefreshCw :size="15" aria-hidden="true" />{{ t('刷新') }}</Button>
             <span role="status" :aria-label="t('扩展连接状态')" class="text-xs text-muted-foreground">{{ extensionStatus?.connected ? extensionStatus.paused ? t("已停止，在对话中说继续") : t("浏览器扩展已连接") : t("浏览器扩展未连接") }}</span>
           </div>
           <p v-if="extensionStatus?.reason" class="text-xs text-muted-foreground" role="status">{{ extensionStatus.reason }}</p>
@@ -185,7 +185,7 @@ defineExpose({ refresh: () => action(refresh) })
             <p>{{ t("首次安装：在浏览器地址栏打开下方地址，开启开发者模式，加载已解压的扩展并选择扩展目录。") }}</p>
             <FormField :label="t('扩展管理地址')"><input :value="extensionStatus.extensionsPage" readonly :aria-label="t('扩展管理地址')" /></FormField>
             <FormField :label="t('扩展目录')"><input :value="extensionStatus.extensionDirectory" readonly :aria-label="t('扩展目录')" /></FormField>
-            <Button size="sm" variant="outline" @click="copyExtensionPath">{{ t("复制扩展目录") }}</Button>
+            <Button size="sm" variant="outline" @click="copyExtensionPath" :aria-label="t('复制扩展目录')"><Copy :size="15" aria-hidden="true" />{{ t('复制') }}</Button>
             <p>{{ t("扩展安装后自动连接，意外断线自动重连；工具栏可查看状态和失败原因。主动停止后，在对话中告诉 AI“继续”即可恢复，无需点击浏览器按钮。") }}</p>
           </div>
         </template>
@@ -210,8 +210,8 @@ defineExpose({ refresh: () => action(refresh) })
         <p v-if="browserMode === 'attach'" class="text-xs text-muted-foreground">{{ t("仅连接已开启调试的独立 Chromium 浏览器；保存不启动浏览器或 Runtime。") }}</p>
         <p v-if="browserError" role="alert" :aria-label="t('浏览器配置错误')" class="whitespace-pre-wrap text-xs text-destructive">{{ browserError }}</p>
         <div class="flex gap-2">
-          <Button size="sm" :disabled="locked || !browserDirty" @click="saveBrowser()">{{ t("保存") }}</Button>
-          <Button size="sm" variant="outline" :disabled="locked || !status?.browser" @click="saveBrowser(true)">{{ t("关闭通道") }}</Button>
+          <Button size="sm" :disabled="locked || !browserDirty" @click="saveBrowser()" :aria-label="t('保存')"><Save :size="15" aria-hidden="true" />{{ t('保存') }}</Button>
+          <Button size="sm" variant="outline" :disabled="locked || !status?.browser" @click="saveBrowser(true)" :aria-label="t('关闭通道')"><X :size="15" aria-hidden="true" />{{ t('关闭') }}</Button>
         </div>
       </fieldset>
     </details>

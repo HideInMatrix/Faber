@@ -4,7 +4,7 @@ import { t } from '../composables/useLocale'
 import RuntimeEditor from './services/RuntimeEditor.vue'
 import { useRuntimeManager } from '../composables/useRuntimeManager'
 import { computed } from 'vue'
-import { Play, Square } from '@lucide/vue'
+import { Play, RefreshCw, Save, Square } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 
 const manager = useRuntimeManager()
@@ -30,10 +30,10 @@ const runtimeLabel = computed(() => {
         <p class="mt-1 text-sm text-muted-foreground">{{ t('配置本机运行服务与远程连接。') }}</p>
       </div>
       <div v-if="manager.ready.value" class="flex flex-wrap items-center gap-2">
-        <Button variant="outline" :disabled="manager.busy.value || manager.lifecycleBusy.value || manager.locked.value" @click="manager.saveRuntime">{{ t('保存设置') }}</Button>
+        <Button variant="outline" :disabled="manager.busy.value || manager.lifecycleBusy.value || manager.locked.value" @click="manager.saveRuntime" :aria-label="t('保存设置')"><Save :size="15" aria-hidden="true" />{{ t('保存') }}</Button>
         <Button :variant="manager.running.value || manager.lifecycleAction.value === 'start' ? 'destructiveOutline' : 'default'" :disabled="manager.busy.value || manager.lifecycleAction.value === 'stop'" @click="manager.toggleRunning">
           <Square v-if="manager.running.value || manager.lifecycleAction.value === 'start'" :size="16" aria-hidden="true" /><Play v-else :size="16" aria-hidden="true" />
-          {{ manager.lifecycleAction.value === 'stop' ? t('停止中…') : manager.lifecycleAction.value === 'start' ? t('取消启动') : manager.running.value ? t('停止 Runtime') : t('启动 Runtime') }}
+          {{ manager.lifecycleAction.value === 'stop' ? t('停止') : manager.lifecycleAction.value === 'start' ? t('取消') : manager.running.value ? t('停止') : t('启动') }}
         </Button>
       </div>
     </header>
@@ -44,7 +44,7 @@ const runtimeLabel = computed(() => {
       <template v-if="manager.initializationError.value">
         <p role="alert" class="max-w-xl whitespace-pre-wrap text-center text-destructive">{{ manager.initializationError.value }}</p>
         <p>{{ t("Runtime 与 Tunnel 尚未启动。") }}</p>
-        <Button variant="outline" size="sm" @click="manager.initialize">{{ t("重新加载配置") }}</Button>
+        <Button variant="outline" size="sm" @click="manager.initialize" :aria-label="t('重新加载配置')"><RefreshCw :size="15" aria-hidden="true" />{{ t('重载') }}</Button>
       </template>
       <span v-else>{{ manager.initializing.value ? t("正在加载配置（不会启动 Runtime）…") : t("等待本地控制服务…") }}</span>
     </div>

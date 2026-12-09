@@ -1,6 +1,7 @@
-# Faber v1.14.0
+# Faber v1.15.0
 
-- OAuth 支持 CIMD 和 DCR 动态客户端注册，扩展网页 MCP 客户端接入方式。
-- Runtime 新增 OAuth 客户端管理，支持生成、查看、复制和重置客户端凭证，以及配置授权回调地址。
-- 客户端凭证与 OAuth 授权密码独立，重启 Runtime 后保留已注册的客户端。
-- 精简 Runtime 设置页的辅助说明，保留原有设置及权限控制。
+- 新增 Ubuntu / Debian amd64 桌面版（DEB），支持 X11 桌面操作。
+- 更新 Computer Use 组件至 0.11.1。
+- OAuth 自动注册客户端独立整行展示，重定向地址可折叠；移除手动预注册功能。
+- 精简各页面操作按钮，采用简短文案与图标。
+- Linux 版本通过 Release 下载新版 DEB 安装包进行更新，暂不支持 Wayland。

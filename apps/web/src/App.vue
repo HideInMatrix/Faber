@@ -2,7 +2,7 @@
 import { t } from './composables/useLocale'
 
 import { computed, onMounted, onBeforeUnmount, provide, ref, watch } from 'vue'
-import { ChevronRight, Moon, Sun } from '@lucide/vue'
+import { Check, ChevronRight, Moon, ShieldCheck, Sun, X } from '@lucide/vue'
 import { useAppUpdater } from './composables/useAppUpdater'
 import { RouterView, useRoute } from 'vue-router'
 import { darkAppearance, toggleAppearance } from './composables/useAppearance'
@@ -103,9 +103,9 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
       <p class="mt-3 mb-0 text-[10px] leading-[15px] text-muted-foreground">{{ t("“仅允许本次”只作用于当前调用；“本次客户端会话允许”只放行当前 OAuth/认证会话的同类权限，并在 Runtime 停止时清空。审批模式不是操作系统沙箱。") }}</p>
 
       <footer class="mt-4 flex justify-end gap-2">
-        <Button variant="outline" size="sm" class="min-w-[88px]" :disabled="permissionResponding" @click="respondPermission('deny')">{{ t("拒绝") }}</Button>
-        <Button variant="outline" class="min-w-[104px]" size="sm" :disabled="permissionResponding" @click="respondPermission('once')">{{ t("仅允许本次") }}</Button>
-        <Button class="min-w-[128px]" size="sm" :disabled="permissionResponding" @click="respondPermission('session')">{{ t("本次客户端会话允许") }}</Button>
+        <Button variant="outline" size="sm" class="min-w-[88px]" :disabled="permissionResponding" @click="respondPermission('deny')" :aria-label="t('拒绝')"><X :size="15" aria-hidden="true" />{{ t('拒绝') }}</Button>
+        <Button variant="outline" class="min-w-[104px]" size="sm" :disabled="permissionResponding" @click="respondPermission('once')" :aria-label="t('仅允许本次')"><Check :size="15" aria-hidden="true" />{{ t('单次') }}</Button>
+        <Button class="min-w-[128px]" size="sm" :disabled="permissionResponding" @click="respondPermission('session')" :aria-label="t('本次客户端会话允许')"><ShieldCheck :size="15" aria-hidden="true" />{{ t('会话') }}</Button>
       </footer>
     </section>
   </div>

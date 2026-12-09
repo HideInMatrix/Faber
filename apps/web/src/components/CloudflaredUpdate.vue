@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Download, RefreshCw } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
@@ -63,8 +64,8 @@ onUnmounted(() => clearInterval(timer))
     <p v-else-if="status?.latestVersion && !status.error && !error">{{ status.updateAvailable ? t('新版本：') : t('cloudflared 已是最新正式版。') }}<strong v-if="status.updateAvailable">{{ status.latestVersion }}</strong></p>
     <p v-if="error || status?.error" role="alert" class="text-destructive break-words">{{ error || status?.error }}</p>
     <div class="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" :disabled="!status?.supported || busy || appBusy || componentUpdateBusy" @click="run('checking')">{{ t('检查 cloudflared 更新') }}</Button>
-      <Button v-if="status?.updateAvailable" size="sm" :disabled="status.runtimeBusy || busy || appBusy || componentUpdateBusy" @click="run('updating')">{{ t('更新 cloudflared') }}</Button>
+      <Button size="sm" variant="outline" :disabled="!status?.supported || busy || appBusy || componentUpdateBusy" @click="run('checking')" :aria-label="t('检查 cloudflared 更新')"><RefreshCw :size="15" aria-hidden="true" />{{ t('检查') }}</Button>
+      <Button v-if="status?.updateAvailable" size="sm" :disabled="status.runtimeBusy || busy || appBusy || componentUpdateBusy" @click="run('updating')" :aria-label="t('更新 cloudflared')"><Download :size="15" aria-hidden="true" />{{ t('更新') }}</Button>
     </div>
     <p v-if="status?.runtimeBusy" class="text-muted-foreground">{{ t('请先停止 Runtime 与隧道，再更新 cloudflared。') }}</p>
     <p v-else-if="status?.supported" class="text-muted-foreground">{{ t('更新成功后下次启动隧道时生效，无需重启应用；下载或校验失败会保留原组件。') }}</p>

@@ -14,6 +14,7 @@ const MAX_ASSET_SIZE = 128 * 1024 * 1024;
 const ASSETS: Readonly<Record<string, string>> = {
   "darwin-arm64": "cloudflared-darwin-arm64.tgz",
   "darwin-x64": "cloudflared-darwin-amd64.tgz",
+  "linux-x64": "cloudflared-linux-amd64",
   "win32-x64": "cloudflared-windows-amd64.exe",
 };
 const DOWNLOAD_HOSTS = new Set(["api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"]);

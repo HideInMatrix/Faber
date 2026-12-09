@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RefreshCw } from '@lucide/vue'
+import { RefreshCw, Download, Save, RotateCcw } from '@lucide/vue'
 import { dateLocale, t } from '../composables/useLocale'
 import { Button } from '@/components/ui/button'
 import type { UpdateState } from '../api/updateController'
@@ -26,9 +26,9 @@ defineEmits<{ check: []; install: []; restart: []; savePrefix: [] }>()
         <header class="qc-section-head qc-rule-head flex-wrap">
           <h2 class="qc-section-title">{{ t('软件更新') }}</h2>
           <div class="flex flex-wrap gap-2">
-            <Button v-if="update.phase !== 'installed'" :variant="update.version && ['available', 'error'].includes(update.phase) ? 'outline' : 'default'" :disabled="busy" @click="$emit('check')"><RefreshCw :size="16" aria-hidden="true" />{{ t('检查更新') }}</Button>
-            <Button v-if="update.version && ['available', 'error'].includes(update.phase)" :disabled="busy" @click="$emit('install')">{{ update.phase === 'error' ? t('重试更新并重启') : t('下载更新并重启') }}</Button>
-            <Button v-if="update.phase === 'installed'" @click="$emit('restart')">{{ t('重启应用') }}</Button>
+            <Button v-if="update.phase !== 'installed'" :variant="update.version && ['available', 'error'].includes(update.phase) ? 'outline' : 'default'" :disabled="busy" @click="$emit('check')"><RefreshCw :size="16" aria-hidden="true" />{{ t('检查') }}</Button>
+            <Button v-if="update.version && ['available', 'error'].includes(update.phase)" :disabled="busy" @click="$emit('install')"><Download :size="16" />{{ update.phase === 'error' ? t('重试') : t('更新') }}</Button>
+            <Button v-if="update.phase === 'installed'" @click="$emit('restart')"><RotateCcw :size="16" />{{ t('重启') }}</Button>
           </div>
         </header>
         <div class="space-y-3 text-sm" aria-live="polite">
@@ -47,11 +47,11 @@ defineEmits<{ check: []; install: []; restart: []; savePrefix: [] }>()
         <label for="download-prefix" class="block text-xs font-medium text-muted-foreground">{{ t('GitHub 下载加速前缀') }}</label>
         <div class="mt-2 flex flex-wrap gap-2">
           <input id="download-prefix" v-model="prefix" :disabled="busy || update.phase === 'installed'" :placeholder="t('留空则直连 GitHub')" class="min-h-9 min-w-0 flex-1 basis-48 rounded-lg border border-input bg-background px-3 text-sm" />
-          <Button variant="outline" :disabled="busy || update.phase === 'installed'" @click="$emit('savePrefix')">{{ t('保存前缀') }}</Button>
+          <Button variant="outline" :disabled="busy || update.phase === 'installed'" @click="$emit('savePrefix')"><Save :size="16" />{{ t('保存') }}</Button>
         </div>
       </section>
     </template>
-    <p v-else class="mt-6 text-sm text-muted-foreground">{{ t('Web 页面不支持安装桌面更新，请在桌面应用中检查更新。') }}</p>
+    <p v-else class="mt-6 text-sm text-muted-foreground">{{ t('当前平台请从发布页面下载并安装更新。') }}</p>
     <slot name="components" />
     <small class="mt-8 block text-xs text-muted-foreground">Copyright © micromatrix.org</small>
   </section>

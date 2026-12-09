@@ -62,7 +62,7 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
         @click="clearLogs"
       >
         <Trash2 :size="14" />
-        {{ clearing ? t("清除中…") : t("清除日志") }}
+        {{ t("清除") }}
       </Button>
     </header>
 

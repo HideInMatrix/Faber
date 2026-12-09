@@ -92,6 +92,9 @@ pub fn run() {
       } else {
         // This process only loads configuration and serves the control UI.
         // MCP and Tunnel execution remain behind the user's Start action.
+        #[cfg(target_os = "linux")]
+        let spawned = app.shell().command("/usr/lib/faber-runtime/micromatrix-service").spawn();
+        #[cfg(not(target_os = "linux"))]
         let spawned = app.shell().sidecar("micromatrix-service").and_then(|command| command.spawn());
         match spawned {
           Ok((mut events, child)) => {

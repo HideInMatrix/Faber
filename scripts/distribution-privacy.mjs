@@ -24,6 +24,7 @@ const notices = ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'third_party/asil/LICENSE'
   'third_party/capitaine/COPYING', 'third_party/capitaine/GPL-3.0', 'third_party/capitaine/NOTICE', 'third_party/capitaine/default.svg']
 export const computerUseRdpFile = 'binaries/x86_64-pc-windows-msvc/development/computer-use-rdp.dll'
 export const computerUseRdpNotices = ['third_party/rdp/FreeRDP-LICENSE', 'third_party/rdp/OpenSSL-LICENSE', 'third_party/rdp/zlib-LICENSE']
+const linuxFiles = ['x86_64', 'aarch64'].map(arch => `binaries/${arch}-unknown-linux-gnu/development/micromatrix-computer-${arch}-unknown-linux-gnu`)
 const macPrefix = 'binaries/(?:aarch64|x86_64)-apple-darwin/development/micromatrix Computer Use Dev\\.app/Contents/'
 const macFile = new RegExp(`^${macPrefix}(?:MacOS/micromatrix-computer|Info\\.plist|Resources/icon\\.icns|_CodeSignature/CodeResources)$`)
 export function assertComputerUsePackage(directory) {
@@ -31,12 +32,12 @@ export function assertComputerUsePackage(directory) {
   const required = ['package.json', 'dist/index.js', 'dist/index.d.ts', 'dist/cli.js', 'assets/macos/Info.plist', ...notices,
     ...['manifest.json','worker.js','popup.js','popup.html','popup.css'].map(file=>'assets/browser-extension/'+file),
     ...['aarch64', 'x86_64'].map(arch => `binaries/${arch}-apple-darwin/development/micromatrix Computer Use Dev.app/Contents/MacOS/micromatrix-computer`),
-    'binaries/x86_64-pc-windows-msvc/development/micromatrix-computer-x86_64-pc-windows-msvc.exe']
+    'binaries/x86_64-pc-windows-msvc/development/micromatrix-computer-x86_64-pc-windows-msvc.exe', ...linuxFiles]
   const hasRdp = files.includes(computerUseRdpFile) || computerUseRdpNotices.some(file => files.includes(file))
   if (hasRdp) required.push(computerUseRdpFile, ...computerUseRdpNotices)
   for (const file of required) if (!files.includes(file)) throw new Error(`Computer Use package missing: ${file}`)
   const pkg = JSON.parse(readFileSync(path.join(directory, 'package.json'), 'utf8'))
-  if (pkg.name !== '@hideinmatrix/computer-use' || pkg.version !== '0.10.2'
+  if (pkg.name !== '@hideinmatrix/computer-use' || pkg.version !== '0.11.1'
     || pkg.repository?.url !== 'git+https://github.com/HideInMatrix/computer-use.git'
     || pkg.scripts || pkg.devDependencies
     || Object.keys(pkg.exports ?? {}).sort().join('|') !== '.|./package.json') {
@@ -51,7 +52,7 @@ export function assertComputerUsePackage(directory) {
       || ['package.json', 'README.md', 'assets/macos/Info.plist', 'assets/macos/icon.icns', ...notices].includes(file)
       || /^assets\/browser-extension\/(manifest\.json|worker\.js|popup\.js|popup\.html|popup\.css)$/.test(file)
       || file === computerUseRdpFile || computerUseRdpNotices.includes(file)
-      || macFile.test(file)
+      || macFile.test(file) || linuxFiles.includes(file)
       || file === 'binaries/x86_64-pc-windows-msvc/development/micromatrix-computer-x86_64-pc-windows-msvc.exe'
     if (!allowed) throw new Error(`Source/debug/unexpected file refused: ${file}`)
     if (/\.(?:js|d\.ts)$/.test(file) && hasSourceMap(readFileSync(path.join(directory, file), 'utf8'))) {

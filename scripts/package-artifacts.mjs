@@ -10,6 +10,7 @@ import { assertDistributionTree } from './distribution-privacy.mjs'
 
 const installerFormats = {
   darwin: [['dmg', '.dmg']],
+  linux: [['deb', '.deb']],
   win32: [['nsis', '.exe'], ['msi', '.msi']],
 }
 
@@ -40,7 +41,7 @@ export function packageArtifacts(root = process.cwd(), env = process.env) {
   const standalone = standaloneServiceRequested(env)
   const target = nativeBuildTarget(process.platform, process.arch, env.MICROMATRIX_BUILD_TARGET)
   const version = releaseVersion(root, env)
-  const profile = `${{ darwin: 'macos', win32: 'windows' }[process.platform]}-${process.arch}`
+  const profile = `${{ darwin: 'macos', win32: 'windows', linux: 'linux' }[process.platform]}-${process.arch}`
   const extension = process.platform === 'win32' ? '.exe' : ''
   const service = path.join(root, 'apps/desktop/binaries', `micromatrix-service-${target}${extension}`)
   if (!existsSync(service)) throw new Error(`Build the sidecar before packaging: ${service}`)
@@ -50,10 +51,17 @@ export function packageArtifacts(root = process.cwd(), env = process.env) {
   assertDistributionTree(path.join(root, 'apps/desktop/resources'))
   if (process.platform === 'darwin') assertDistributionTree(path.join(bundleRoot, 'macos'))
   const installers = collectInstallers(bundleRoot, process.platform)
+  if (process.platform === 'linux') {
+    // Inspect the actual installer, not just the staging tree.
+    const listing = execFileSync('dpkg-deb', ['--contents', installers[0]], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+    for (const file of ['micromatrix-service', 'micromatrix-computer', 'cloudflared', 'automation/playwright-core/index.js', 'automation/faber-browser-extension/manifest.json']) {
+      if (!listing.split('\n').some(line => line.trimEnd().endsWith('/usr/lib/faber-runtime/' + file))) throw new Error('Missing Linux package resource: ' + file)
+    }
+  }
   const updaterFiles = process.platform === 'darwin'
     ? readdirSync(path.join(bundleRoot, 'macos')).filter(name => name.endsWith('.app.tar.gz')).map(name => path.join(bundleRoot, 'macos', name))
-    : installers
-  if (updaterFiles.length !== (process.platform === 'darwin' ? 1 : 2)) throw new Error('Missing or duplicate updater packages')
+    : process.platform === "linux" ? [] : installers
+  if (updaterFiles.length !== (process.platform === 'darwin' ? 1 : process.platform === 'linux' ? 0 : 2)) throw new Error('Missing or duplicate updater packages')
   for (const file of updaterFiles) if (!existsSync(`${file}.sig`)) throw new Error(`Missing signed updater package: ${file}.sig`)
 
   // Keep resource completeness checks even when the redundant archive is off.
@@ -64,7 +72,7 @@ export function packageArtifacts(root = process.cwd(), env = process.env) {
   const application = path.join(root, 'apps/desktop/binaries/Faber Computer Use.app')
   const computer = path.join(root, 'apps/desktop/binaries', `micromatrix-computer-${target}${extension}`)
   if (process.platform === 'darwin' && !existsSync(path.join(application, 'Contents/MacOS/micromatrix-computer'))) throw new Error('Missing bundled Computer Use application')
-  if (process.platform === 'win32' && !existsSync(computer)) throw new Error('Missing bundled Computer Use native helper')
+  if (process.platform !== 'darwin' && !existsSync(computer)) throw new Error('Missing bundled Computer Use native helper')
 
   const runtimeDependencies=process.platform==='win32'?computerUseNativeResource(target).dependencies.map(source=>path.join(root,'apps/desktop/resources/computer-use',path.basename(source))):[]
   for(const dependency of runtimeDependencies)if(!existsSync(dependency))throw new Error('Missing bundled Computer Use runtime: '+path.basename(dependency))
@@ -92,7 +100,7 @@ export function packageArtifacts(root = process.cwd(), env = process.env) {
       // Preserve the signed bundle in internal Actions archives too. The macOS
       // service now launches this application, not the intermediate bare helper.
       execFileSync('/usr/bin/ditto', [application, path.join(serviceDirectory, 'Faber Computer Use.app')], { stdio: 'inherit' })
-    } else if (process.platform === 'win32') {
+    } else {
       copyFileSync(computer, path.join(serviceDirectory, `micromatrix-computer${extension}`))
       for(const dependency of runtimeDependencies)copyFileSync(dependency,path.join(serviceDirectory,path.basename(dependency)))
     }

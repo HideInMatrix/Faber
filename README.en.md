@@ -21,7 +21,7 @@ Opening the app only loads settings. MCP and the tunnel run only after you click
 - **Flexible extensions**: manage MCP services, Skills, and Pi plugins to assemble the tools each task needs.
 - **Multiple connection options**: use Cloudflare Tunnel, ngrok, FRP, or Tailscale Funnel to connect compatible web MCP clients with OAuth authorization.
 - **Configurable approvals**: choose approval for each request, automatic file-change approval, or full access. You control when Runtime starts and stops, with status and logs available in the app.
-- **Ready to use, bilingual interface**: macOS and Windows installers bundle runtime dependencies, with Chinese/English switching, automatic update checks, and manual installation confirmation.
+- **Ready to use, bilingual interface**: macOS, Windows and Linux installers bundle runtime dependencies, with Chinese/English switching, automatic update checks, and manual installation confirmation.
 
 ## Installation
 
@@ -32,13 +32,14 @@ Download the **installer** for your computer from [GitHub Releases](https://gith
 | macOS · Apple Silicon (M series) | Download `aarch64.dmg`, open it, and drag the app to Applications. |
 | macOS · Intel | Download `x64.dmg`, open it, and drag the app to Applications. |
 | Windows · x64 | Download `*-setup.exe` or `.msi` and run the installer. |
+| Ubuntu / Debian · amd64 | Download the `.deb` and install with `sudo apt install ./filename.deb`. |
 
-You do not need to install Node.js, Rust, or Python separately. The Cloudflare client is bundled. Linux desktop builds are not currently supported.
+You do not need to install Node.js, Rust, or Python separately. The Cloudflare client is bundled. Linux is distributed only as an amd64 DEB for Ubuntu and Debian. Computer Use requires a local X11 desktop session; Wayland is not supported.
 
 Getting started:
 
 1. Open the app, configure your working directory, OAuth password, and network provider, then save and click **Start**.
-2. Add the displayed MCP URL to a web MCP client that supports CIMD or DCR OAuth and complete authorization. For clients requiring pre-registered credentials, use **OAuth clients** in Runtime to register the redirect URI and generate and copy a client ID and secret.
+2. Add the displayed MCP URL to a web MCP client that supports CIMD or DCR OAuth and complete authorization.
 
 When you click **Start**, Faber creates or reuses `.faber/` in the selected working directory. Pi uses `.faber/pi/` and project memories are stored in `.faber/memory.jsonl`. App settings and credentials remain in the existing local configuration.
 
@@ -46,7 +47,7 @@ When you click **Start**, Faber creates or reuses `.faber/` in the selected work
 
 macOS installers use a long-lived self-signed certificate and are not notarized by Apple. Windows installers are not Authenticode-signed. If your system blocks the app, verify the download source before following the system’s instructions to allow it to run.
 
-The app checks for updates automatically; confirm installation on the **About** page. `.app.tar.gz`, `latest.json`, and checksum files are for updates or verification, not first-time installation.
+On macOS and Windows, the app checks for updates automatically; confirm installation on the **About** page. `.app.tar.gz`, `latest.json`, and checksum files are for updates or verification, not first-time installation.
 
 **About** also shows the version of the Cloudflare Tunnel (cloudflared) executable currently in use, with separate checks and installation of official stable updates. Stop Runtime and the tunnel before updating. Downloads must pass the official SHA-256 and executable version checks before activation; the next tunnel start uses the update without restarting the app. Updates are stored in `components/cloudflared/` beside the runtime configuration, leaving the signed application bundle untouched. Failed downloads or validation leave the original component in place. Custom executable paths must be updated manually.
 
@@ -55,7 +56,7 @@ The app checks for updates automatically; confirm installation on the **About** 
 Go beyond reading and writing files: let AI operate your desktop and browser through built-in Computer Use.
 
 1. Stop Runtime and enable **Computer Use** on the **Plugins** page.
-2. On macOS, click **Configure permissions**, follow the prompts to grant Accessibility and Screen Recording permissions, then recheck the permission status. On Windows, use an interactive desktop session.
+2. On macOS, click **Configure permissions**, follow the prompts to grant Accessibility and Screen Recording permissions, then recheck the permission status. On Windows, use an interactive desktop session. On Linux, use a non-root X11 desktop with AT-SPI enabled.
 3. For the browser channel, expand **Browser connection**, choose **Use current browser (recommended)** and Chrome / Edge, then click **Prepare browser extension**. Follow the instructions to load the unpacked extension; it connects automatically once installed. Save the configuration. Browser restarts and unexpected disconnects reconnect automatically, and the extension shows connection status and failures. This mode reuses the current browser and sign-in state, operates within the target tab without moving the system pointer or taking other windows' focus, and provides visible control indicators and stop/disconnect controls. Initial extension loading is manual; it is not listed in an extension store.
 4. Websites are unrestricted by default; enable the website restriction and fill in its list if needed. Managed separate windows and CDP attach mode remain available, and existing configurations retain their saved mode. Managed mode keeps dedicated sign-in data in private application storage; saving its configuration or starting Runtime does not open the managed window.
 5. Start Runtime and call the tools through an authorized MCP client. Control actions follow your current approval policy.

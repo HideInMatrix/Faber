@@ -176,7 +176,7 @@ export interface ComputerUseStatusDto {
   helperPath: string
   running: boolean
   connected: boolean
-  permission: { checkedHelperPid?: number; componentVersion?: string; nativeProtocol?: number; source?: 'probe' | 'runtime'; platform: 'macos' | 'windows'; helperPath: string; bundleId?: string; signingMode?: 'certificate' | 'ad-hoc'; accessibility?: boolean; screenRecording?: boolean; interactiveDesktop?: boolean; elevated?: boolean; promptRequested: boolean; requiresScreenRecording: false } | null
+  permission: { checkedHelperPid?: number; componentVersion?: string; nativeProtocol?: number; source?: 'probe' | 'runtime'; platform: 'macos' | 'windows' | 'linux'; helperPath: string; bundleId?: string; signingMode?: 'certificate' | 'ad-hoc'; accessibility?: boolean; screenRecording?: boolean; interactiveDesktop?: boolean; elevated?: boolean; promptRequested: boolean; requiresScreenRecording: false } | null
   checkedAt: number
   error: string
   conflict: boolean
@@ -292,12 +292,9 @@ export interface CapabilityCatalogDto {
   revision: string
 }
 
-
 export interface OAuthClientDto {
-  manual?: boolean
   client_id: string
   client_name: string
   redirect_uris: string[]
-  token_endpoint_auth_method: 'none' | 'client_secret_basic' | 'client_secret_post'
-  client_secret?: string
+  token_endpoint_auth_method: string
 }

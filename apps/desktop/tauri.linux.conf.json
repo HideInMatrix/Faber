@@ -1,0 +1,29 @@
+{
+  "bundle": {
+    "targets": [
+      "deb"
+    ],
+    "createUpdaterArtifacts": false,
+    "externalBin": [],
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0",
+          "libx11-6",
+          "libxtst6",
+          "libxrandr2",
+          "libatspi2.0-0",
+          "libglib2.0-0",
+          "at-spi2-core"
+        ],
+        "files": {
+          "/usr/lib/faber-runtime/automation": "resources/automation/",
+          "/usr/lib/faber-runtime/micromatrix-service": "binaries/micromatrix-service-x86_64-unknown-linux-gnu",
+          "/usr/lib/faber-runtime/micromatrix-computer": "binaries/micromatrix-computer-x86_64-unknown-linux-gnu",
+          "/usr/lib/faber-runtime/cloudflared": "binaries/cloudflared-x86_64-unknown-linux-gnu"
+        }
+      }
+    }
+  }
+}

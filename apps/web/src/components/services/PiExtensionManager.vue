@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Link2, Plus, Sparkles } from '@lucide/vue'
+import { CheckSquare, FolderOpen, Link2, Plus, Search, Sparkles, X } from '@lucide/vue'
 import { DropdownMenuItem } from 'reka-ui'
 import SideDrawer from '@/components/ui/drawer/SideDrawer.vue'
 import ListSection from '@/components/ui/workbench/ListSection.vue'
@@ -225,16 +225,16 @@ defineExpose({ refresh: () => action(async () => {}) })
             <label for="skill-import-path" class="text-xs font-medium text-muted-foreground">{{ t('Skill 路径') }}</label>
             <div class="flex gap-2">
               <input id="skill-import-path" v-model="skillPath" :class="fieldClass" :placeholder="t('输入目录或 SKILL.md 的绝对路径')" aria-describedby="skill-import-path-hint" />
-              <Button variant="outline" class="flex-none" @click="chooseSkillPath">{{ t('选择目录') }}</Button>
+              <Button variant="outline" class="flex-none" @click="chooseSkillPath" :aria-label="t('选择目录')"><FolderOpen :size="15" aria-hidden="true" />{{ t('选择') }}</Button>
             </div>
             <p id="skill-import-path-hint" class="text-xs text-muted-foreground">{{ t('仅引用原目录，不复制或删除文件。') }}</p>
           </div>
           <p v-if="replacingSkillSource" class="mt-2 text-xs text-muted-foreground">{{ t("确认添加后将替换原目录引用；未选中的 Skill 不再由该来源加载，取消则保持原配置。") }}</p>
-          <Button class="mt-3" variant="outline" :disabled="!skillPath.trim()" @click="scanSkills">{{ t("扫描目录") }}</Button>
+          <Button class="mt-3" variant="outline" :disabled="!skillPath.trim()" @click="scanSkills" :aria-label="t('扫描目录')"><Search :size="15" aria-hidden="true" />{{ t('扫描') }}</Button>
           <div v-if="skillPreview" class="qc-panel mt-3 overflow-hidden">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-sidebar px-3 py-2 text-xs">
               <span role="status">{{ t("发现 {value0} 个 Skill，已选择 {value1} 个。", { value0: skillPreview.candidates.length, value1: selectedSkills.length }) }}</span>
-              <div class="flex gap-2"><Button size="sm" variant="ghost" @click="selectAllSkills">{{ t("全选可添加项") }}</Button><Button size="sm" variant="ghost" @click="selectedSkills = []">{{ t("取消全选") }}</Button></div>
+              <div class="flex gap-2"><Button size="sm" variant="ghost" @click="selectAllSkills" :aria-label="t('全选可添加项')"><CheckSquare :size="15" aria-hidden="true" />{{ t('全选') }}</Button><Button size="sm" variant="ghost" @click="selectedSkills = []" :aria-label="t('取消全选')"><X :size="15" aria-hidden="true" />{{ t('取消') }}</Button></div>
             </div>
             <p v-if="!skillPreview.candidates.length" class="text-xs text-muted-foreground">{{ t("未发现可加载的 Skill，请检查 SKILL.md 和描述字段。") }}</p>
             <p v-if="newSkillCandidates.length > skillImportCapacity" class="text-xs text-muted-foreground">{{ t("最多保留 100 个独立配置，本次还能添加 {value0} 个。", { value0: skillImportCapacity }) }}</p>
@@ -261,8 +261,8 @@ defineExpose({ refresh: () => action(async () => {}) })
       </fieldset>
       <p v-if="editorError" role="alert" class="mt-4 whitespace-pre-wrap rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{{ editorError }}</p>
       <template #footer="{ dismiss, closing }">
-        <Button variant="outline" :disabled="busy || closing" @click="dismiss">{{ t('取消') }}</Button>
-        <Button :disabled="closing || busy || !state || state.running || (skillMode === 'import' && (!skillPreview || !selectedSkills.length))" @click="saveSkill">{{ t(busy ? '处理中…' : '添加') }}</Button>
+        <Button variant="outline" :disabled="busy || closing" @click="dismiss" :aria-label="t('取消')"><X :size="15" aria-hidden="true" />{{ t('取消') }}</Button>
+        <Button :disabled="closing || busy || !state || state.running || (skillMode === 'import' && (!skillPreview || !selectedSkills.length))" @click="saveSkill"><Plus :size="15" />{{ t(busy ? '处理' : '添加') }}</Button>
       </template>
     </SideDrawer>
   </div>

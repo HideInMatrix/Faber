@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import type { ComputerUsePermissionStatus } from '@micromatrix/control-plane';
-export function computerPermissionSnapshot(raw: Record<string, unknown>, platform: 'macos' | 'windows', expectedPath: string, source: 'probe' | 'runtime'): ComputerUsePermissionStatus {
+export function computerPermissionSnapshot(raw: Record<string, unknown>, platform: 'macos' | 'windows' | 'linux', expectedPath: string, source: 'probe' | 'runtime'): ComputerUsePermissionStatus {
   if (typeof raw.helper_path !== 'string' || resolve(raw.helper_path) !== resolve(expectedPath)) throw new Error('Computer Use permission subject does not match the configured helper');
   if (platform === 'macos' ? typeof raw.accessibility !== 'boolean' || typeof raw.screen_recording !== 'boolean' : typeof raw.interactive_desktop !== 'boolean') throw new Error('Invalid native permission response');
   return { platform, helperPath: raw.helper_path, source,

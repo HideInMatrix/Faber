@@ -10,7 +10,7 @@ import { createUpdateController, emptyUpdateState } from '../api/updateControlle
 
 export const updateInstallationLocked = ref(false)
 const state = reactive(emptyUpdateState())
-const native = isTauri()
+const native = isTauri() && !/Linux/i.test(navigator.platform)
 const downloadPrefix = ref('https://cdn.gh-proxy.org/')
 const prefixDraft = ref(downloadPrefix.value)
 const savingPrefix = ref(false)

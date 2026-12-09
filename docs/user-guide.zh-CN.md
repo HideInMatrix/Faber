@@ -4,7 +4,7 @@
 
 ## 1. 安装并启动 Faber
 
-1. 下载适合自己电脑的安装包。Mac 的 M 系列芯片选文件名以 `aarch64.dmg` 结尾的安装包，Intel 芯片选 `x64.dmg`，打开后把 Faber 拖入「应用程序」。Windows x64 运行文件名以 `-setup.exe` 或 `.msi` 结尾的安装包。 [下载 Faber](https://github.com/HideInMatrix/Faber/releases/latest)
+1. 下载适合自己电脑的安装包。Mac 的 M 系列芯片选文件名以 `aarch64.dmg` 结尾的安装包，Intel 芯片选 `x64.dmg`，打开后把 Faber 拖入「应用程序」。Windows x64 运行文件名以 `-setup.exe` 或 `.msi` 结尾的安装包。Ubuntu / Debian amd64 下载 `.deb` 并使用 apt 安装。Linux 桌面控制仅支持 X11，需以普通账户登录桌面。 [下载 Faber](https://github.com/HideInMatrix/Faber/releases/latest)
 2. 打开 Faber，在左侧进入「Runtime」，点击「工作目录」旁的文件夹图标，选中这次要交给 AI 使用的项目文件夹。
 3. 「网络方案」选「Cloudflare Tunnel」。首次试用可以把「公网域名」和「Tunnel Token」都留空，Faber 启动后会给出一个临时地址。其余网络选项可以先用默认值。 [Cloudflare 临时地址说明](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)
 4. 在「OAuth 密码」设置一个只有自己知道的密码，连接 ChatGPT 或 Claude 时在 Faber 授权页填写。「权限模式」可先选「请求批准」，遇到修改操作时按提示确认。
@@ -30,20 +30,12 @@
 
 ## 通过 Gemini 等客户端连接
 
-支持自动注册的客户端可以直接使用 MCP 连接地址，按提示完成 Faber 的 OAuth 密码授权。需要手动填写客户端凭证时：
-
-1. 从客户端的连接页面复制**完整的重定向 URI**。不要使用通配符或自行猜测回调地址。
-2. 停止 Runtime，在「网络与认证 → OAuth 客户端」点击「生成凭证」，填写客户端名称和重定向 URI。按客户端要求选择认证方式（支持 `client_secret_post` 和 `client_secret_basic`）。
-3. 点击「生成凭证」，复制生成的客户端 ID 和客户端密钥，填入客户端对应的输入框。客户端密钥和 Faber 的 OAuth 密码是不同的凭据。
-4. 启动 Runtime，使用完整的 MCP 连接地址完成连接；在 Faber 授权页面输入 OAuth 密码。
-5. 客户端凭证会保存在本机。停止 Runtime 后可重置手动注册客户端的密钥，或删除注册记录。旧密钥失效后需要重新配置相应客户端。
-
-[Gemini 官方 OAuth 接入说明](https://developers.google.com/connected-apps/mcp/oauth)
+将 Faber 的完整 MCP 连接地址添加到支持 CIMD 或 DCR 自动注册的客户端，使用自动发现的 OAuth 设置，在 Faber 授权页面输入 Runtime 中设置的 OAuth 密码。Faber 不提供手动预注册凭证。
 
 ## 4. 开启 Computer Use 电脑控制
 
 1. 在 Faber 的「Runtime」页点击「停止 Runtime」。进入「插件」，打开「Computer Use」开关。如果旧配置显示「只读」，需要点击「启用控制动作（保留本机审批）」才能让 AI 操作。
-2. 从 Computer Use 行右侧的「⋯」展开设置。macOS 点击「设置权限」，按系统提示允许「辅助功能」和「屏幕录制」，然后回 Faber 点击「重新检测」。Windows 请在已登录且解锁的桌面上使用。
+2. 从 Computer Use 行右侧的「⋯」展开设置。macOS 点击「设置权限」，按系统提示允许「辅助功能」和「屏幕录制」，然后回 Faber 点击「重新检测」。Windows 请在已登录且解锁的桌面上使用；Linux 请在已登录且解锁的本机 X11 会话中使用。
 3. 只需要桌面控制时，回「Runtime」点击「启动 Runtime」即可。想让 AI 操作当前 Chrome 或 Edge 中的网页，先完成下一节的扩展安装，再启动。
 4. 在 ChatGPT 或 Claude 中选中 Faber 后，告诉 AI 要操作哪个应用、要做什么。出现审批时在本机确认。可以先试「请用 Faber 查看我当前打开的应用窗口，告诉我窗口标题」。
 

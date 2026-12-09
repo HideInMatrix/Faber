@@ -83,7 +83,7 @@ export class RuntimeSupervisor implements RuntimeControl {
   #computerPermissionCheckedAt = 0;
   #computerPermissionError = "";
   computerUseStatus(): BuiltinComputerUseStatus {
-    const supported = process.platform === "darwin" || process.platform === "win32";
+    const supported = process.platform === "darwin" || process.platform === "win32" || (process.platform === "linux" && process.arch === "x64");
     let helperPath = "";
     try { if (supported) helperPath = computerUseHelperPath(); } catch { /* Unsupported CPU. */ }
     const conflict = parseExtensions(this.#config.extensions).mcp.some(connection => connection.id === "computer_use");
@@ -99,7 +99,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       this.#assertExtensionsEditable();
       if (this.#failureCleanup) await this.#failureCleanup;
       const status = this.computerUseStatus();
-      if (enabled && (!status.supported || !status.available)) throw new Error("Computer Use native helper unavailable; install a complete macOS or Windows desktop build");
+      if (enabled && (!status.supported || !status.available)) throw new Error("Computer Use native helper unavailable; install a complete macOS, Windows or Linux X11 desktop build");
       if (enabled && status.conflict) throw new Error("Rename the custom MCP ID computer_use before enabling the built-in plugin");
       // A user's enable action opts into control, still guarded by existing approvals/TCC.
       // Saving a builtin must not validate/start an unfinished Tunnel configuration.
@@ -131,7 +131,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     try {
       // Check only the fixed helper's trust/desktop status; never read app contents.
       const result = await desktop.permissions(request) as Record<string, unknown>;
-      this.#computerPermission = computerPermissionSnapshot(result,status.platform as "macos" | "windows",status.helperPath,"probe");
+      this.#computerPermission = computerPermissionSnapshot(result,status.platform as "macos" | "windows" | "linux",status.helperPath,"probe");
       this.#computerPermissionCheckedAt = Date.now(); this.#computerPermissionError = "";
       return this.computerUseStatus();
     } catch (error) {
@@ -184,24 +184,6 @@ export class RuntimeSupervisor implements RuntimeControl {
   }
 
   listOAuthClients() { return this.#oauthClients.list(); }
-  createOAuthClient(input: unknown) {
-    return this.#exclusive(async () => {
-      if (this.#running || this.#stopping || this.#failureCleanup) throw new Error("Stop Runtime before changing OAuth clients");
-      return this.#oauthClients.register(input, true);
-    });
-  }
-  rotateOAuthClient(id: string) {
-    return this.#exclusive(async () => {
-      if (this.#running || this.#stopping || this.#failureCleanup) throw new Error("Stop Runtime before changing OAuth clients");
-      return this.#oauthClients.rotate(id);
-    });
-  }
-  removeOAuthClient(id: string) {
-    return this.#exclusive(async () => {
-      if (this.#running || this.#stopping || this.#failureCleanup) throw new Error("Stop Runtime before changing OAuth clients");
-      this.#oauthClients.remove(id);
-    });
-  }
 
   snapshot(): RuntimeSnapshot {
     return {

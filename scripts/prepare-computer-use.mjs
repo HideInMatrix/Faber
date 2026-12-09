@@ -11,17 +11,18 @@ export function prepareComputerUse(root = process.cwd()) {
   const triple = nativeBuildTarget()
   const windows = process.platform === 'win32'
   const release = buildChannel() === 'release'
-  const identity = windows ? null : macSigningIdentity()
+  const mac = process.platform === 'darwin'
+  const identity = mac ? macSigningIdentity() : null
   // Consume the pinned registry package's precompiled helper. Never compile
   // upstream source in Workbench; preserve the host's signing/TCC identity.
   const resource = computerUseNativeResource(triple)
   const output = path.join(root, `apps/desktop/binaries/micromatrix-computer-${triple}${windows ? '.exe' : ''}`)
   mkdirSync(path.dirname(output), { recursive: true })
-  if (!windows) execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', resource.application], { stdio: 'inherit' })
+  if (mac) execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', resource.application], { stdio: 'inherit' })
   copyFileSync(resource.binary, output)
   chmodSync(output, 0o755)
   if(windows)prepareComputerUseRuntime(computerUsePackageRoot,path.join(root,'apps/desktop/resources/computer-use'))
-  if (!windows) {
+  if (mac) {
     const application = path.join(root, 'apps/desktop/binaries/Faber Computer Use.app')
     rmSync(application, { recursive: true, force: true })
     cpSync(resource.application, application, { recursive: true })

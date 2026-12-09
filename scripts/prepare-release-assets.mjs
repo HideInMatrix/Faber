@@ -10,6 +10,7 @@ const formats = {
   'macos-arm64': ['.dmg', '.app.tar.gz'],
   'macos-x64': ['.dmg', '.app.tar.gz'],
   'windows-x64': ['.exe', '.msi'],
+  'linux-x64': ['.deb'],
 }
 const updaterTargets = {
   'macos-arm64': ['darwin-aarch64', '.app.tar.gz'],
@@ -47,7 +48,7 @@ export function prepareReleaseAssets(input = path.resolve('build-artifacts'), ou
       if (matches.length !== 1) throw new Error(`Expected exactly one ${profile} ${extension} installer; found ${matches.length}`)
       const asset = checked(matches[0])
       assets.push(asset)
-      const [target, updateExtension] = updaterTargets[profile]
+      const [target, updateExtension] = updaterTargets[profile] ?? []
       // Preserve the installed package type: MSI stays MSI.
       // Generic targets are fallbacks for older bundle-type detection.
       if (extension === '.app.tar.gz' || profile === 'windows-x64') {
@@ -74,7 +75,7 @@ export function prepareReleaseAssets(input = path.resolve('build-artifacts'), ou
     else copyFileSync(path.join(input, name), path.join(output, name))
   }
   writeFileSync(path.join(output, 'SHA256SUMS.txt'), assets.map(({ name, digest }) => `${digest}  ${name}\n`).join(''))
-  console.log('Prepared four installers, two signed macOS update archives, latest.json and checksums; no standalone service published')
+  console.log('Prepared five installers, two signed macOS update archives, latest.json and checksums; no standalone service published')
   return output
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) prepareReleaseAssets()

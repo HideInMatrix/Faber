@@ -7,8 +7,6 @@ interface StoredClient extends OAuthClient {
   readonly client_id_issued_at: number;
   readonly grant_types: readonly string[];
   readonly secretHash?: string;
-  readonly manualSecret?: string;
-  readonly manual: boolean;
 }
 const hash = (secret: string) => createHash("sha256").update(secret).digest("hex");
 const random = () => randomBytes(32).toString("base64url");
@@ -45,14 +43,19 @@ export class RegisteredClientStore {
     try {
       const records: unknown = JSON.parse(readFileSync(file, "utf8"));
       if (!Array.isArray(records) || records.length > limit) throw new Error("Invalid OAuth client store");
+      let migrate = false;
       for (const record of records) {
-        if (!record || typeof record !== "object" || typeof record.client_id !== "string" || !/^faber_[A-Za-z0-9_-]{43}$/.test(record.client_id) || typeof record.manual !== "boolean" || !Number.isSafeInteger(record.client_id_issued_at)) throw new Error("Invalid OAuth client record");
+        if (!record || typeof record !== "object" || typeof record.client_id !== "string" || !/^faber_[A-Za-z0-9_-]{43}$/.test(record.client_id) || !Number.isSafeInteger(record.client_id_issued_at)) throw new Error("Invalid OAuth client record");
+        // Retire legacy manually registered clients; preserve automatic registrations.
+        if (record.manual === true) { migrate = true; continue; }
+        if (record.manual !== undefined || record.manualSecret !== undefined) migrate = true;
+        if (record.manualSecret !== undefined || (record.manual !== undefined && record.manual !== false)) throw new Error("Invalid legacy OAuth client record");
         const info = metadata(record);
         if (info.token_endpoint_auth_method !== "none" && (typeof record.secretHash !== "string" || !/^[a-f0-9]{64}$/.test(record.secretHash))) throw new Error("Invalid OAuth client secret hash");
-        if (record.manualSecret !== undefined && (!record.manual || typeof record.manualSecret !== "string" || hash(record.manualSecret) !== record.secretHash)) throw new Error("Invalid manual OAuth credential");
         if (this.#clients.has(record.client_id)) throw new Error("Duplicate OAuth client");
-        this.#clients.set(record.client_id, { ...info, client_id: record.client_id, client_id_issued_at: record.client_id_issued_at, manual: record.manual, ...(record.secretHash ? { secretHash: record.secretHash } : {}), ...(record.manualSecret ? { manualSecret: record.manualSecret } : {}) });
+        this.#clients.set(record.client_id, { ...info, client_id: record.client_id, client_id_issued_at: record.client_id_issued_at, ...(record.secretHash ? { secretHash: record.secretHash } : {}) });
       }
+      if (migrate) this.#commit(this.#clients);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") { this.#clients.clear(); this.#loadFailed = true; }
     }
@@ -67,34 +70,19 @@ export class RegisteredClientStore {
     }
     this.#clients = next;
   }
+  list(): OAuthClient[] { return [...this.#clients.values()].map(c => ({client_id: c.client_id, client_name: c.client_name, redirect_uris: c.redirect_uris, token_endpoint_auth_method: c.token_endpoint_auth_method})); }
   get(id: string) { return this.#clients.get(id); }
   #credentials(record: StoredClient, secret?: string): ClientCredentials {
     return { client_id: record.client_id, client_name: record.client_name, redirect_uris: record.redirect_uris, token_endpoint_auth_method: record.token_endpoint_auth_method, client_id_issued_at: record.client_id_issued_at, grant_types: record.grant_types, response_types: ["code"], scope: "mcp", ...(secret ? { client_secret: secret, client_secret_expires_at: 0 } : {}) };
   }
-  register(input: unknown, manual = false): ClientCredentials {
+  register(input: unknown): ClientCredentials {
     this.#assertAvailable();
     const info = metadata(input);
-    // Reserve room for explicit local registrations even if anonymous DCR fills its quota.
-    const autoCount = [...this.#clients.values()].filter(client => !client.manual).length;
-    if (this.#clients.size >= this.limit || !manual && autoCount >= Math.max(1, this.limit - 16)) throw new ProtocolError("temporarily_unavailable", "OAuth registration capacity reached", 503);
+    if (this.#clients.size >= this.limit) throw new ProtocolError("temporarily_unavailable", "OAuth registration capacity reached", 503);
     const secret = info.token_endpoint_auth_method === "none" ? undefined : random();
-    const record: StoredClient = { ...info, client_id: "faber_" + random(), client_id_issued_at: Math.floor(Date.now() / 1000), manual, ...(secret ? { secretHash: hash(secret), ...(manual ? { manualSecret: secret } : {}) } : {}) };
+    const record: StoredClient = { ...info, client_id: "faber_" + random(), client_id_issued_at: Math.floor(Date.now() / 1000), ...(secret ? { secretHash: hash(secret) } : {}) };
     this.#commit(new Map(this.#clients).set(record.client_id, record));
     return this.#credentials(record, secret);
-  }
-  list(): (ClientCredentials & { manual: boolean })[] { this.#assertAvailable(); return [...this.#clients.values()].map(c => ({ ...this.#credentials(c, c.manualSecret), manual: c.manual })); }
-  rotate(id: string): ClientCredentials {
-    const record = this.get(id);
-    if (!record?.manual || record.token_endpoint_auth_method === "none") throw new Error("Unknown manual OAuth client");
-    const secret = random();
-    const next = { ...record, secretHash: hash(secret), manualSecret: secret };
-    this.#commit(new Map(this.#clients).set(id, next));
-    return this.#credentials(next, secret);
-  }
-  remove(id: string) {
-    const record = this.get(id);
-    if (!record) throw new Error("Unknown OAuth client");
-    const next = new Map(this.#clients); next.delete(id); this.#commit(next);
   }
 }
 export class DcrAdapter implements OAuthProtocolAdapter {
