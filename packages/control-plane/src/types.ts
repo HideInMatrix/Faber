@@ -101,6 +101,7 @@ export interface RuntimeTool {
 
 export interface RuntimeControl {
   listOAuthClients?(): unknown;
+  removeOAuthClient?(id: string): Promise<void>;
   cloudflaredStatus?(): Promise<CloudflaredStatus>;
   checkCloudflaredUpdate?(): Promise<CloudflaredStatus>;
   updateCloudflared?(version: string): Promise<CloudflaredStatus>;

@@ -106,6 +106,7 @@ export const desktopApi = {
   checkCloudflaredUpdate: () => call<CloudflaredStatusDto>('check_cloudflared_update'),
   updateCloudflared: (version: string) => call<CloudflaredStatusDto>('update_cloudflared', version),
   listOAuthClients: () => call<import("../types").OAuthClientDto[]>("list_oauth_clients"),
+  removeOAuthClient: (id: string) => call<boolean>("remove_oauth_client", id),
   runtime: (signal?: AbortSignal) => request<RuntimeDto>('get_runtime', [], signal),
   configureRuntime: (payload: RuntimeConfigurationDto) => call<RuntimeDto>('configure_runtime', payload),
   setProjectMemory: (workspace: string, enabled: boolean) => call<RuntimeDto>('set_project_memory_enabled', workspace, enabled),

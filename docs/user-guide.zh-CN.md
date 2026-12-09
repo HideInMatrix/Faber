@@ -30,7 +30,7 @@
 
 ## 通过 Gemini 等客户端连接
 
-将 Faber 的完整 MCP 连接地址添加到支持 CIMD 或 DCR 自动注册的客户端，使用自动发现的 OAuth 设置，在 Faber 授权页面输入 Runtime 中设置的 OAuth 密码。Faber 不提供手动预注册凭证。
+将 Faber 的完整 MCP 连接地址添加到支持 CIMD 或 DCR 自动注册的客户端，使用自动发现的 OAuth 设置，在 Faber 授权页面输入 Runtime 中设置的 OAuth 密码。Faber 不提供手动预注册凭证。停止 Runtime 后，可在「OAuth 客户端」中删除自动注册的客户端；删除后，该客户端需要重新注册并授权。
 
 ## 4. 开启 Computer Use 电脑控制
 

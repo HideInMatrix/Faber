@@ -223,6 +223,6 @@ function onProjectMemoryChange(event: Event) {
         </FormGrid>
       </section>
     </div>
-    <OAuthClientsField class="mt-6" />
+    <OAuthClientsField class="mt-6" :locked="locked" />
   </section>
 </template>

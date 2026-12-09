@@ -168,6 +168,10 @@ export class DesktopCommandRouter {
         return this.#options.runtime.updateCloudflared(request.args[0]);
       case "get_runtime": return runtimeView;
       case "list_oauth_clients": return this.#options.runtime.listOAuthClients?.() ?? [];
+      case "remove_oauth_client":
+        if (!this.#options.runtime.removeOAuthClient || request.args.length !== 1 || typeof request.args[0] !== "string" || !/^faber_[A-Za-z0-9_-]{43}$/.test(request.args[0])) throw new Error("Invalid OAuth client ID");
+        await this.#options.runtime.removeOAuthClient(request.args[0]);
+        return true;
       case "set_project_memory_enabled": {
         const [workspace, enabled] = request.args;
         if (!this.#options.runtime.setProjectMemoryEnabled || typeof workspace !== "string" || typeof enabled !== "boolean") {

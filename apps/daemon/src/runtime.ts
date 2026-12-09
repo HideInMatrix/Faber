@@ -184,6 +184,12 @@ export class RuntimeSupervisor implements RuntimeControl {
   }
 
   listOAuthClients() { return this.#oauthClients.list(); }
+  removeOAuthClient(id: string) {
+    return this.#exclusive(async () => {
+      if (this.#running || this.#stopping || this.#failureCleanup) throw new Error("Stop Runtime before changing OAuth clients");
+      this.#oauthClients.remove(id);
+    });
+  }
 
   snapshot(): RuntimeSnapshot {
     return {

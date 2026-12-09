@@ -72,6 +72,13 @@ export class RegisteredClientStore {
   }
   list(): OAuthClient[] { return [...this.#clients.values()].map(c => ({client_id: c.client_id, client_name: c.client_name, redirect_uris: c.redirect_uris, token_endpoint_auth_method: c.token_endpoint_auth_method})); }
   get(id: string) { return this.#clients.get(id); }
+  remove(id: string): void {
+    this.#assertAvailable();
+    if (!this.#clients.has(id)) throw new ProtocolError("invalid_client", "Unknown registered client");
+    const next = new Map(this.#clients);
+    next.delete(id);
+    this.#commit(next);
+  }
   #credentials(record: StoredClient, secret?: string): ClientCredentials {
     return { client_id: record.client_id, client_name: record.client_name, redirect_uris: record.redirect_uris, token_endpoint_auth_method: record.token_endpoint_auth_method, client_id_issued_at: record.client_id_issued_at, grant_types: record.grant_types, response_types: ["code"], scope: "mcp", ...(secret ? { client_secret: secret, client_secret_expires_at: 0 } : {}) };
   }

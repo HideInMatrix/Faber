@@ -4,6 +4,10 @@ export const LOCALE_STORAGE_KEY = 'faber-interface-language'
 // Default/fallback messages stay Chinese. Raw logs and user content are not translated.
 export const englishMessages: Readonly<Record<string, string>> = {
   "暂无客户端": "No clients",
+  "删除": "Delete",
+  "已删除": "Deleted",
+  "删除 OAuth 客户端": "Delete OAuth client",
+  "删除后该客户端需重新注册及授权。": "This client must register and authorize again after deletion.",
   "重定向 URI": "Redirect URI",
   "X11 桌面已就绪": "X11 desktop ready",
   "需要本机 X11 会话": "Local X11 session required",
