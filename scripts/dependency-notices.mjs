@@ -154,7 +154,11 @@ export function generateDependencyNotices(root = process.cwd(), { cargo = true, 
   writeFileSync(path.join(output, 'SOURCE_AVAILABILITY.txt'), 'Unmodified MPL-2.0 dependencies: the exact upstream source archives are available below. Their original notices are included in DEPENDENCY_LICENSES.txt when present. Missing notices still require review; this inventory is not a legal-compliance guarantee.\n\n' + sourceAvailable.map(pkg => `${pkg.name}@${pkg.version}: https://static.crates.io/crates/${pkg.name}/${pkg.name}-${pkg.version}.crate\n`).join(''))
   writeFileSync(path.join(output, 'DEPENDENCY_LICENSES.txt'), rendered.licenses)
   console.log(`Dependency inventory: ${packages.length} packages, ${missing.length} missing notice/license records; Cargo ${cargo ? 'included' : 'not yet included'}`)
-  if (strict && !manifest.inventoryNoticeFilesComplete) throw Error('Dependency notices are incomplete; inspect dist/dependency-notices/DEPENDENCIES.json')
+  if (strict && !manifest.inventoryNoticeFilesComplete) {
+    for (const pkg of missing) console.error(`Missing notice/license: ${pkg.ecosystem}:${pkg.name}@${pkg.version} (${pkg.license ?? 'UNDECLARED'})`)
+    if (!manifest.rustStandardLibraryNotice) console.error('Missing Rust standard-library copyright notice for the active compiler')
+    throw Error('Dependency notices are incomplete; inspect dist/dependency-notices/DEPENDENCIES.json')
+  }
   return output
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) generateDependencyNotices(process.cwd(), { cargo: !process.argv.includes('--npm-only'), strict: process.argv.includes('--strict') })
