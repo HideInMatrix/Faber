@@ -291,3 +291,13 @@ export interface CapabilityCatalogDto {
   capabilities: CapabilityDto[]
   revision: string
 }
+
+
+export interface OAuthClientDto {
+  manual?: boolean
+  client_id: string
+  client_name: string
+  redirect_uris: string[]
+  token_endpoint_auth_method: 'none' | 'client_secret_basic' | 'client_secret_post'
+  client_secret?: string
+}

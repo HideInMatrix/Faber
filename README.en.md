@@ -38,7 +38,7 @@ You do not need to install Node.js, Rust, or Python separately. The Cloudflare c
 Getting started:
 
 1. Open the app, configure your working directory, OAuth password, and network provider, then save and click **Start**.
-2. Add the displayed MCP URL to a web MCP client that supports CIMD OAuth and complete authorization.
+2. Add the displayed MCP URL to a web MCP client that supports CIMD or DCR OAuth and complete authorization. For clients requiring pre-registered credentials, use **OAuth clients** in Runtime to register the redirect URI and generate and copy a client ID and secret.
 
 When you click **Start**, Faber creates or reuses `.faber/` in the selected working directory. Pi uses `.faber/pi/` and project memories are stored in `.faber/memory.jsonl`. App settings and credentials remain in the existing local configuration.
 

@@ -28,11 +28,6 @@ const options: Array<{
   },
 ]
 
-const descriptions: Record<RuntimeDraft['permission_mode'], string> = {
-  safe: '文件修改与 Shell 命令都需要弹窗确认；只读工具直接执行。',
-  trusted: '自动批准文件修改；Shell 命令仍需要弹窗确认。',
-  dangerous: '不再弹窗审批。工具具有当前服务账户的权限，不是沙箱。',
-}
 </script>
 
 <template>
@@ -42,6 +37,5 @@ const descriptions: Record<RuntimeDraft['permission_mode'], string> = {
         {{ t(option.label) }}
       </option>
     </select>
-    <p class="mt-1.5 mb-0 text-xs leading-5 text-muted-foreground">{{ t(descriptions[mode]) }}</p>
   </FormField>
 </template>

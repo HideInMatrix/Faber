@@ -2,12 +2,13 @@
 import { t } from '../../composables/useLocale'
 
 import { computed, ref } from 'vue'
-import { Check, Copy, Eye, EyeOff, FolderOpen, Link2, Lock, RotateCcw, Trash2 } from '@lucide/vue'
+import { Check, Copy, Eye, EyeOff, FolderOpen, Link2, RotateCcw, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { CheckField, FormField, FormGrid } from '@/components/ui/form'
 import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import type { NetworkProviderDto, RuntimeDraft } from '../../types'
 import PermissionModeField from './PermissionModeField.vue'
+import OAuthClientsField from './OAuthClientsField.vue'
 
 const draft = defineModel<RuntimeDraft>('draft', { required: true })
 const tunnelTokenVisible = ref(false)
@@ -112,15 +113,10 @@ function onProjectMemoryChange(event: Event) {
             </InputGroup>
           </FormField>
           <PermissionModeField v-model="draft.permission_mode" class="col-span-2" :disabled="locked" />
-          <div class="col-span-2 grid gap-1">
-            <CheckField span="2">
-              <input :checked="projectMemoryEnabled" :disabled="locked || !projectMemoryEditable" type="checkbox" aria-describedby="project-memory-hint" @change="onProjectMemoryChange" />
-              <span>{{ t('自动项目记忆') }}</span>
-            </CheckField>
-            <p id="project-memory-hint" class="m-0 text-xs text-muted-foreground">
-              {{ projectMemoryEditable ? t('网页 AI 调用保存工具后才会写入项目记忆。结果可在运行日志中查看。关闭后保留已有记忆。') : t('先保存工作目录，再设置该项目的记忆。') }}
-            </p>
-          </div>
+          <CheckField span="2">
+            <input :checked="projectMemoryEnabled" :disabled="locked || !projectMemoryEditable" type="checkbox" @change="onProjectMemoryChange" />
+            <span>{{ t('自动项目记忆') }}</span>
+          </CheckField>
         </FormGrid>
       </section>
       <section class="min-w-0">
@@ -224,13 +220,9 @@ function onProjectMemoryChange(event: Event) {
             </div>
           </FormField>
           <CheckField span="2"><input v-model="draft.remember_secrets" type="checkbox" /><span>{{ t("在本机保存网络令牌与 OAuth 密码") }}</span></CheckField>
-          <details v-if="transportOption?.description" class="qc-fold col-span-2 text-sm">
-            <summary>{{ t('配置说明') }}</summary>
-            <p class="text-xs leading-5 text-muted-foreground">{{ t(transportOption.description) }}</p>
-          </details>
+          <OAuthClientsField :locked="locked" />
         </FormGrid>
       </section>
     </div>
-    <p v-if="locked" class="mt-4 flex items-center gap-2 border-t border-border pt-3 text-xs text-muted-foreground"><Lock :size="14" aria-hidden="true" />{{ t('停止 Runtime 后可修改') }}</p>
   </section>
 </template>

@@ -167,6 +167,19 @@ export class DesktopCommandRouter {
         if (!this.#options.runtime.updateCloudflared || typeof request.args[0] !== "string") throw new Error("请先检查 cloudflared 更新");
         return this.#options.runtime.updateCloudflared(request.args[0]);
       case "get_runtime": return runtimeView;
+      case "list_oauth_clients":
+        if (!this.#options.runtime.listOAuthClients) throw new Error("OAuth client management unavailable");
+        return this.#options.runtime.listOAuthClients();
+      case "create_oauth_client":
+        if (!this.#options.runtime.createOAuthClient || request.args.length !== 1) throw new Error("Invalid OAuth client registration");
+        return this.#options.runtime.createOAuthClient(request.args[0]);
+      case "rotate_oauth_client":
+        if (!this.#options.runtime.rotateOAuthClient || typeof request.args[0] !== "string") throw new Error("Invalid OAuth client ID");
+        return this.#options.runtime.rotateOAuthClient(request.args[0]);
+      case "remove_oauth_client":
+        if (!this.#options.runtime.removeOAuthClient || typeof request.args[0] !== "string") throw new Error("Invalid OAuth client ID");
+        await this.#options.runtime.removeOAuthClient(request.args[0]);
+        return true;
       case "set_project_memory_enabled": {
         const [workspace, enabled] = request.args;
         if (!this.#options.runtime.setProjectMemoryEnabled || typeof workspace !== "string" || typeof enabled !== "boolean") {

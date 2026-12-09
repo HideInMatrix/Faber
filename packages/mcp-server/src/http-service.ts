@@ -148,7 +148,9 @@ export class McpHttpService {
         auth: authorization.oauthEnabled
           ? {
               type: "oauth2", scheme: "Bearer",
-              authorizationUrl: "/authorize", tokenUrl: "/token", clientRegistration: "cimd",
+              authorizationUrl: "/authorize", tokenUrl: "/token",
+              clientRegistration: authorization.clientRegistrationMethods?.[0] ?? "cimd",
+              clientRegistrationMethods: authorization.clientRegistrationMethods ?? ["cimd"],
             }
           : authorization.protectsRequests
             ? { type: "bearer", scheme: "Bearer" }

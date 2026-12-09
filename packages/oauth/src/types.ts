@@ -1,3 +1,4 @@
+import type { OAuthProtocolRegistry, RegisteredClientStore } from "./protocols.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 export interface McpPrincipal {
@@ -13,6 +14,7 @@ export interface McpPrincipal {
 export interface McpAuthorization {
   readonly oauthEnabled: boolean;
   readonly protectsRequests: boolean;
+  readonly clientRegistrationMethods?: readonly string[];
   handle(request: IncomingMessage, response: ServerResponse, url: URL): Promise<boolean>;
   authorize(request: IncomingMessage, resourcePath: string): Promise<McpPrincipal | undefined>;
   setPublicOrigin?(origin: string): void;
@@ -20,6 +22,8 @@ export interface McpAuthorization {
 }
 
 export interface LocalOAuthOptions {
+  readonly protocols?: OAuthProtocolRegistry;
+  readonly registeredClients?: RegisteredClientStore;
   readonly publicOrigin?: string;
   readonly limits?: { readonly requestsPerMinute?: number; readonly loginAttemptsPerMinute?: number; readonly maxStateEntries?: number };
   readonly password: string | undefined;

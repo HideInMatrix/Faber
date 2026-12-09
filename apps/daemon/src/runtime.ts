@@ -21,7 +21,7 @@ import {
   type NetworkProvider,
   type NetworkProviderResult,
 } from "@micromatrix/network";
-import { LocalOAuthServer } from "@micromatrix/oauth";
+import { LocalOAuthServer, RegisteredClientStore } from "@micromatrix/oauth";
 import { PluginRegistry, PROJECT_MEMORY, parseExtensions, resolveMcpInvocation, type ExtensionConfiguration, type McpConnectionConfig, type PluginLogger } from "@micromatrix/plugin-kit";
 import { PiBodyHost, createPiBodyExtension } from "@micromatrix/pi-body";
 import { createMcpExtension, McpConnection, McpAuthStore, type McpExtensionController, type McpOptions } from "@micromatrix/plugin-mcp";
@@ -47,6 +47,7 @@ function projectMemoryKey(workspace: string): string {
 
 export class RuntimeSupervisor implements RuntimeControl {
   readonly #cloudflared: CloudflaredUpdater;
+  readonly #oauthClients: RegisteredClientStore;
 
   async cloudflaredStatus() {
     return { ...await this.#cloudflared.status(this.#cloudflaredCustomExecutable()),
@@ -167,6 +168,7 @@ export class RuntimeSupervisor implements RuntimeControl {
 
   constructor(config: DaemonConfig, logger: PluginLogger) {
     this.#cloudflared = new CloudflaredUpdater(config.configFile);
+    this.#oauthClients = new RegisteredClientStore(config.configFile + ".oauth-clients.json");
     const builtin = builtinComputerUseConfiguration(config.computerUse, parseExtensions(config.extensions));
     this.#config = { ...config, computerUse: builtin.configuration, extensions: builtin.extensions };
     this.#logger = logger;
@@ -179,6 +181,26 @@ export class RuntimeSupervisor implements RuntimeControl {
     });
     // Do not construct providers or bind MCP while loading an unfinished config.
     this.#registry = this.#createRegistry(config);
+  }
+
+  listOAuthClients() { return this.#oauthClients.list(); }
+  createOAuthClient(input: unknown) {
+    return this.#exclusive(async () => {
+      if (this.#running || this.#stopping || this.#failureCleanup) throw new Error("Stop Runtime before changing OAuth clients");
+      return this.#oauthClients.register(input, true);
+    });
+  }
+  rotateOAuthClient(id: string) {
+    return this.#exclusive(async () => {
+      if (this.#running || this.#stopping || this.#failureCleanup) throw new Error("Stop Runtime before changing OAuth clients");
+      return this.#oauthClients.rotate(id);
+    });
+  }
+  removeOAuthClient(id: string) {
+    return this.#exclusive(async () => {
+      if (this.#running || this.#stopping || this.#failureCleanup) throw new Error("Stop Runtime before changing OAuth clients");
+      this.#oauthClients.remove(id);
+    });
   }
 
   snapshot(): RuntimeSnapshot {
@@ -853,6 +875,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     const authorization = new LocalOAuthServer({
       password: config.oauthPassword,
       staticBearerToken: config.authToken,
+      registeredClients: this.#oauthClients,
     });
     return new McpHttpService({
       host: config.host,

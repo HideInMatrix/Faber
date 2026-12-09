@@ -1,6 +1,6 @@
 # Faber 使用教程
 
-打开 Faber 并启动 Runtime，就可以把当前项目连接到 ChatGPT 或 Claude。第一次用，先完成连接，再按需开启电脑和浏览器控制、添加 MCP 服务或导入 Skill。
+打开 Faber 并启动 Runtime，就可以把当前项目连接到 ChatGPT、Claude 或其他兼容的 MCP 客户端。第一次用，先完成连接，再按需开启电脑和浏览器控制、添加 MCP 服务或导入 Skill。
 
 ## 1. 安装并启动 Faber
 
@@ -27,6 +27,18 @@
 3. 保留自动识别的 OAuth 设置。若询问何时登录，选「立即登录（Sign in now）」。若询问 OAuth 客户端，选「使用 Claude 的公开身份（推荐）」，然后点击「添加」。 [Claude 官方授权选项](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
 4. 如果连接器显示「连接（Connect）」，点击它。在 Faber 的授权页面输入 Runtime 中设置的 OAuth 密码，点击「授权连接」。
 5. 新建对话，点击输入框左下角「＋」→「连接器」，启用刚添加的 Faber，再试着让 Claude 列出当前项目里的文件。 [Claude 官方启用指引](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+
+## 通过 Gemini 等客户端连接
+
+支持自动注册的客户端可以直接使用 MCP 连接地址，按提示完成 Faber 的 OAuth 密码授权。需要手动填写客户端凭证时：
+
+1. 从客户端的连接页面复制**完整的重定向 URI**。不要使用通配符或自行猜测回调地址。
+2. 停止 Runtime，在「网络与认证 → OAuth 客户端」点击「生成凭证」，填写客户端名称和重定向 URI。按客户端要求选择认证方式（支持 `client_secret_post` 和 `client_secret_basic`）。
+3. 点击「生成凭证」，复制生成的客户端 ID 和客户端密钥，填入客户端对应的输入框。客户端密钥和 Faber 的 OAuth 密码是不同的凭据。
+4. 启动 Runtime，使用完整的 MCP 连接地址完成连接；在 Faber 授权页面输入 OAuth 密码。
+5. 客户端凭证会保存在本机。停止 Runtime 后可重置手动注册客户端的密钥，或删除注册记录。旧密钥失效后需要重新配置相应客户端。
+
+[Gemini 官方 OAuth 接入说明](https://developers.google.com/connected-apps/mcp/oauth)
 
 ## 4. 开启 Computer Use 电脑控制
 

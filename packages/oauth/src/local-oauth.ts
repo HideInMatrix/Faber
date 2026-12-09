@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { LocalOAuthOptions, McpAuthorization, McpPrincipal } from "./types.js";
-import { CimdClientResolver, CimdDiscoveryError } from "./cimd.js";
+import { createOAuthProtocols, type OAuthProtocolRegistry, ProtocolError, parseClientAuth } from "./protocols.js";
 
 interface AuthorizationCode {
   readonly clientId: string;
@@ -102,7 +102,7 @@ function escapeHtml(value: string): string {
 
 export class LocalOAuthServer implements McpAuthorization {
   readonly #options: Required<Pick<LocalOAuthOptions, "accessTokenTtlSeconds" | "refreshTokenTtlSeconds">> & LocalOAuthOptions;
-  readonly #cimd: CimdClientResolver;
+  readonly #protocols: OAuthProtocolRegistry;
   readonly #codes = new Map<string, AuthorizationCode>();
   readonly #accessTokens = new Map<string, TokenRecord>();
   readonly #refreshTokens = new Map<string, TokenRecord>();
@@ -115,7 +115,7 @@ export class LocalOAuthServer implements McpAuthorization {
   readonly #stateLimit: number;
 
   constructor(options: LocalOAuthOptions) {
-    this.#cimd = new CimdClientResolver();
+    this.#protocols = options.protocols ?? createOAuthProtocols(options.registeredClients);
     this.#options = {
       ...options,
       accessTokenTtlSeconds: options.accessTokenTtlSeconds ?? 3_600,
@@ -165,6 +165,8 @@ export class LocalOAuthServer implements McpAuthorization {
     }
     return true;
   }
+
+  get clientRegistrationMethods(): readonly string[] { return this.#protocols.ids; }
 
   get oauthEnabled(): boolean {
     return Boolean(this.#options.password);
@@ -241,7 +243,7 @@ export class LocalOAuthServer implements McpAuthorization {
   async #route(request: IncomingMessage, response: ServerResponse, url: URL): Promise<boolean> {
     if (!this.oauthEnabled) return false;
     const path = url.pathname;
-    const known = ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration", "/authorize", "/token", "/revoke"].includes(path);
+    const known = ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration", "/authorize", "/token", "/revoke", "/register"].includes(path);
     if (!known) return false;
     this.#prune();
     if (!this.#allowRequest(request, response, path === "/authorize" && request.method === "POST")) return true;
@@ -251,6 +253,10 @@ export class LocalOAuthServer implements McpAuthorization {
     }
     if (path === "/.well-known/oauth-authorization-server" || path === "/.well-known/openid-configuration") {
       this.#serverMetadata(request, response);
+      return true;
+    }
+    if (path === "/register" && request.method === "POST" && this.#protocols.canRegister) {
+      await this.#register(request, response);
       return true;
     }
     if (path === "/authorize" && (request.method === "GET" || request.method === "POST")) {
@@ -281,18 +287,31 @@ export class LocalOAuthServer implements McpAuthorization {
   #serverMetadata(request: IncomingMessage, response: ServerResponse): void {
     const origin = this.#publicOrigin(request);
     writeJson(response, 200, {
+      ...this.#protocols.discovery(origin),
       issuer: origin,
       authorization_endpoint: `${origin}/authorize`,
       token_endpoint: `${origin}/token`,
-      client_id_metadata_document_supported: true,
       authorization_response_iss_parameter_supported: true,
       revocation_endpoint: `${origin}/revoke`,
       scopes_supported: ["mcp"],
       response_types_supported: ["code"],
       grant_types_supported: ["authorization_code", "refresh_token"],
       code_challenge_methods_supported: ["S256"],
-      token_endpoint_auth_methods_supported: ["none"],
     });
+  }
+
+  async #register(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+      oauthError(response, 400, "invalid_client_metadata", "Registration requires JSON"); return;
+    }
+    const body = await readBody(request);
+    let data: unknown;
+    try { data = JSON.parse(body); } catch { oauthError(response, 400, "invalid_client_metadata", "Invalid registration JSON"); return; }
+    try { writeJson(response, 201, this.#protocols.registerClient(data)); }
+    catch (error) {
+      if (error instanceof ProtocolError) oauthError(response, error.status, error.oauthError, error.message);
+      else oauthError(response, 503, "temporarily_unavailable", "Registration storage unavailable");
+    }
   }
 
   async #authorize(request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
@@ -304,15 +323,15 @@ export class LocalOAuthServer implements McpAuthorization {
     const redirectUri = params.get("redirect_uri") ?? "";
     const state = params.get("state") ?? undefined;
     let client;
-    try { client = await this.#cimd.resolve(clientId); }
+    try { client = await this.#protocols.resolveClient(clientId); }
     catch (error) {
-      // No opaque client IDs or registration fallback. No unverified redirect.
-      if (error instanceof CimdDiscoveryError) oauthError(response, error.status, error.oauthError, error.message);
-      else oauthError(response, 400, "invalid_client_metadata", "CIMD client_id URL, fetched JSON document or public-client authentication is invalid");
+      // No protocol fallback and no unverified redirect.
+      if (error instanceof ProtocolError) oauthError(response, error.status, error.oauthError, error.message);
+      else oauthError(response, 400, "invalid_client_metadata", "OAuth client metadata is invalid");
       return;
     }
     if (!client.redirect_uris.includes(redirectUri)) {
-      oauthError(response, 400, "invalid_request", "Redirect URI is not listed in the CIMD document");
+      oauthError(response, 400, "invalid_request", "Redirect URI is not registered for this client");
       return;
     }
     const challenge = params.get("code_challenge") ?? "";
@@ -324,7 +343,7 @@ export class LocalOAuthServer implements McpAuthorization {
     if (request.method === "GET") {
       const action = escapeHtml(`${url.pathname}${url.search}`);
       const clientName = escapeHtml(client.client_name ?? client.client_id);
-      const clientHost = /^https:/i.test(clientId) ? `<p>客户端元数据域名：${escapeHtml(new URL(clientId).hostname)}</p>` : "";
+      const clientHost = client.metadataHost ? `<p>客户端元数据域名：${escapeHtml(client.metadataHost)}</p>` : "<p>客户端名称由注册方提供，仅授权你信任的客户端。</p>";
       const redirectHost = new URL(redirectUri).hostname;
       const callback = `<p>授权回调：${escapeHtml(redirectUri)}</p>`;
       const warning = ["localhost", "127.0.0.1", "[::1]"].includes(redirectHost) ? "<p>回调位于本机。客户端名称并不证明本机程序身份，仅授权你刚刚启动的可信客户端。</p>" : "";
@@ -357,9 +376,14 @@ export class LocalOAuthServer implements McpAuthorization {
 
   async #token(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const params = new URLSearchParams(await readBody(request));
-    if (request.headers.authorization || params.has("client_secret") || params.has("client_assertion") || params.has("client_assertion_type")) {
-      oauthError(response, 400, "invalid_client", "Only public-client authentication (none) with PKCE is supported");
-      return;
+    let clientId: string;
+    try {
+      const auth = parseClientAuth(params, request.headers.authorization);
+      if (!this.#protocols.authenticateClient(auth)) throw new ProtocolError("invalid_client", "Client authentication failed", request.headers.authorization ? 401 : 400);
+      clientId = auth.clientId;
+    } catch {
+      if (request.headers.authorization) response.setHeader("www-authenticate", "Basic");
+      oauthError(response, request.headers.authorization ? 401 : 400, "invalid_client", "Client authentication failed"); return;
     }
     if (params.get("grant_type") === "authorization_code") {
       const codeValue = params.get("code") ?? "";
@@ -367,21 +391,22 @@ export class LocalOAuthServer implements McpAuthorization {
 
       const verifier = params.get("code_verifier") ?? "";
       const computed = createHash("sha256").update(verifier).digest("base64url");
-      if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || !code || code.expiresAt <= Date.now() || code.clientId !== params.get("client_id") || code.redirectUri !== params.get("redirect_uri") || !sameSecret(computed, code.codeChallenge)) {
+      if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || !code || code.expiresAt <= Date.now() || code.clientId !== clientId || code.redirectUri !== params.get("redirect_uri") || !sameSecret(computed, code.codeChallenge)) {
         oauthError(response, 400, "invalid_grant", "Authorization code or PKCE verifier is invalid");
         return;
       }
       if (params.has("resource") && normalizeResource(params.get("resource")!) !== normalizeResource(code.resource ?? `${this.#publicOrigin(request)}/mcp`)) { oauthError(response, 400, "invalid_target", "Resource does not match the authorization grant"); return; }
       if (!this.#tokenRoom(response)) return;
       this.#codes.delete(codeValue);
-      this.#issueTokens(response, code.clientId, code.scope, code.resource, randomToken(18), code.clientName);
+      this.#issueTokens(response, code.clientId, code.scope, code.resource, randomToken(18), code.clientName, this.#protocols.supportsGrant(clientId, "refresh_token"));
       return;
     }
     if (params.get("grant_type") === "refresh_token") {
+      if (!this.#protocols.supportsGrant(clientId, "refresh_token")) { oauthError(response, 400, "unauthorized_client", "Client is not registered for refresh tokens"); return; }
       const refreshValue = params.get("refresh_token") ?? "";
       const refresh = this.#refreshTokens.get(refreshValue);
 
-      if (!refresh || refresh.expiresAt <= Date.now() || refresh.clientId !== params.get("client_id")) {
+      if (!refresh || refresh.expiresAt <= Date.now() || refresh.clientId !== clientId) {
         oauthError(response, 400, "invalid_grant", "Refresh token is invalid");
         return;
       }
@@ -395,17 +420,17 @@ export class LocalOAuthServer implements McpAuthorization {
     oauthError(response, 400, "unsupported_grant_type", "Use authorization_code or refresh_token");
   }
 
-  #issueTokens(response: ServerResponse, clientId: string, scope: string, resource: string | undefined, sessionId: string, clientName: string | undefined): void {
+  #issueTokens(response: ServerResponse, clientId: string, scope: string, resource: string | undefined, sessionId: string, clientName: string | undefined, allowRefresh = true): void {
     const accessToken = randomToken();
     const refreshToken = randomToken();
     const identity = { clientId, ...(clientName ? { clientName } : {}), sessionId, scope, resource };
     this.#accessTokens.set(accessToken, { ...identity, expiresAt: Date.now() + this.#options.accessTokenTtlSeconds * 1_000 });
-    this.#refreshTokens.set(refreshToken, { ...identity, expiresAt: Date.now() + this.#options.refreshTokenTtlSeconds * 1_000 });
+    if (allowRefresh) this.#refreshTokens.set(refreshToken, { ...identity, expiresAt: Date.now() + this.#options.refreshTokenTtlSeconds * 1_000 });
     writeJson(response, 200, {
       access_token: accessToken,
       token_type: "Bearer",
       expires_in: this.#options.accessTokenTtlSeconds,
-      refresh_token: refreshToken,
+      ...(allowRefresh ? { refresh_token: refreshToken } : {}),
       scope,
     });
   }
