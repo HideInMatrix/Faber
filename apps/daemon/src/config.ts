@@ -105,6 +105,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DaemonConfig {
     config_file: first(env, "MICROMATRIX_FRP_CONFIG") ?? "",
   };
   for (const [key, value] of Object.entries(optionEnv)) if (value) networkOptions[key] = value;
+  if (provider === "ngrok") delete networkOptions.executable;
 
   return {
     configFile,
@@ -133,7 +134,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DaemonConfig {
 
 export function saveConfig(config: DaemonConfig, rememberSecrets: boolean): void {
   const safeOptions = Object.fromEntries(Object.entries(config.network.options).filter(([key]) => (
-    !["outbound_proxy", "health_route"].includes(key) && (rememberSecrets || !/token|secret|password|key/i.test(key))
+    !["outbound_proxy", "health_route"].includes(key) && !(config.network.provider === "ngrok" && key === "executable") && (rememberSecrets || !/token|secret|password|key/i.test(key))
   )));
   const value: SavedConfig = {
     name: config.name,

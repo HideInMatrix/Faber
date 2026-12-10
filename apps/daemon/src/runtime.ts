@@ -497,6 +497,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       }
       delete mergedOptions.outbound_proxy;
       delete mergedOptions.health_route;
+      if (update.network.provider === "ngrok") delete mergedOptions.executable;
       const candidate: DaemonConfig = {
         ...previous,
         name: update.name || "Faber Runtime",
@@ -903,7 +904,6 @@ export class RuntimeSupervisor implements RuntimeControl {
         publicUrl: config.network.publicUrl ?? "",
       });
       case "ngrok": return new NgrokNetworkProvider({
-        executable: executable || "ngrok",
         publicUrl: config.network.publicUrl,
         authToken: options.auth_token || undefined,
       });

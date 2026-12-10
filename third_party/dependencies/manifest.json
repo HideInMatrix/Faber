@@ -311,6 +311,46 @@
       "file": "LIBAPPINDICATOR_SYS_LICENSE_MIT",
       "sha256": "eb227437252b2a7a9c1fc342c93ade1f3d7ce38cc6dd754f613db07d53ceff0b",
       "source": "https://raw.githubusercontent.com/tauri-apps/libappindicator-rs/eafd1e3682a1247f595410266091e9684021cb6f/LICENSE-MIT"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@ngrok/ngrok-darwin-arm64",
+      "version": "1.8.1",
+      "license": "MIT",
+      "file": "NGROK_SDK_LICENSE_MIT",
+      "sha256": "c2664a4824981f91129427522ac84f278cd499ad21c4a7f35fc4401d961896b9",
+      "source": "https://registry.npmjs.org/@ngrok/ngrok/-/ngrok-1.8.1.tgz#package/LICENSE-MIT",
+      "reviewWarning": "ngrok native SDK contains prebuilt Rust dependencies; upstream transitive license review remains separate."
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@ngrok/ngrok-darwin-x64",
+      "version": "1.8.1",
+      "license": "MIT",
+      "file": "NGROK_SDK_LICENSE_MIT",
+      "sha256": "c2664a4824981f91129427522ac84f278cd499ad21c4a7f35fc4401d961896b9",
+      "source": "https://registry.npmjs.org/@ngrok/ngrok/-/ngrok-1.8.1.tgz#package/LICENSE-MIT",
+      "reviewWarning": "ngrok native SDK contains prebuilt Rust dependencies; upstream transitive license review remains separate."
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@ngrok/ngrok-win32-x64-msvc",
+      "version": "1.8.1",
+      "license": "MIT",
+      "file": "NGROK_SDK_LICENSE_MIT",
+      "sha256": "c2664a4824981f91129427522ac84f278cd499ad21c4a7f35fc4401d961896b9",
+      "source": "https://registry.npmjs.org/@ngrok/ngrok/-/ngrok-1.8.1.tgz#package/LICENSE-MIT",
+      "reviewWarning": "ngrok native SDK contains prebuilt Rust dependencies; upstream transitive license review remains separate."
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@ngrok/ngrok-linux-x64-gnu",
+      "version": "1.8.1",
+      "license": "MIT",
+      "file": "NGROK_SDK_LICENSE_MIT",
+      "sha256": "c2664a4824981f91129427522ac84f278cd499ad21c4a7f35fc4401d961896b9",
+      "source": "https://registry.npmjs.org/@ngrok/ngrok/-/ngrok-1.8.1.tgz#package/LICENSE-MIT",
+      "reviewWarning": "ngrok native SDK contains prebuilt Rust dependencies; upstream transitive license review remains separate."
     }
   ],
   "rustStandardLibrary": {

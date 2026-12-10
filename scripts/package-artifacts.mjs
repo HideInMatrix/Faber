@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { ngrokSdkInputs } from './prepare-ngrok-sdk.mjs'
 import { nativeBuildTarget } from './build-platform.mjs'
 import { releaseVersion } from './release-version.mjs'
 import { computerUseNoticeSources, computerUseNativeResource } from './computer-use-package.mjs'
@@ -40,7 +41,7 @@ export function verifyLinuxPackageContents(listing) {
     if (files.has(member)) throw new Error('Duplicate Linux package resource: ' + member)
     files.set(member, match[1])
   }
-  for (const name of ['micromatrix-service', 'micromatrix-computer', 'cloudflared', 'automation/playwright-core/index.js', 'automation/faber-browser-extension/manifest.json']) {
+  for (const name of ['micromatrix-service', 'micromatrix-computer', 'cloudflared', 'automation/playwright-core/index.js', 'automation/faber-browser-extension/manifest.json', 'automation/ngrok-sdk/ngrok.linux-x64-gnu.node', 'automation/ngrok-sdk/LICENSE-MIT', 'automation/ngrok-sdk/LICENSE-APACHE']) {
     const member = 'usr/lib/faber-runtime/' + name
     const mode = files.get(member)
     if (!mode) throw new Error('Missing Linux package resource: ' + member)
@@ -86,6 +87,7 @@ export function packageArtifacts(root = process.cwd(), env = process.env) {
   // Keep resource completeness checks even when the redundant archive is off.
   const automation = path.join(root, 'apps/desktop/resources/automation')
   if (!existsSync(path.join(automation, 'playwright-core/index.js'))) throw new Error('Missing bundled Playwright runtime; rebuild the service')
+  for (const file of [path.basename(ngrokSdkInputs().binary), 'LICENSE-MIT', 'LICENSE-APACHE']) if (!existsSync(path.join(automation, 'ngrok-sdk', file))) throw new Error('Missing bundled ngrok SDK: ' + file)
   const dependencyNotices = path.join(root, 'apps/desktop/resources/notices/dependencies')
   if (!existsSync(path.join(dependencyNotices, 'DEPENDENCIES.json'))) throw new Error('Missing bundled dependency notice inventory')
   const application = path.join(root, 'apps/desktop/binaries/Faber Computer Use.app')

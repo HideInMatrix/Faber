@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download, RefreshCw } from '@lucide/vue'
+import { Cloud, Download, RefreshCw, CheckCircle2, Info, AlertCircle, LoaderCircle } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,26 @@ const action = ref<'checking' | 'updating' | ''>('')
 const updater = useAppUpdater()
 const busy = computed(() => Boolean(action.value) || (status.value && status.value.phase !== 'idle'))
 const appBusy = computed(() => ['checking', 'downloading', 'installing', 'installed'].includes(updater.state.phase))
+const checking = computed(() => action.value === 'checking' || status.value?.phase === 'checking')
+const updating = computed(() => action.value === 'updating' || status.value?.phase === 'updating')
+const failure = computed(() => error.value || status.value?.error || '')
+const label = computed(() => {
+  if (checking.value) return t('检查中…')
+  if (updating.value) return t('更新中…')
+  if (failure.value) return t('操作失败')
+  if (!status.value) return t('读取中…')
+  if (status.value.source === 'custom') return t('自定义组件')
+  if (!status.value.supported) return t('不支持独立更新')
+  if (status.value.updateAvailable) return t('新版本：') + ' ' + status.value.latestVersion
+  if (status.value.latestVersion) return t('已是最新版')
+  return t('独立更新')
+})
+const statusHint = computed(() => [
+  status.value?.source === 'custom' ? t('正在使用自定义程序，请自行更新；移除自定义路径后可更新内置组件。') : '',
+  status.value?.source === 'updated' ? t('当前使用独立更新版本。') : '',
+  status.value?.checkedAt ? t('上次检查：') + new Date(status.value.checkedAt).toLocaleString(dateLocale.value) : '',
+  status.value?.supported ? t('更新成功后下次启动隧道时生效，无需重启应用；下载或校验失败会保留原组件。') : '',
+].filter(Boolean).join('\n'))
 let timer: ReturnType<typeof setInterval> | undefined
 
 async function refresh() {
@@ -50,25 +70,30 @@ onUnmounted(() => clearInterval(timer))
 </script>
 
 <template>
-  <section class="mt-5 space-y-3 border-t border-border pt-4 text-xs" aria-labelledby="cloudflared-heading" aria-live="polite">
-    <div class="flex items-center justify-between gap-4">
-      <h2 id="cloudflared-heading" class="font-medium">Cloudflare Tunnel</h2>
-      <strong>{{ status?.version || '—' }}</strong>
+  <section class="mt-5" aria-labelledby="cloudflared-heading">
+    <div class="qc-panel flex min-w-0 items-center gap-3 px-4 py-3">
+      <div class="qc-tile"><Cloud :size="17" aria-hidden="true" /></div>
+      <h2 id="cloudflared-heading" class="min-w-0 flex-1 truncate text-sm font-medium" title="Cloudflare Tunnel">Cloudflare Tunnel</h2>
+      <span class="shrink-0 text-xs tabular-nums text-muted-foreground">{{ status?.version || '—' }}</span>
+      <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" role="status" :title="statusHint">
+        <LoaderCircle v-if="checking || updating || (!status && !failure)" :size="14" class="flex-none animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        <AlertCircle v-else-if="failure" :size="14" class="flex-none text-destructive" aria-hidden="true" />
+        <CheckCircle2 v-else-if="status?.latestVersion && !status.updateAvailable && status.supported" :size="14" class="flex-none text-success" aria-hidden="true" />
+        <Info v-else :size="14" class="flex-none" aria-hidden="true" />
+        <span class="truncate">{{ label }}</span>
+      </span>
+      <div class="flex flex-none items-center gap-1">
+        <Button size="icon" variant="ghost" :disabled="!status?.supported || busy || appBusy || componentUpdateBusy" @click="run('checking')" :aria-label="t('检查 cloudflared 更新')" :title="t('检查 cloudflared 更新')">
+          <RefreshCw :size="16" :class="{ 'animate-spin motion-reduce:animate-none': checking }" aria-hidden="true" />
+        </Button>
+        <span v-if="status?.updateAvailable" class="inline-flex" :title="status.runtimeBusy ? t('请先停止 Runtime 与隧道，再更新 cloudflared。') : t('更新 cloudflared')">
+          <Button size="icon" variant="ghost" :disabled="status.runtimeBusy || busy || appBusy || componentUpdateBusy" @click="run('updating')" :aria-label="t('更新 cloudflared')">
+            <Download :size="16" aria-hidden="true" />
+          </Button>
+        </span>
+      </div>
     </div>
-    <p class="text-muted-foreground">{{ t('隧道组件 cloudflared，可独立于应用更新。') }}</p>
-    <p v-if="status?.source === 'custom'" class="text-muted-foreground">{{ t('正在使用自定义程序，请自行更新；移除自定义路径后可更新内置组件。') }}</p>
-    <p v-else-if="status?.source === 'updated'" class="text-muted-foreground">{{ t('当前使用独立更新版本。') }}</p>
-    <p v-if="status?.checkedAt" class="text-muted-foreground">{{ t('上次检查：') }} {{ new Date(status.checkedAt).toLocaleString(dateLocale) }}</p>
-    <p v-if="action === 'checking' || status?.phase === 'checking'">{{ t('正在检查 cloudflared 更新…') }}</p>
-    <p v-else-if="action === 'updating' || status?.phase === 'updating'">{{ t('正在下载、校验并安装 cloudflared…') }}</p>
-    <p v-else-if="status?.latestVersion && !status.error && !error">{{ status.updateAvailable ? t('新版本：') : t('cloudflared 已是最新正式版。') }}<strong v-if="status.updateAvailable">{{ status.latestVersion }}</strong></p>
-    <p v-if="error || status?.error" role="alert" class="text-destructive break-words">{{ error || status?.error }}</p>
-    <div class="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" :disabled="!status?.supported || busy || appBusy || componentUpdateBusy" @click="run('checking')" :aria-label="t('检查 cloudflared 更新')"><RefreshCw :size="15" aria-hidden="true" />{{ t('检查') }}</Button>
-      <Button v-if="status?.updateAvailable" size="sm" :disabled="status.runtimeBusy || busy || appBusy || componentUpdateBusy" @click="run('updating')" :aria-label="t('更新 cloudflared')"><Download :size="15" aria-hidden="true" />{{ t('更新') }}</Button>
-    </div>
-    <p v-if="status?.runtimeBusy" class="text-muted-foreground">{{ t('请先停止 Runtime 与隧道，再更新 cloudflared。') }}</p>
-    <p v-else-if="status?.supported" class="text-muted-foreground">{{ t('更新成功后下次启动隧道时生效，无需重启应用；下载或校验失败会保留原组件。') }}</p>
-    <p v-else-if="status && status.source !== 'custom'" class="text-muted-foreground">{{ t('当前平台不支持独立更新 cloudflared。') }}</p>
+    <p v-if="status?.updateAvailable && status.runtimeBusy" class="mt-2 text-xs text-muted-foreground" role="status">{{ t('停止 Runtime 后更新') }}</p>
+    <p v-if="failure" role="alert" class="mt-2 break-words text-xs text-destructive">{{ failure }}</p>
   </section>
 </template>

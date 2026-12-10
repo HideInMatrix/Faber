@@ -17,7 +17,9 @@ export function verifyMacosSigning(application, env = process.env, run = execFil
     // Reject a cdhash-bound DR even if the certificate test itself passes.
     if (!dr.includes('designated =>') || /\bcdhash\b/.test(dr) || !dr.toUpperCase().includes(env.APPLE_SIGNING_CERTIFICATE_SHA1.toUpperCase())) throw new Error('Release designated requirement must pin the long-lived certificate, not the current code hash')
   }
-  console.log('PASS: final macOS app and Computer Use have the pinned certificate and stable designated requirements')
+  const sdk = path.join(application, 'Contents/Resources/automation/ngrok-sdk', `ngrok.darwin-${process.arch}.node`)
+  run('/usr/bin/codesign', ['--verify', '--strict', '--test-requirement', macReleaseRequirement(env, 'org.micromatrix.faber.ngrok'), sdk], { stdio: 'inherit' })
+  console.log('PASS: final macOS app, ngrok SDK and Computer Use have the pinned certificate and stable designated requirements')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

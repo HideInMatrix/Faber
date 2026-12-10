@@ -6,6 +6,8 @@ Faber，取自拉丁文“工匠”。让 AI 不止于对话，而是完成实�
 
 首次使用请看 [Faber 使用教程](docs/user-guide.zh-CN.md)，可按步骤连接 ChatGPT 或 Claude、配置电脑控制，以及添加 MCP 服务和 Skill。
 
+使用 ngrok 连接公网，请看 [ngrok 使用教程](docs/ngrok-guide.zh-CN.md)。
+
 ## 用途
 
 让网页 AI 通过 MCP 调用本地工具：**网页 AI 负责思考，Pi Agent 负责本地执行。** 本软件不运行本地模型。
@@ -21,7 +23,7 @@ Faber，取自拉丁文“工匠”。让 AI 不止于对话，而是完成实�
 - **网页 AI，本地执行**：通过 MCP 将网页 AI 的推理能力与本地文件、命令和工具连接起来，无需部署本地模型。
 - **Computer Use 电脑控制**：内置桌面与浏览器操作能力，在启用功能并授予所需系统权限后，让 AI 操作电脑。
 - **灵活扩展能力**：管理 MCP 服务、Skills 和 Pi 插件，为不同任务组合所需工具。
-- **多种连接方案**：支持 Cloudflare Tunnel、ngrok、FRP 和 Tailscale Funnel，通过 OAuth 授权连接兼容的网页 MCP 客户端。
+- **多种连接方案**：支持 Cloudflare Tunnel、ngrok、FRP 和 Tailscale Funnel，通过 OAuth 授权连接兼容的网页 MCP 客户端。Cloudflare Tunnel 与 ngrok 无需另行安装客户端；ngrok 使用 Auth Token，公网域名可留空使用账户默认端点。
 - **操作权限可控**：按需选择逐次审批、自动批准文件修改或完全访问模式；启动、停止由用户控制，并可查看运行状态和日志。
 - **开箱即用，双语界面**：提供 macOS、Windows 与 Linux 安装包，内置运行依赖；支持中英文切换、自动检查更新和手动确认安装。
 

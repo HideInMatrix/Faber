@@ -41,7 +41,6 @@ function providerDefinitions(): ProviderDefinition[] {
       supports_public_url: true,
       ephemeral_without_public_url: true,
       options: [
-        { key: "executable", label: "ngrok 路径（可选）", secret: false, span: "2" },
         { key: "auth_token", label: "Auth Token", secret: true, span: "2" },
       ],
     },
