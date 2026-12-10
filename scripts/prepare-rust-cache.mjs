@@ -55,12 +55,29 @@ try {
 }
 // The daemon receives only cache credentials, before the signing step. Never
 // write credentials to GITHUB_ENV, a config file, or the release artifacts.
+let phase = 'start-server'
 try {
   execFileSync(cache, ['--start-server'], { stdio: 'pipe', timeout: 30000 })
+  phase = 'read-stats'
   const stats = JSON.parse(execFileSync(cache, ['--show-stats', '--stats-format=json'], { encoding: 'utf8', timeout: 10000 }))
-  if (!/s3/i.test(String(stats.cache_location)) || String(stats.effective_cache_mode).toLowerCase() !== 'readwrite') throw Error('Remote cache is not writable')
-} catch {
-  console.warn('::warning::R2 compiler cache unavailable or not writable; building without remote cache')
+  const mode = String(stats.effective_cache_mode).toLowerCase()
+  if (!/s3/i.test(String(stats.cache_location))) throw Error('Unexpected cache backend')
+  if (mode !== 'readwrite') throw Error(mode === 'readonly' ? 'Read-only cache' : 'Unknown cache mode')
+} catch (error) {
+  // Classify errors without printing raw stderr, URLs, signatures or credentials.
+  const detail = [error?.message, error?.stderr, error?.stdout].map(value => String(value ?? '')).join(' ')
+  const reason = /Read-only cache|AccessDenied|PermissionDenied|Forbidden|(?:status(?: code)?|HTTP)[ :=]+403/i.test(detail)
+    ? 'access denied or read-only storage; check bucket object read/write permission'
+    : /InvalidAccessKeyId|SignatureDoesNotMatch|InvalidToken|ExpiredToken/i.test(detail)
+      ? 'invalid or expired S3 credentials'
+      : /NoSuchBucket/i.test(detail)
+        ? 'configured bucket not found'
+        : /ETIMEDOUT|timeout|timed out/i.test(detail)
+          ? 'connection or startup timeout'
+          : /Unexpected cache backend|Unknown cache mode/i.test(detail)
+            ? 'unexpected cache backend or access mode'
+            : 'sccache initialization failed'
+  console.warn(`::warning::R2 compiler cache disabled (${phase}: ${reason}); building without remote cache`)
   try { execFileSync(cache, ['--stop-server'], { stdio: 'ignore', timeout: 5000 }) } catch {}
   process.exit(0)
 }
