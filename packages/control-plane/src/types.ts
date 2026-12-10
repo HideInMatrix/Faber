@@ -102,6 +102,11 @@ export interface RuntimeTool {
 export interface RuntimeControl {
   listOAuthClients?(): unknown;
   removeOAuthClient?(id: string): Promise<void>;
+  frpcStatus?(): Promise<NgrokStatus>;
+  installFrpc?(): Promise<NgrokStatus>;
+  tailscaleStatus?(): Promise<TailscaleStatus>;
+  ngrokStatus?(): Promise<NgrokStatus>;
+  installNgrok?(): Promise<NgrokStatus>;
   cloudflaredStatus?(): Promise<CloudflaredStatus>;
   checkCloudflaredUpdate?(): Promise<CloudflaredStatus>;
   updateCloudflared?(version: string): Promise<CloudflaredStatus>;
@@ -142,6 +147,23 @@ export interface RuntimeControl {
   readSkill?(id: string): Promise<{ id: string; document: string; revision: string; files: readonly { path: string; size: number }[] }>;
   editSkill?(id: string, document: string, revision: string): Promise<void>;
   testMcpConnection?(value: McpConnectionConfig, updates?: unknown): Promise<{ readonly tools: readonly string[] }>;
+}
+
+export interface TailscaleStatus {
+  version: string;
+  installed: boolean;
+  ready: boolean;
+  dnsName: string;
+  error: string;
+}
+
+export interface NgrokStatus {
+  readonly version: string;
+  readonly installed: boolean;
+  readonly supported: boolean;
+  readonly phase: "idle" | "updating";
+  readonly runtimeBusy: boolean;
+  readonly error: string;
 }
 
 export interface CloudflaredStatus {

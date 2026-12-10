@@ -4,7 +4,6 @@ import path from 'node:path'
 import { build } from 'esbuild'
 import { buildChannel } from './build-channel.mjs'
 import { generateDependencyNotices } from './dependency-notices.mjs'
-import { prepareNgrokSdk } from './prepare-ngrok-sdk.mjs'
 import { prepareAutomationResources } from './prepare-automation-resources.mjs'
 import { computerUseRequire } from './computer-use-package.mjs'
 import { assertDistributionTree, cleanGeneratedMaps } from './distribution-privacy.mjs'
@@ -20,7 +19,6 @@ const minify = process.env.MICROMATRIX_SERVICE_MINIFY !== '0'
 if (buildChannel() === 'release' && !minify) throw new Error('Release service bundles must be minified')
 const quickjsWasm = (await readFile(computerUseRequire.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'))).toString('base64')
 prepareAutomationResources(root)
-prepareNgrokSdk(root)
 
 if (prebuiltWeb) {
   let index

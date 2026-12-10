@@ -27,7 +27,7 @@ export class ManagedProcess {
   /** Bounded diagnostic evidence for the owning Provider; no live callbacks. */
   recentOutput(): readonly string[] { return [...this.#recent]; }
 
-  start(executable: string, args: readonly string[], label: string): void {
+  start(executable: string, args: readonly string[], label: string, options: { env?: NodeJS.ProcessEnv; redact?: string } = {}): void {
     if (this.running) throw new Error(`${label} is already running`);
     this.#recent = [];
     this.#error = undefined;
@@ -37,6 +37,7 @@ export class ManagedProcess {
     this.#child = spawn(executable, [...args], {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
+      ...(options.env ? { env: options.env } : {}),
       detached: process.platform !== "win32",
     });
     this.#child.once("error", (error) => {
@@ -53,8 +54,8 @@ export class ManagedProcess {
       this.#logger.log("error", failure.message);
       this.#reportUnexpected(failure);
     });
-    this.#read(this.#child.stdout, label);
-    this.#read(this.#child.stderr, label);
+    this.#read(this.#child.stdout, label, options.redact);
+    this.#read(this.#child.stderr, label, options.redact);
   }
 
   monitorUnexpectedExit(listener: (error: Error) => void): void {
@@ -139,10 +140,10 @@ export class ManagedProcess {
     this.#unexpectedExit(error);
   }
 
-  #read(stream: NodeJS.ReadableStream, label: string): void {
+  #read(stream: NodeJS.ReadableStream, label: string, redact?: string): void {
     const lines = createInterface({ input: stream });
     lines.on("line", (line) => {
-      const text = line.trim();
+      const text = redact ? line.trim().replaceAll(redact, "[REDACTED]") : line.trim();
       if (!text) return;
       this.#logger.log("debug", `[${label}] ${text}`);
       this.#emit(text);

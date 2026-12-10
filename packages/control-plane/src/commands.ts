@@ -156,6 +156,21 @@ export class DesktopCommandRouter {
           network_providers: providerDefinitions(),
         };
       case "get_app_version": return this.#options.version;
+      case "get_frpc_status":
+        if (!this.#options.runtime.frpcStatus) throw new Error("frpc 状态不可用");
+        return this.#options.runtime.frpcStatus();
+      case "install_frpc":
+        if (!this.#options.runtime.installFrpc) throw new Error("frpc 安装不可用");
+        return this.#options.runtime.installFrpc();
+      case "get_tailscale_status":
+        if (!this.#options.runtime.tailscaleStatus) throw new Error("Tailscale 状态不可用");
+        return this.#options.runtime.tailscaleStatus();
+      case "get_ngrok_status":
+        if (!this.#options.runtime.ngrokStatus) throw new Error("ngrok 状态不可用");
+        return this.#options.runtime.ngrokStatus();
+      case "install_ngrok":
+        if (!this.#options.runtime.installNgrok) throw new Error("ngrok 安装不可用");
+        return this.#options.runtime.installNgrok();
       case "get_cloudflared_status":
         if (!this.#options.runtime.cloudflaredStatus) throw new Error("cloudflared 版本信息不可用");
         return this.#options.runtime.cloudflaredStatus();

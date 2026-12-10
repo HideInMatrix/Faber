@@ -20,6 +20,8 @@ import type {
   ComputerUseStatusDto,
   ComputerUseBrowserConfigurationDto,
   CloudflaredStatusDto,
+  NgrokStatusDto,
+  TailscaleStatusDto,
 } from '../types'
 
 interface DesktopApiRequest {
@@ -61,7 +63,7 @@ async function request<T>(method: string, args: unknown[], signal?: AbortSignal)
   const request: DesktopApiRequest = { method, args }
   // Stop drains owned processes/routes as well as ingress. Five seconds was
   // shorter than legitimate sequential cleanup; keep a finite request budget.
-  const timeout = AbortSignal.timeout(method === 'update_cloudflared' ? 300_000 : method === 'start_runtime' ? 120_000 : method === 'stop_runtime' ? 15_000 : ['get_runtime', 'list_permission_requests'].includes(method) ? 5000 : 60_000)
+  const timeout = AbortSignal.timeout(['update_cloudflared', 'install_ngrok', 'install_frpc'].includes(method) ? 300_000 : method === 'start_runtime' ? 120_000 : method === 'stop_runtime' ? 15_000 : ['get_runtime', 'list_permission_requests'].includes(method) ? 5000 : 60_000)
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
     const response = await fetch(`${controlUrl}/api/desktop`, {
@@ -102,6 +104,11 @@ async function request<T>(method: string, args: unknown[], signal?: AbortSignal)
 export const desktopApi = {
   bootstrap: () => call<BootstrapDto>('bootstrap'),
   appVersion: () => isTauri() ? getVersion() : call<string>('get_app_version'),
+  frpcStatus: () => call<NgrokStatusDto>('get_frpc_status'),
+  installFrpc: () => call<NgrokStatusDto>('install_frpc'),
+  tailscaleStatus: () => call<TailscaleStatusDto>('get_tailscale_status'),
+  ngrokStatus: () => call<NgrokStatusDto>('get_ngrok_status'),
+  installNgrok: () => call<NgrokStatusDto>('install_ngrok'),
   cloudflaredStatus: () => call<CloudflaredStatusDto>('get_cloudflared_status'),
   checkCloudflaredUpdate: () => call<CloudflaredStatusDto>('check_cloudflared_update'),
   updateCloudflared: (version: string) => call<CloudflaredStatusDto>('update_cloudflared', version),

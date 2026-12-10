@@ -32,10 +32,18 @@ export class TailscaleNetworkProvider implements NetworkProvider {
     if (url.protocol !== "https:" || !url.hostname.endsWith(".ts.net") || !["443", "8443", "10000"].includes(this.#port) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) throw new Error("Tailscale Funnel requires a ts.net HTTPS origin on port 443, 8443 or 10000");
     this.#options = options;
   }
-  async preflight(): Promise<void> { await assertExecutable(this.#options.executable); }
+  async preflight(): Promise<void> {
+    if (!this.#options.executable) throw new Error("请先安装并登录 Tailscale（关于页面提供入口）");
+    await assertExecutable(this.#options.executable);
+    try {
+      const status = object(JSON.parse(await this.#run(["status", "--json"])));
+      if (status.BackendState === "Running") return;
+    } catch { /* System service not available. */ }
+    throw new Error("请先启动 Tailscale 系统服务并登录账号");
+  }
   async #run(args: string[], signal?: AbortSignal): Promise<string> {
     if (this.command) return this.command(args, signal); // trusted-host/test injection, never a serialized configuration field
-    const { stdout } = await execFileAsync(this.#options.executable, args, { timeout: args.includes("status") ? 2000 : 3000, maxBuffer: 262144, windowsHide: true, ...(signal ? { signal } : {}) });
+    const { stdout } = await execFileAsync(this.#options.executable, args, { env: { ...process.env, TAILSCALE_BE_CLI: "1" }, timeout: args.includes("status") ? 2000 : 3000, maxBuffer: 262144, windowsHide: true, ...(signal ? { signal } : {}) });
     return stdout;
   }
   async #status(signal?: AbortSignal): Promise<Record<string, any>> {

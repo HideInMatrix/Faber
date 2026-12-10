@@ -19,6 +19,7 @@ export class FrpNetworkProvider implements NetworkProvider {
   }
 
   async preflight(): Promise<void> {
+    if (!this.#options.executable) throw new Error("请先在「关于」页面安装 frpc 组件");
     await assertExecutable(this.#options.executable);
     await assertRegularFile(this.#options.configFile, "FRP config");
   }

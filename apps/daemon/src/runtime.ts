@@ -30,6 +30,9 @@ import { createShellPlugin } from "@micromatrix/plugin-shell";
 import { createWorkspacePlugin } from "@micromatrix/plugin-workspace";
 
 import { saveConfig, type DaemonConfig } from "./config.js";
+import { FrpcComponent } from "./frpc-component.js";
+import { tailscaleExecutable, tailscaleStatus } from "./tailscale-component.js";
+import { NgrokComponent } from "./ngrok-component.js";
 import { CloudflaredUpdater } from "./cloudflared-update.js";
 import { APP_VERSION } from "./version.js";
 import { createCapabilitiesPlugin, searchCapabilities as searchCapabilityEntries, type CapabilityEntry, type CapabilityTool } from "./capabilities.js";
@@ -47,6 +50,39 @@ function projectMemoryKey(workspace: string): string {
 
 export class RuntimeSupervisor implements RuntimeControl {
   readonly #cloudflared: CloudflaredUpdater;
+  readonly #ngrok: NgrokComponent;
+  readonly #frpc: FrpcComponent;
+
+  async frpcStatus() {
+    return { ...await this.#frpc.status(), runtimeBusy: Boolean(this.#running || this.#transition || this.#stopping) };
+  }
+  async installFrpc() {
+    if (this.#running || this.#transition || this.#stopping) throw Error("请先停止 Runtime 与隧道，再安装或更新 frpc");
+    return this.#exclusive(async () => {
+      if (this.#failureCleanup) await this.#failureCleanup;
+      const status = await this.#frpc.installOrUpdate();
+      this.#provider = undefined;
+      this.#logger.log("info", "frpc component ready", { version: status.version });
+      return status;
+    });
+  }
+  async tailscaleStatus() {
+    return tailscaleStatus(this.#config.network.provider === "tailscale" ? this.#config.network.options.executable ?? "" : "");
+  }
+
+  async ngrokStatus() {
+    return { ...await this.#ngrok.status(), runtimeBusy: Boolean(this.#running || this.#transition || this.#stopping) };
+  }
+  async installNgrok() {
+    if (this.#running || this.#transition || this.#stopping) throw Error("请先停止 Runtime 与隧道，再安装或更新 ngrok");
+    return this.#exclusive(async () => {
+      if (this.#failureCleanup) await this.#failureCleanup;
+      const status = await this.#ngrok.installOrUpdate();
+      this.#provider = undefined;
+      this.#logger.log("info", "ngrok component ready", { version: status.version });
+      return status;
+    });
+  }
   readonly #oauthClients: RegisteredClientStore;
 
   async cloudflaredStatus() {
@@ -168,6 +204,8 @@ export class RuntimeSupervisor implements RuntimeControl {
 
   constructor(config: DaemonConfig, logger: PluginLogger) {
     this.#cloudflared = new CloudflaredUpdater(config.configFile);
+    this.#ngrok = new NgrokComponent(config.configFile);
+    this.#frpc = new FrpcComponent(config.configFile);
     this.#oauthClients = new RegisteredClientStore(config.configFile + ".oauth-clients.json");
     const builtin = builtinComputerUseConfiguration(config.computerUse, parseExtensions(config.extensions));
     this.#config = { ...config, computerUse: builtin.configuration, extensions: builtin.extensions };
@@ -294,6 +332,7 @@ export class RuntimeSupervisor implements RuntimeControl {
           await this.#cloudflared.refresh();
           this.#provider = undefined;
         }
+        if (["ngrok", "frp", "tailscale"].includes(this.#config.network.provider)) this.#provider = undefined;
         const preview = this.#service ?? this.#createService(this.#config, this.#registry);
         const provider = this.#provider ?? this.#createProvider(this.#config, preview);
         this.#provider = provider;
@@ -899,16 +938,17 @@ export class RuntimeSupervisor implements RuntimeControl {
         protocol: parseCloudflareProtocol(options.protocol),
       });
       case "frp": return new FrpNetworkProvider({
-        executable: executable || "frpc",
+        executable: executable || this.#frpc.executableOrMissing(),
         configFile: options.config_file ?? "",
         publicUrl: config.network.publicUrl ?? "",
       });
       case "ngrok": return new NgrokNetworkProvider({
+        executable: this.#ngrok.executableOrMissing(),
         publicUrl: config.network.publicUrl,
         authToken: options.auth_token || undefined,
       });
       case "tailscale": return new TailscaleNetworkProvider({
-        executable: executable || "tailscale",
+        executable: tailscaleExecutable(executable),
         publicUrl: config.network.publicUrl ?? "",
       });
     }

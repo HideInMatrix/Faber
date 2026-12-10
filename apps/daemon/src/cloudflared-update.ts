@@ -50,7 +50,7 @@ export function cloudflaredRelease(value: unknown, target: string): ReleaseAsset
   return { version, name, sha256: digest.slice(7), size, url };
 }
 
-async function download(url: string, maximum: number, signal: AbortSignal, fetcher: typeof fetch): Promise<Buffer> {
+export async function downloadGithubRelease(url: string, maximum: number, signal: AbortSignal, fetcher: typeof fetch): Promise<Buffer> {
   for (let redirects = 0; redirects <= 5; redirects++) {
     const target = new URL(url);
     if (target.protocol !== "https:" || !DOWNLOAD_HOSTS.has(target.hostname) || target.username || target.password
@@ -163,7 +163,7 @@ export class CloudflaredUpdater {
   }
 
   async #release(): Promise<ReleaseAsset> {
-    const bytes = await download(RELEASE_API, 2 * 1024 * 1024, AbortSignal.timeout(20_000), this.#fetch);
+    const bytes = await downloadGithubRelease(RELEASE_API, 2 * 1024 * 1024, AbortSignal.timeout(20_000), this.#fetch);
     return cloudflaredRelease(JSON.parse(bytes.toString("utf8")), this.#target);
   }
 
@@ -201,7 +201,7 @@ export class CloudflaredUpdater {
       if (asset.version !== expectedVersion) throw new Error("Cloudflare 最新版本已变化，请重新检查后更新");
       const current = await this.status();
       if (current.version && !newerCloudflaredVersion(asset.version, current.version)) return { ...current, phase: "idle" };
-      const bytes = await download(asset.url, asset.size, AbortSignal.timeout(180_000), this.#fetch);
+      const bytes = await downloadGithubRelease(asset.url, asset.size, AbortSignal.timeout(180_000), this.#fetch);
       if (bytes.length !== asset.size || createHash("sha256").update(bytes).digest("hex") !== asset.sha256) throw new Error("安装文件 SHA-256 或大小校验失败，已拒绝安装");
       await mkdir(this.#root, { recursive: true, mode: 0o700 });
       temporary = await mkdtemp(join(this.#root, ".pending-"));

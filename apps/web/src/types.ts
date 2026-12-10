@@ -1,3 +1,20 @@
+export interface TailscaleStatusDto {
+  version: string
+  installed: boolean
+  ready: boolean
+  dnsName: string
+  error: string
+}
+
+export interface NgrokStatusDto {
+  version: string
+  installed: boolean
+  supported: boolean
+  phase: 'idle' | 'updating'
+  runtimeBusy: boolean
+  error: string
+}
+
 export interface CloudflaredStatusDto {
   runtimeBusy: boolean
   version: string

@@ -38,6 +38,7 @@ export interface FrpProviderOptions {
 }
 
 export interface NgrokProviderOptions {
+  readonly executable: string;
   readonly publicUrl: string | undefined;
   readonly authToken: string | undefined;
 }

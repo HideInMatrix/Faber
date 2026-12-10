@@ -19,7 +19,7 @@ Opening the app only loads settings. MCP and the tunnel run only after you click
 - **Web AI, local execution**: connect web AI reasoning to local files, commands, and tools through MCP, without deploying a local model.
 - **Computer Use**: built-in desktop and browser control lets AI operate your computer after you enable it and grant the required system permissions.
 - **Flexible extensions**: manage MCP services, Skills, and Pi plugins to assemble the tools each task needs.
-- **Multiple connection options**: use Cloudflare Tunnel, ngrok, FRP, or Tailscale Funnel to connect compatible web MCP clients with OAuth authorization.
+- **Multiple connection options**: use Cloudflare Tunnel, ngrok, FRP, or Tailscale Funnel to connect compatible web MCP clients with OAuth authorization. Install and update the managed ngrok and frpc CLIs from About. FRP still needs a server and client configuration. Tailscale uses the installed system client; install and sign in through the official client first.
 - **Configurable approvals**: choose approval for each request, automatic file-change approval, or full access. You control when Runtime starts and stops, with status and logs available in the app.
 - **Ready to use, bilingual interface**: macOS, Windows and Linux installers bundle runtime dependencies, with Chinese/English switching, automatic update checks, and manual installation confirmation.
 
