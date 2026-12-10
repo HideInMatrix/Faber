@@ -10,8 +10,7 @@ defineEmits<{ check: []; install: []; restart: []; savePrefix: [] }>()
 </script>
 
 <template>
-  <section class="w-full max-w-[760px]">
-    <header class="qc-page-head"><h1 class="qc-page-title">{{ t('关于') }}</h1></header>
+  <section class="w-full min-w-0">
     <div class="qc-panel flex flex-wrap items-center gap-4 p-6">
       <div class="qc-logo size-12 rounded-xl"><img src="/workbench-mark.svg" alt="" /></div>
       <div class="min-w-0 flex-1">
@@ -46,7 +45,7 @@ defineEmits<{ check: []; install: []; restart: []; savePrefix: [] }>()
         <h2 class="qc-section-title qc-rule-head">{{ t('下载设置') }}</h2>
         <label for="download-prefix" class="block text-xs font-medium text-muted-foreground">{{ t('GitHub 下载加速前缀') }}</label>
         <div class="mt-2 flex flex-wrap gap-2">
-          <input id="download-prefix" v-model="prefix" :disabled="busy || update.phase === 'installed'" :placeholder="t('留空则直连 GitHub')" class="min-h-9 min-w-0 flex-1 basis-48 rounded-lg border border-input bg-background px-3 text-sm" />
+          <input id="download-prefix" v-model="prefix" :disabled="busy || update.phase === 'installed'" :placeholder="t('留空则直连 GitHub')" class="min-h-9 min-w-0 flex-1 basis-48 qc-field rounded-lg px-3 text-sm" />
           <Button variant="outline" :disabled="busy || update.phase === 'installed'" @click="$emit('savePrefix')"><Save :size="16" />{{ t('保存') }}</Button>
         </div>
       </section>

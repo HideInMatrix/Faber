@@ -62,18 +62,18 @@ const linkClass = computed(() => [
       </RouterLink>
     </nav>
     <div class="mt-auto grid gap-1 border-t border-sidebar-border pt-2">
+      <div class="flex min-w-0 items-center gap-2" :class="{ 'px-2': !collapsed }">
+        <Languages v-if="!collapsed" :size="16" class="flex-none text-muted-foreground" aria-hidden="true" />
+        <select id="app-language" :value="locale" :aria-label="t('界面语言')" :title="t('界面语言')" class="min-h-9 w-full min-w-0 qc-field rounded-lg px-2 text-sm text-muted-foreground" :class="collapsed ? 'text-xs' : ''" @change="setLocale(($event.target as HTMLSelectElement).value)">
+          <option value="zh-CN">{{ collapsed ? '中' : '简体中文' }}</option>
+          <option value="en">{{ collapsed ? 'EN' : 'English' }}</option>
+        </select>
+      </div>
       <RouterLink :to="{ name: 'about' }" :class="linkClass" :aria-label="t('关于')" :title="collapsed ? t('关于') : undefined">
         <Info class="flex-none" :size="16" :stroke-width="1.65" aria-hidden="true" />
         <span v-if="!collapsed">{{ t('关于') }}</span>
         <span v-if="updater.updateAvailable.value" class="size-1.5 flex-none rounded-full bg-destructive" role="status" :aria-label="t('有新版本可更新')" />
       </RouterLink>
-      <div class="flex min-w-0 items-center gap-2" :class="{ 'px-2': !collapsed }">
-        <Languages v-if="!collapsed" :size="16" class="flex-none text-muted-foreground" aria-hidden="true" />
-        <select id="app-language" :value="locale" :aria-label="t('界面语言')" :title="t('界面语言')" class="min-h-9 w-full min-w-0 rounded-lg border-0 bg-transparent text-sm text-muted-foreground" :class="collapsed ? 'text-xs' : ''" @change="setLocale(($event.target as HTMLSelectElement).value)">
-          <option value="zh-CN">{{ collapsed ? '中' : '简体中文' }}</option>
-          <option value="en">{{ collapsed ? 'EN' : 'English' }}</option>
-        </select>
-      </div>
     </div>
   </aside>
 </template>

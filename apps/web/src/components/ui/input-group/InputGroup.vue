@@ -9,7 +9,7 @@ const props = defineProps<{ class?: HTMLAttributes['class'] }>()
   <div
     data-slot="input-group"
     :class="cn(
-      'group/input-group relative flex h-9 w-full items-center overflow-hidden rounded-lg border border-input bg-background transition-[border-color,background-color,box-shadow] focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/45',
+      'group/input-group relative flex h-9 w-full items-center overflow-hidden rounded-lg',
       props.class,
     )"
   >

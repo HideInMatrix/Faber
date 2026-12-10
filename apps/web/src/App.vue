@@ -41,16 +41,19 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
 <template>
   <div class="qc-shell">
     <AppSidebar />
-    <main class="qc-work">
+    <main class="qc-work" aria-labelledby="current-page-title">
       <header class="qc-top">
         <div class="flex min-w-0 items-center gap-2 text-sm">
           <span class="text-muted-foreground">{{ t('工作台') }}</span>
           <ChevronRight :size="14" class="text-muted-foreground" aria-hidden="true" />
-          <strong class="font-semibold">{{ pageName }}</strong>
+          <h1 id="current-page-title" class="m-0 truncate text-sm font-semibold">{{ pageName }}</h1>
         </div>
-        <Button variant="ghost" size="icon" :aria-label="t(darkAppearance ? '切换为浅色' : '切换为深色')" :title="t(darkAppearance ? '切换为浅色' : '切换为深色')" @click="toggleAppearance">
-          <Sun v-if="darkAppearance" :size="16" aria-hidden="true" /><Moon v-else :size="16" aria-hidden="true" />
-        </Button>
+        <div class="flex shrink-0 items-center gap-2">
+          <div id="page-actions" class="flex items-center gap-2 empty:hidden" />
+          <Button variant="ghost" size="icon" :aria-label="t(darkAppearance ? '切换为浅色' : '切换为深色')" :title="t(darkAppearance ? '切换为浅色' : '切换为深色')" @click="toggleAppearance">
+            <Sun v-if="darkAppearance" :size="16" aria-hidden="true" /><Moon v-else :size="16" aria-hidden="true" />
+          </Button>
+        </div>
       </header>
       <div ref="workBody" class="qc-work-body">
         <div class="qc-page"><RouterView /></div>
@@ -65,7 +68,7 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
     class="fixed inset-0 z-[1000] flex items-center justify-center bg-black/40 p-6 backdrop-blur-[2px]"
   >
     <section
-      class="max-h-[min(680px,calc(100vh-48px))] w-[min(560px,100%)] overflow-auto rounded-[10px] border border-border bg-background p-[18px] shadow-[0_18px_50px_rgb(0_0_0/0.2)]"
+      class="max-h-[min(680px,calc(100vh-48px))] w-[min(560px,100%)] overflow-auto rounded-[10px] bg-background p-[18px] shadow-[0_18px_50px_rgb(0_0_0/0.2)]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="permission-dialog-title"
@@ -81,15 +84,15 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
       <p class="mt-3.5 mb-0 text-xs leading-[18px] text-foreground">{{ activePermissionRequest.reason }}</p>
 
       <dl class="mt-3.5 mb-0 grid grid-cols-2 gap-2">
-        <div class="min-w-0 rounded-[7px] border border-border bg-secondary px-2.5 py-2">
+        <div class="min-w-0 rounded-[7px] bg-secondary px-2.5 py-2">
           <dt class="text-[9px] leading-[13px] text-muted-foreground">{{ t("工具") }}</dt>
           <dd class="mt-0.5 mb-0 font-mono text-[11px] leading-4 text-foreground [overflow-wrap:anywhere]">{{ activePermissionRequest.tool_name }}</dd>
         </div>
-        <div class="min-w-0 rounded-[7px] border border-border bg-secondary px-2.5 py-2">
+        <div class="min-w-0 rounded-[7px] bg-secondary px-2.5 py-2">
           <dt class="text-[9px] leading-[13px] text-muted-foreground">{{ t("权限") }}</dt>
           <dd class="mt-0.5 mb-0 font-mono text-[11px] leading-4 text-foreground [overflow-wrap:anywhere]">{{ activePermissionRequest.permission }}</dd>
         </div>
-        <div class="col-span-2 min-w-0 rounded-[7px] border border-border bg-secondary px-2.5 py-2">
+        <div class="col-span-2 min-w-0 rounded-[7px] bg-secondary px-2.5 py-2">
           <dt class="text-[9px] leading-[13px] text-muted-foreground">{{ t("客户端身份") }}</dt>
           <dd class="mt-0.5 mb-0 font-mono text-[11px] leading-4 text-foreground [overflow-wrap:anywhere]">{{ activePermissionRequest.client_name }} · {{ activePermissionRequest.authentication }}</dd>
         </div>
@@ -97,7 +100,7 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
 
       <div class="mt-3.5">
         <span class="text-[10px] leading-[15px] text-muted-foreground">{{ t("本次调用参数（敏感字段已脱敏）") }}</span>
-        <pre class="mt-1.5 mb-0 max-h-[220px] overflow-auto whitespace-pre-wrap rounded-[7px] border border-border bg-secondary p-2.5 text-[10px] leading-4 text-foreground [overflow-wrap:anywhere]">{{ permissionArguments }}</pre>
+        <pre class="mt-1.5 mb-0 max-h-[220px] overflow-auto whitespace-pre-wrap rounded-[7px] bg-secondary p-2.5 text-[10px] leading-4 text-foreground [overflow-wrap:anywhere]">{{ permissionArguments }}</pre>
       </div>
 
       <p class="mt-3 mb-0 text-[10px] leading-[15px] text-muted-foreground">{{ t("“仅允许本次”只作用于当前调用；“本次客户端会话允许”只放行当前 OAuth/认证会话的同类权限，并在 Runtime 停止时清空。审批模式不是操作系统沙箱。") }}</p>

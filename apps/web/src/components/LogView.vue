@@ -51,12 +51,9 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
 
 <template>
   <section class="w-full">
-    <header class="qc-page-head">
-      <div>
-        <h1 class="qc-page-title">{{ t("运行日志") }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">{{ t("查看 MCP Server 与网络提供商的实时运行输出。") }}</p>
-      </div>
+    <Teleport to="#page-actions">
       <Button
+        size="sm"
         variant="destructiveOutline"
         :disabled="clearing || logs.length === 0"
         @click="clearLogs"
@@ -64,8 +61,7 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
         <Trash2 :size="14" />
         {{ t("清除") }}
       </Button>
-    </header>
-
+    </Teleport>
     <LogPanel :logs="logs" />
   </section>
 </template>

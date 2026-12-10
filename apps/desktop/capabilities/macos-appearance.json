@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "macos-appearance",
+  "description": "Synchronize the native macOS title bar with the interface appearance",
+  "platforms": [
+    "macOS"
+  ],
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:window:allow-set-background-color",
+    "core:window:allow-set-theme"
+  ]
+}

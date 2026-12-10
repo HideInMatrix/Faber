@@ -79,7 +79,7 @@ function onProjectMemoryChange(event: Event) {
 
 <template>
   <section class="min-w-0">
-    <div v-if="runtimeUrl" class="qc-panel mb-6 flex flex-wrap items-center gap-3 bg-sidebar p-4" aria-labelledby="runtime-url-title">
+    <div v-if="runtimeUrl" class="qc-panel mb-6 flex flex-wrap items-center gap-3 p-4" aria-labelledby="runtime-url-title">
       <div class="qc-tile"><Link2 :size="18" aria-hidden="true" /></div>
       <div class="min-w-0 flex-1 basis-44">
         <strong id="runtime-url-title" class="font-semibold">{{ t('MCP 连接地址') }}</strong>

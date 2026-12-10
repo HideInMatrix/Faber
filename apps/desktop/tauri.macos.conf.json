@@ -11,5 +11,20 @@
       "binaries/micromatrix-service",
       "binaries/cloudflared"
     ]
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Faber",
+        "width": 1180,
+        "height": 780,
+        "minWidth": 960,
+        "minHeight": 680,
+        "resizable": true,
+        "fullscreen": false,
+        "titleBarStyle": "Transparent",
+        "backgroundColor": "#e0e0e3"
+      }
+    ]
   }
 }

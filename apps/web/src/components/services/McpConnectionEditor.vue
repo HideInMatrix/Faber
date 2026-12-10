@@ -182,7 +182,7 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
           </div>
           <div v-if="!advanced" class="col-span-2 space-y-2">
             <span class="text-[11px] font-medium">{{ t('额外 Header') }}</span>
-            <InputGroup v-for="(row,index) in headers" :key="index"><InputGroupInput v-model="row.name" :aria-label="t('Header 名称')" placeholder="Header" type="text" /><InputGroupInput v-model="row.value" :aria-label="t('Header 值')" class="border-l border-input" type="text" /><InputGroupButton :aria-label="t('移除')" @click="row.reference && removedEnv.add(row.reference); headers.splice(index,1)"><Trash2 :size="15" /></InputGroupButton></InputGroup>
+            <InputGroup v-for="(row,index) in headers" :key="index"><InputGroupInput v-model="row.name" :aria-label="t('Header 名称')" placeholder="Header" type="text" /><InputGroupInput v-model="row.value" :aria-label="t('Header 值')" class="border-l border-border" type="text" /><InputGroupButton :aria-label="t('移除')" @click="row.reference && removedEnv.add(row.reference); headers.splice(index,1)"><Trash2 :size="15" /></InputGroupButton></InputGroup>
             <Button variant="outline" size="sm" @click="headers.push({name:'',value:'',reference:''})" :aria-label="t('添加 Header')"><Plus :size="15" aria-hidden="true" />{{ t('添加') }}</Button>
           </div>
         </template>
@@ -190,7 +190,7 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
           <FormField :label="t('可执行程序')" span="2"><input v-model="draft.command" type="text" :placeholder="t('npx 或绝对路径（不是 shell 命令）')" /></FormField>
           <template v-if="!advanced">
             <div class="col-span-2 space-y-2"><span class="text-[11px] font-medium">{{ t('启动参数') }}</span><InputGroup v-for="(row,index) in args" :key="index"><InputGroupInput v-model="row.value" :aria-label="t('参数值')" type="text" /><InputGroupButton :aria-label="t('移除')" @click="args.splice(index,1)"><Trash2 :size="15" /></InputGroupButton></InputGroup><Button variant="outline" size="sm" @click="args.push({value:''})" :aria-label="t('添加参数')"><Plus :size="15" aria-hidden="true" />{{ t('添加') }}</Button></div>
-            <div class="col-span-2 space-y-2"><span class="text-[11px] font-medium">{{ t('环境变量') }}</span><InputGroup v-for="(row,index) in env" :key="index"><InputGroupInput v-model="row.name" :aria-label="t('环境变量名称')" placeholder="API_KEY" type="text" /><InputGroupInput v-model="row.value" :aria-label="t('环境变量值')" class="border-l border-input" :placeholder="row.reference ? '${' + row.reference + '}' : t('值')" type="text" /><InputGroupButton :aria-label="t('移除')" @click="row.reference && removedEnv.add(row.reference); env.splice(index,1)"><Trash2 :size="15" /></InputGroupButton></InputGroup><Button variant="outline" size="sm" @click="env.push({name:'',value:'',reference:''})" :aria-label="t('添加环境变量')"><Plus :size="15" aria-hidden="true" />{{ t('添加') }}</Button></div>
+            <div class="col-span-2 space-y-2"><span class="text-[11px] font-medium">{{ t('环境变量') }}</span><InputGroup v-for="(row,index) in env" :key="index"><InputGroupInput v-model="row.name" :aria-label="t('环境变量名称')" placeholder="API_KEY" type="text" /><InputGroupInput v-model="row.value" :aria-label="t('环境变量值')" class="border-l border-border" :placeholder="row.reference ? '${' + row.reference + '}' : t('值')" type="text" /><InputGroupButton :aria-label="t('移除')" @click="row.reference && removedEnv.add(row.reference); env.splice(index,1)"><Trash2 :size="15" /></InputGroupButton></InputGroup><Button variant="outline" size="sm" @click="env.push({name:'',value:'',reference:''})" :aria-label="t('添加环境变量')"><Plus :size="15" aria-hidden="true" />{{ t('添加') }}</Button></div>
           </template>
         </template>
         <details class="qc-fold col-span-2 text-sm"><summary>{{ t('高级配置') }}</summary><FormGrid class="mt-3">
@@ -201,7 +201,7 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
         <FormField v-for="reference in referenceNames" :key="reference" :label="reference" span="2"><InputGroup><InputGroupInput :model-value="values[reference] ?? ''" type="text" autocomplete="off" :placeholder="t('留空保留 / 使用服务环境变量')" @update:model-value="values[reference] = $event" /><InputGroupButton :aria-label="t('清除')" @click="values[reference] = null"><Trash2 :size="15" /></InputGroupButton></InputGroup></FormField>
       </FormGrid>
       <p v-if="error" role="alert" class="mt-3 whitespace-pre-wrap break-words text-xs text-destructive">{{ error }}</p>
-      <div v-if="result" role="status" class="mt-3 rounded-md border border-input p-3 text-xs"><p>{{ t('发现 {value0} 个工具。',{value0:result.length}) }}</p><ul class="mt-2 max-h-40 overflow-auto font-mono"><li v-for="name in result" :key="name">{{ name }}</li></ul></div>
+      <div v-if="result" role="status" class="mt-3 rounded-md bg-card p-3 text-xs"><p>{{ t('发现 {value0} 个工具。',{value0:result.length}) }}</p><ul class="mt-2 max-h-40 overflow-auto font-mono"><li v-for="name in result" :key="name">{{ name }}</li></ul></div>
     </fieldset>
     <template #footer="{ dismiss, closing }">
       <Button variant="outline" :disabled="busy || closing" @click="dismiss" :aria-label="t('取消')"><X :size="15" aria-hidden="true" />{{ t('取消') }}</Button>

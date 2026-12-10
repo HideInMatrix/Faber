@@ -181,7 +181,7 @@ defineExpose({ refresh: () => action(refresh) })
             <span role="status" :aria-label="t('扩展连接状态')" class="text-xs text-muted-foreground">{{ extensionStatus?.connected ? extensionStatus.paused ? t("已停止，在对话中说继续") : t("浏览器扩展已连接") : t("浏览器扩展未连接") }}</span>
           </div>
           <p v-if="extensionStatus?.reason" class="text-xs text-muted-foreground" role="status">{{ extensionStatus.reason }}</p>
-          <div v-if="extensionStatus?.prepared" class="rounded-lg border border-border p-3 space-y-2 text-xs">
+          <div v-if="extensionStatus?.prepared" class="rounded-lg bg-card p-3 space-y-2 text-xs">
             <p>{{ t("首次安装：在浏览器地址栏打开下方地址，开启开发者模式，加载已解压的扩展并选择扩展目录。") }}</p>
             <FormField :label="t('扩展管理地址')"><input :value="extensionStatus.extensionsPage" readonly :aria-label="t('扩展管理地址')" /></FormField>
             <FormField :label="t('扩展目录')"><input :value="extensionStatus.extensionDirectory" readonly :aria-label="t('扩展目录')" /></FormField>

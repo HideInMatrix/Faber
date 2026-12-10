@@ -24,23 +24,20 @@ const runtimeLabel = computed(() => {
 
 <template>
   <section class="w-full min-w-0">
-    <header class="qc-page-head">
-      <div>
-        <div class="flex flex-wrap items-center gap-3"><h1 class="qc-page-title">Runtime</h1><span class="qc-badge" :data-tone="runtimeTone" role="status">{{ runtimeLabel }}</span></div>
-        <p class="mt-1 text-sm text-muted-foreground">{{ t('配置本机运行服务与远程连接。') }}</p>
-      </div>
-      <div v-if="manager.ready.value" class="flex flex-wrap items-center gap-2">
-        <Button variant="outline" :disabled="manager.busy.value || manager.lifecycleBusy.value || manager.locked.value" @click="manager.saveRuntime" :aria-label="t('保存设置')"><Save :size="15" aria-hidden="true" />{{ t('保存') }}</Button>
-        <Button :variant="manager.running.value || manager.lifecycleAction.value === 'start' ? 'destructiveOutline' : 'default'" :disabled="manager.busy.value || manager.lifecycleAction.value === 'stop'" @click="manager.toggleRunning">
+    <Teleport to="#page-actions">
+      <span class="qc-badge" :data-tone="runtimeTone" role="status">{{ runtimeLabel }}</span>
+      <div v-if="manager.ready.value" class="flex items-center gap-2">
+        <Button size="sm" variant="outline" :disabled="manager.busy.value || manager.lifecycleBusy.value || manager.locked.value" @click="manager.saveRuntime" :aria-label="t('保存设置')"><Save :size="15" aria-hidden="true" />{{ t('保存') }}</Button>
+        <Button size="sm" :variant="manager.running.value || manager.lifecycleAction.value === 'start' ? 'destructiveOutline' : 'default'" :disabled="manager.busy.value || manager.lifecycleAction.value === 'stop'" @click="manager.toggleRunning">
           <Square v-if="manager.running.value || manager.lifecycleAction.value === 'start'" :size="16" aria-hidden="true" /><Play v-else :size="16" aria-hidden="true" />
           {{ manager.lifecycleAction.value === 'stop' ? t('停止') : manager.lifecycleAction.value === 'start' ? t('取消') : manager.running.value ? t('停止') : t('启动') }}
         </Button>
       </div>
-    </header>
-    <p v-if="manager.runtime.value?.exit_reason" role="alert" class="mb-4 rounded-lg border border-destructive/20 bg-destructive/5 p-3 whitespace-pre-wrap text-sm leading-6 text-destructive [overflow-wrap:anywhere]">{{ manager.runtime.value.exit_reason }}</p>
+    </Teleport>
+    <p v-if="manager.runtime.value?.exit_reason" role="alert" class="mb-4 rounded-lg bg-destructive/10 p-3 whitespace-pre-wrap text-sm leading-6 text-destructive [overflow-wrap:anywhere]">{{ manager.runtime.value.exit_reason }}</p>
     <p v-if="manager.runtime.value?.network_warning" role="status" class="mb-4 whitespace-pre-wrap text-xs text-muted-foreground">{{ manager.runtime.value.network_warning }}</p>
 
-    <div v-if="!manager.ready.value" class="flex min-h-72 flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">
+    <div v-if="!manager.ready.value" class="flex min-h-72 flex-col items-center justify-center gap-3 rounded-lg bg-card p-6 text-sm text-muted-foreground">
       <template v-if="manager.initializationError.value">
         <p role="alert" class="max-w-xl whitespace-pre-wrap text-center text-destructive">{{ manager.initializationError.value }}</p>
         <p>{{ t("Runtime 与 Tunnel 尚未启动。") }}</p>

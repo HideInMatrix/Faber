@@ -9,6 +9,7 @@
 :root.dark { color-scheme: dark; }
 :root {
   --background: 1.00000 0.00000 89.88;
+  --qc-topbar: #f1f1f3;
   --sidebar: 0.98510 0.00000 89.88;
   --foreground: 0.21033 0.00586 285.89;
   --muted-foreground: 0.44186 0.01462 285.79;
@@ -20,7 +21,9 @@
   --primary-foreground: 1.00000 0.00000 89.88;
   --ring: 0.55166 0.01381 285.94;
   --destructive: 0.50542 0.19049 27.52;
-  --card: var(--background);
+  --card: 0.974 0.002 286.38;
+  --qc-field: 0.948 0.003 286.35;
+  --qc-field-disabled: 0.968 0.002 286.38;
   --popover: var(--background);
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
@@ -43,6 +46,7 @@
 }
 :root.dark {
   --background: 0.21033 0.00586 285.89;
+  --qc-topbar: #151517;
   --sidebar: 0.23245 0.00763 285.79;
   --foreground: 0.96743 0.00133 286.38;
   --muted-foreground: 0.76029 0.01414 286.06;
@@ -54,7 +58,9 @@
   --primary-foreground: 0.21033 0.00586 285.89;
   --ring: 0.71181 0.01294 286.07;
   --destructive: 0.82076 0.10058 19.45;
-  --card: var(--background);
+  --card: 0.253 0.009 285.89;
+  --qc-field: 0.306 0.012 285.89;
+  --qc-field-disabled: 0.270 0.009 285.89;
   --popover: var(--background);
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
@@ -81,7 +87,31 @@ html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; }
 body { font-size: 14px; line-height: 20px; text-rendering: optimizeLegibility; color: oklch(var(--foreground)); }
 button, input, select, textarea { font: inherit; }
 input[type=checkbox] { accent-color:oklch(var(--primary)); }
-[data-slot=input-group]:has(> input:disabled) { border-color:oklch(var(--border)); background:oklch(var(--sidebar)); }
+/* Shared filled controls: no resting outline; preserve keyboard focus. */
+.qc-field,
+.qc-form-field > :is(input:not([type=checkbox]):not([type=radio]), select, textarea),
+[data-slot=input-group] {
+  border: 0;
+  background: oklch(var(--qc-field));
+  color: oklch(var(--foreground));
+  transition: background-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+.qc-field:disabled,
+.qc-form-field > :is(input, select, textarea):disabled,
+[data-slot=input-group]:has(> input:disabled) {
+  background: oklch(var(--qc-field-disabled));
+  color: oklch(var(--muted-foreground));
+  cursor: not-allowed;
+}
+[data-slot=input-group]:focus-within { box-shadow: 0 0 0 2px oklch(var(--ring) / .5); }
+.qc-field:focus-visible,
+.qc-form-field > :is(input, select, textarea):focus-visible {
+  outline: 2px solid oklch(var(--ring));
+  outline-offset: 2px;
+}
+.qc-field::placeholder,
+.qc-form-field > :is(input, textarea)::placeholder { color: oklch(var(--muted-foreground)); }
+
 button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .5; }
 :where(button, a, input, select, textarea, summary):focus-visible { outline: 2px solid oklch(var(--ring)); outline-offset: 2px; }
@@ -90,10 +120,8 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .qc-shell { display: flex; height: 100%; background: oklch(var(--background)); }
 .qc-work { display: grid; grid-template-rows: 56px minmax(0,1fr); flex: 1; min-width: 0; }
 .qc-work-body { overflow: auto; min-width: 0; }
-.qc-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-inline: var(--qc-gutter); border-bottom: 1px solid oklch(var(--border)); }
-.qc-page { max-width: 1184px; margin-inline: auto; padding: 32px var(--qc-gutter); }
-.qc-page-head { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:24px; }
-.qc-page-title { margin: 0; font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: -.02em; }
+.qc-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-inline: var(--qc-gutter); background: var(--qc-topbar); border-bottom: 1px solid oklch(var(--border)); }
+.qc-page { max-width: 1184px; margin-inline: auto; padding: 24px var(--qc-gutter); }
 .qc-section-title { margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; }
 .qc-section-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
 .qc-section + .qc-section { margin-top:24px; }
@@ -105,11 +133,11 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .qc-logo img { width:22px; height:18px; filter:invert(1); }
 .dark .qc-logo img { filter:none; }
 .qc-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:32px; }
-.qc-panel { border:1px solid oklch(var(--border)); border-radius:12px; }
+.qc-panel { border:0; border-radius:12px; background:oklch(var(--card)); }
 .qc-table-wrap { overflow:auto; }
 .qc-table-wrap:focus-visible { outline: 2px solid oklch(var(--ring)); outline-offset: 2px; }
 .qc-table { width:100%; min-width:420px; border-collapse:collapse; text-align:left; }
-.qc-table th { background:oklch(var(--sidebar)); height:40px; font-size:12px; color:oklch(var(--muted-foreground)); font-weight:500; }
+.qc-table th { background:oklch(var(--qc-field)); height:40px; font-size:12px; color:oklch(var(--muted-foreground)); font-weight:500; }
 .qc-table th,.qc-table td { padding:8px 16px; border-bottom:1px solid oklch(var(--border)); }
 .qc-table td { height:56px; }
 .qc-table tr:last-child td { border-bottom:0; }
@@ -117,7 +145,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .qc-table th:nth-child(2) { width:152px; }
 .qc-table .qc-tall td { height:64px; }
 .qc-identity { display:flex; align-items:center; gap:12px; min-width:0; overflow-wrap:anywhere; }
-.qc-tile { display:grid; flex:none; place-items:center; width:32px; height:32px; background:oklch(var(--muted)); border-radius:8px; }
+.qc-tile { display:grid; flex:none; place-items:center; width:32px; height:32px; background:oklch(var(--qc-field)); border-radius:8px; }
 .qc-badge { display:inline-flex; align-items:center; gap:6px; width:fit-content; border-radius:6px; padding:3px 8px; background:oklch(var(--muted)); color:oklch(var(--muted-foreground)); font-size:12px; line-height:18px; font-weight:500; }
 .qc-badge[data-tone=success] { color:var(--success); background:var(--qc-success-bg); }
 .qc-badge[data-tone=warning] { color:var(--warning); background:var(--qc-warning-bg); }
@@ -127,7 +155,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .qc-fold > summary { display:list-item; cursor:pointer; min-height:48px; align-content:center; padding:8px 0; font-weight:600; }
 .qc-fold > :not(summary) { margin-bottom:12px; }
 
-.qc-drawer { position:fixed; inset:0 0 0 auto; margin:0; padding:0; border:0; border-left:1px solid oklch(var(--border)); border-radius:12px 0 0 12px; width:min(552px,100%); max-width:none; max-height:none; height:100%; grid-template-rows:auto minmax(0,1fr) auto; overflow:hidden; background:oklch(var(--background)); color:oklch(var(--foreground)); box-shadow:-10px 0 36px #0002; }
+.qc-drawer { position:fixed; inset:0 0 0 auto; margin:0; padding:0; border:0; border-radius:12px 0 0 12px; width:min(552px,100%); max-width:none; max-height:none; height:100%; grid-template-rows:auto minmax(0,1fr) auto; overflow:hidden; background:oklch(var(--background)); color:oklch(var(--foreground)); box-shadow:-10px 0 36px #0002; }
 .qc-drawer[open] { display:grid; animation:qc-drawer-in 150ms ease-out both; }
 .qc-drawer.is-closing { animation:qc-drawer-out 150ms ease-out both; }
 .qc-drawer::backdrop { background:#18181b47; animation:qc-backdrop-in 150ms ease-out both; }
@@ -156,7 +184,7 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 @media (prefers-reduced-motion:reduce) { .qc-shell *, .qc-drawer, .qc-drawer::backdrop { animation:none!important; transition:none!important; } }
 
 .qc-table .qc-detail-cell { width:auto; text-align:start; }
-.qc-menu { z-index:40; min-width:160px; padding:4px; border:1px solid oklch(var(--border)); border-radius:12px; color:oklch(var(--foreground)); background:oklch(var(--popover)); box-shadow:0 8px 20px #0002; }
+.qc-menu { z-index:40; min-width:160px; padding:4px; border:0; border-radius:12px; color:oklch(var(--foreground)); background:oklch(var(--card)); box-shadow:0 8px 20px #0002; }
 .qc-menu [role=menuitem] { cursor:pointer; padding:8px 12px; border-radius:8px; outline:none; }
 .qc-menu [data-highlighted] { background:oklch(var(--accent)); }
 .qc-menu [data-disabled] { opacity:.5; cursor:not-allowed; }

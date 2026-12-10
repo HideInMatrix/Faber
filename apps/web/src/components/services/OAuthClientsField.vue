@@ -47,7 +47,7 @@ onMounted(refresh)
     <p v-if="error" role="alert" class="text-xs text-destructive">{{ error }}</p>
     <p v-else-if="!clients.length" class="py-3 text-sm text-muted-foreground">{{ t('暂无客户端') }}</p>
     <div v-else class="grid gap-3">
-      <div v-for="client in clients" :key="client.client_id" class="grid min-w-0 gap-2 rounded-lg border border-border p-3">
+      <div v-for="client in clients" :key="client.client_id" class="grid min-w-0 gap-2 rounded-lg bg-card p-3">
         <div class="flex items-center justify-between gap-3"><strong>{{ client.client_name }}</strong><div class="flex flex-wrap items-center justify-end gap-2">
           <span class="text-xs text-muted-foreground">{{ client.token_endpoint_auth_method }}</span>
           <Button variant="destructiveOutline" size="sm" :disabled="locked || busy" :title="locked ? t('停止 Runtime 后可修改') : t('删除 OAuth 客户端')" @click="pendingDelete = client.client_id"><Trash2 :size="15" aria-hidden="true" />{{ t('删除') }}</Button>

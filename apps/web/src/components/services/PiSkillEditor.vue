@@ -30,13 +30,13 @@ async function save() {
 onMounted(() => { void refresh() })
 </script>
 <template>
-  <section class="mt-3 rounded-xl border border-border bg-card p-4">
+  <section class="mt-3 rounded-xl bg-card p-4">
     <div class="flex items-center justify-between"><h3 class="m-0 text-xs font-medium">{{ t("Skill 文档") }}</h3><Button size="sm" variant="ghost" :disabled="busy" @click="refresh" :aria-label="t('刷新文档')"><RefreshCw :size="15" aria-hidden="true" />{{ t('刷新') }}</Button></div>
     <div v-for="skill in skills" :key="skill.id" class="mt-2 flex items-center justify-between gap-3"><span class="min-w-0 truncate text-xs" :title="skill.description">{{ skill.id }}</span><Button size="sm" variant="outline" :disabled="busy" @click="edit(skill.id)" :aria-label="t('打开文档')"><FileText :size="15" aria-hidden="true" />{{ t('打开') }}</Button></div>
     <div v-if="editor" class="mt-3 space-y-3">
       <h4 class="text-sm font-medium">{{ editor.id }} / SKILL.md</h4>
       <p class="text-xs text-muted-foreground">{{ t("保存会修改原文件，请保留 frontmatter 和 name。") }}</p>
-      <textarea v-model="editor.document" :disabled="running || busy" class="h-72 w-full rounded-lg border border-border bg-background p-3 font-mono text-xs" :aria-label="t('完整 Skill 文档')" />
+      <textarea v-model="editor.document" :disabled="running || busy" class="h-72 w-full qc-field rounded-lg p-3 font-mono text-xs" :aria-label="t('完整 Skill 文档')" />
       <details v-if="editor.files.length" class="text-xs text-muted-foreground">
         <summary class="cursor-pointer">{{ t("支持文件 ·") }} {{ editor.files.length }}</summary>
         <div class="mt-2 space-y-1"><div v-for="file in editor.files" :key="file.path" class="break-all">{{ file.path }} · {{ file.size }} bytes</div></div>

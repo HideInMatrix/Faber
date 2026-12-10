@@ -53,7 +53,7 @@ async function oauth(id: string) {
     toast.success(t("请在浏览器完成授权；授权完成后点击 Runtime 启动。"))
   })
 }
-const fieldClass = 'min-h-9 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm disabled:opacity-50'
+const fieldClass = 'min-h-9 w-full min-w-0 qc-field rounded-lg px-3 text-sm disabled:opacity-50'
 const listMessage = (empty: string) => t(fetchError.value ? '读取扩展失败，请刷新重试。' : state.value ? empty : '加载中')
 function connectionTone(id: string) {
   const status = state.value?.mcp_status?.[id]
@@ -204,7 +204,7 @@ defineExpose({ refresh: () => action(async () => {}) })
         </div></td>
       </tr>
     </ListSection>
-    <div v-if="state?.skill_diagnostics?.length" class="mt-3 rounded-xl border border-border bg-card p-4 text-xs" role="status">
+    <div v-if="state?.skill_diagnostics?.length" class="mt-3 rounded-xl bg-card p-4 text-xs" role="status">
       <h3 class="m-0 font-medium">{{ t("Skill 导入警告（不阻止其他文档加载）") }}</h3>
       <div v-for="diagnostic in state.skill_diagnostics" :key="`${diagnostic.path}:${diagnostic.message}`" class="mt-2 break-all text-muted-foreground">
         <div>{{ diagnostic.path }}</div><div>{{ diagnostic.message }}</div>
@@ -232,7 +232,7 @@ defineExpose({ refresh: () => action(async () => {}) })
           <p v-if="replacingSkillSource" class="mt-2 text-xs text-muted-foreground">{{ t("确认添加后将替换原目录引用；未选中的 Skill 不再由该来源加载，取消则保持原配置。") }}</p>
           <Button class="mt-3" variant="outline" :disabled="!skillPath.trim()" @click="scanSkills" :aria-label="t('扫描目录')"><Search :size="15" aria-hidden="true" />{{ t('扫描') }}</Button>
           <div v-if="skillPreview" class="qc-panel mt-3 overflow-hidden">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-sidebar px-3 py-2 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary px-3 py-2 text-xs">
               <span role="status">{{ t("发现 {value0} 个 Skill，已选择 {value1} 个。", { value0: skillPreview.candidates.length, value1: selectedSkills.length }) }}</span>
               <div class="flex gap-2"><Button size="sm" variant="ghost" @click="selectAllSkills" :aria-label="t('全选可添加项')"><CheckSquare :size="15" aria-hidden="true" />{{ t('全选') }}</Button><Button size="sm" variant="ghost" @click="selectedSkills = []" :aria-label="t('取消全选')"><X :size="15" aria-hidden="true" />{{ t('取消') }}</Button></div>
             </div>

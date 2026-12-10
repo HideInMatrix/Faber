@@ -22,7 +22,7 @@ const rows = computed(() => props.logs.map(entry => {
 
 <template>
   <section class="qc-panel overflow-hidden">
-    <div class="flex min-h-12 items-center justify-between gap-2 border-b border-border bg-sidebar px-4 text-sm">
+    <div class="flex min-h-12 items-center justify-between gap-2 border-b border-border bg-secondary px-4 text-sm">
       <span class="flex items-center gap-2 font-semibold"><Terminal :size="16" aria-hidden="true" />{{ t('运行输出') }}</span>
       <span class="text-xs text-muted-foreground tabular-nums">{{ t('共 {count} 条', { count: logs.length }) }}</span>
     </div>

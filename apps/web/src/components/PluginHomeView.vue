@@ -74,13 +74,9 @@ onMounted(refresh)
 
 <template>
   <section class="w-full min-w-0">
-    <header class="qc-page-head">
-      <div>
-        <h1 class="qc-page-title">{{ t('插件') }}</h1>
-        <p class="mt-1 text-sm text-muted-foreground">{{ t('管理内置工具、MCP 服务与 Skills。') }}</p>
-      </div>
-      <Button variant="outline" :disabled="busy" @click="refreshAll"><RefreshCw :size="16" aria-hidden="true" />{{ t('刷新') }}</Button>
-    </header>
+    <Teleport to="#page-actions">
+      <Button size="sm" variant="outline" :disabled="busy" @click="refreshAll"><RefreshCw :size="15" aria-hidden="true" />{{ t('刷新') }}</Button>
+    </Teleport>
     <ListSection :title="t('内置工具')" :message="refreshFailed ? t('读取插件失败，请刷新重试。') : !plugins.length ? t(busy ? '加载中' : '没有已注册插件') : undefined">
       <template #action><span v-if="runtimeRunning" class="text-xs text-muted-foreground">{{ t('运行中 · 设置已锁定') }}</span></template>
       <tr v-for="plugin in plugins" :key="plugin.id">
@@ -98,12 +94,12 @@ onMounted(refresh)
 
         <div class="relative w-[240px]">
           <Search class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground" :size="14" />
-          <input v-model="query" class="h-9 w-full rounded-lg border border-input bg-background pr-3 pl-8 text-sm" :aria-label="t('搜索工具或技能')" :placeholder="t('搜索工具或技能')" />
+          <input v-model="query" class="h-9 w-full qc-field rounded-lg pr-3 pl-8 text-sm" :aria-label="t('搜索工具或技能')" :placeholder="t('搜索工具或技能')" />
         </div>
       </div>
-      <div class="mt-3 divide-y divide-border rounded-xl border border-border bg-card">
+      <div class="mt-3 divide-y divide-border rounded-xl bg-card">
         <div v-for="item in capabilities" :key="item.id" class="flex min-h-14 items-center gap-3 px-4">
-          <div class="grid size-8 flex-none place-items-center rounded-lg border border-border bg-background"><Wrench :size="14" /></div>
+          <div class="grid size-8 flex-none place-items-center rounded-lg bg-secondary"><Wrench :size="14" /></div>
           <details class="min-w-0 flex-1 py-3">
             <summary class="cursor-pointer truncate text-xs font-medium">{{ item.name }}</summary>
             <p class="mt-2 text-xs leading-5 text-muted-foreground">{{ item.description }}</p>
