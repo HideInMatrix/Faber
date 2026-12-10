@@ -157,20 +157,21 @@ jobs:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
         run: node scripts/import-macos-certificate.mjs import
-      - name: Restore Rust dependencies and compiled crates
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2, Node 24
-        with:
-          workspaces: apps/desktop -> target
-          # Build-script output embeds absolute paths; do not restore the old layout cache.
-          shared-key: desktop-apps-${{ matrix.id }}
-          cache-bin: false
-          # Reuse existing default-branch caches without writing per-tag caches.
-          save-if: false
-          cache-on-failure: false
       - name: Build native Node SEA
         run: npm run build:sidecar -- --prebuilt-web
       - name: Require complete fixed-version dependency notice files
         run: node scripts/dependency-notices.mjs --strict
+      - name: Enable cross-tag Rust compiler cache
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          SCCACHE_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          SCCACHE_BUCKET: faber
+          SCCACHE_REGION: auto
+          SCCACHE_S3_KEY_PREFIX: faber/rust-v1/${{ matrix.target }}/1.98.1
+          SCCACHE_S3_USE_SSL: 'true'
+          SCCACHE_IDLE_TIMEOUT: '0'
+        run: node scripts/prepare-rust-cache.mjs
       - name: Build Tauri application and installers
         id: tauri-build
         env:
@@ -179,6 +180,9 @@ jobs:
         shell: bash
         run: |
           npm run tauri -- build --ci --verbose --config apps/desktop/tauri.prebuilt.conf.json --bundles '${{ matrix.bundles }}' -- --locked --timings
+      - name: Report Rust compiler cache statistics
+        if: always() && env.FABER_SCCACHE != ''
+        run: node scripts/prepare-rust-cache.mjs --report
       - name: Verify final signed macOS bundle
         if: runner.os == 'macOS'
         run: node scripts/verify-macos-signing.mjs

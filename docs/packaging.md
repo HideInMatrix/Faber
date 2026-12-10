@@ -18,7 +18,8 @@ npm run build:service
 
 - 当前 workflow 仅由 `v*` 标签 push 触发；先验证仓库、操作者、SemVer 标签及其与 `master` 的关系，再使用发行凭据。没有 master push 构建或手动预热入口。
 - Ubuntu 完成来源校验、类型检查、前端构建、分发校验和依赖漏洞检查。macOS ARM64、macOS Intel、Windows x64、Linux x64 使用共享前端产物，分别构建原生资源和安装包。
-- Rust 缓存只恢复、不写入（`save-if: false`）；私有 npm 包不进入可复用公共缓存。release profile 保持 `opt-level = 2`、`lto = "off"`、`codegen-units = 16`，仅剥离 Rust 符号，不对 SEA 或 helper 通用 strip。
+- Rust 使用 sccache 与私有 Cloudflare R2 桶跨标签复用 Cargo registry 依赖编译缓存，按平台与工具链隔离；Faber 应用 crate、私有 npm 包、签名密钥与安装包不进入缓存。仅 Tag 构建读写缓存，不增加 master 构建。未配置凭据或 R2 不可用时继续无缓存构建。release profile 保持 `opt-level = 2`、`lto = "off"`、`codegen-units = 16`，仅剥离 Rust 符号，不对 SEA 或 helper 通用 strip。
+- R2 缓存通过仓库 Actions Secrets 配置 `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_ENDPOINT`（HTTPS S3 endpoint），令牌仅授权 faber 桶对象读写。
 - CI 需要只读 `COMPUTER_USE_PACKAGES_TOKEN`、Tauri 更新签名及固定 macOS 证书配置；证书身份与指纹、私钥密码等按 workflow 配置，不能提交到仓库。
 - 所有构建矩阵任务成功后，校验签名、版本及校验和，再生成 `latest.json` 并发布。macOS 更新归档不是多余的安装包副本；不能为减小体积而删除。
 
