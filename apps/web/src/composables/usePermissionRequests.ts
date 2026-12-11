@@ -4,16 +4,6 @@ import { toast } from 'vue-sonner'
 import { desktopApi } from '@/api/desktop'
 import type { PermissionRequestDto } from '@/types'
 
-const PERMISSION_LABELS: Record<string, string> = {
-  workspace_write: '修改 Workspace 文件',
-  shell_execute: '执行本地 Shell 命令',
-  open_world: '执行开放环境工具',
-}
-
-function permissionLabel(permission: string) {
-  return t(PERMISSION_LABELS[permission] || permission)
-}
-
 function stringifyPermissionArguments(request: PermissionRequestDto | null) {
   if (!request) return ''
   try {
@@ -115,6 +105,5 @@ export function usePermissionRequests() {
   return {
     ...state,
     ...actions,
-    permissionLabel,
   }
 }

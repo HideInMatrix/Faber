@@ -32,7 +32,6 @@ const {
   permissionResponding,
   activePermissionRequest,
   permissionArguments,
-  permissionLabel,
   respondPermission,
 } = usePermissionRequests()
 provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.value)))
@@ -74,14 +73,9 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
       aria-labelledby="permission-dialog-title"
     >
       <header class="flex items-start justify-between gap-4">
-        <div>
-          <span class="text-[10px] leading-[14px] font-semibold text-destructive">{{ t("需要授权") }}</span>
-          <h2 id="permission-dialog-title" class="mt-[3px] mb-0 text-[17px] leading-6">{{ permissionLabel(activePermissionRequest.permission) }}</h2>
-        </div>
+        <h2 id="permission-dialog-title" class="m-0 text-[13px] leading-5 font-semibold text-destructive">{{ t("需要授权") }}</h2>
         <span class="max-w-[220px] flex-none overflow-hidden text-ellipsis whitespace-nowrap rounded-full bg-secondary px-[7px] py-[3px] text-[10px] leading-[15px] text-muted-foreground" :title="activePermissionRequest.client_id || activePermissionRequest.runtime_name">{{ activePermissionRequest.client_name || activePermissionRequest.runtime_name }}</span>
       </header>
-
-      <p class="mt-3.5 mb-0 text-xs leading-[18px] text-foreground">{{ activePermissionRequest.reason }}</p>
 
       <dl class="mt-3.5 mb-0 grid grid-cols-2 gap-2">
         <div class="min-w-0 rounded-[7px] bg-secondary px-2.5 py-2">
@@ -103,12 +97,10 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
         <pre class="mt-1.5 mb-0 max-h-[220px] overflow-auto whitespace-pre-wrap rounded-[7px] bg-secondary p-2.5 text-[10px] leading-4 text-foreground [overflow-wrap:anywhere]">{{ permissionArguments }}</pre>
       </div>
 
-      <p class="mt-3 mb-0 text-[10px] leading-[15px] text-muted-foreground">{{ t("“仅允许本次”只作用于当前调用；“本次客户端会话允许”只放行当前 OAuth/认证会话的同类权限，并在 Runtime 停止时清空。审批模式不是操作系统沙箱。") }}</p>
-
       <footer class="mt-4 flex justify-end gap-2">
-        <Button variant="outline" size="sm" class="min-w-[88px]" :disabled="permissionResponding" @click="respondPermission('deny')" :aria-label="t('拒绝')"><X :size="15" aria-hidden="true" />{{ t('拒绝') }}</Button>
-        <Button variant="outline" class="min-w-[104px]" size="sm" :disabled="permissionResponding" @click="respondPermission('once')" :aria-label="t('仅允许本次')"><Check :size="15" aria-hidden="true" />{{ t('单次') }}</Button>
-        <Button class="min-w-[128px]" size="sm" :disabled="permissionResponding" @click="respondPermission('session')" :aria-label="t('本次客户端会话允许')"><ShieldCheck :size="15" aria-hidden="true" />{{ t('会话') }}</Button>
+        <Button variant="outline" size="sm" :disabled="permissionResponding" @click="respondPermission('deny')" :aria-label="t('拒绝')"><X :size="15" aria-hidden="true" />{{ t('拒绝') }}</Button>
+        <Button variant="outline" size="sm" :disabled="permissionResponding" @click="respondPermission('once')" :aria-label="t('仅允许本次')"><Check :size="15" aria-hidden="true" />{{ t('单次') }}</Button>
+        <Button size="sm" :disabled="permissionResponding" @click="respondPermission('session')" :aria-label="t('本次客户端会话允许')"><ShieldCheck :size="15" aria-hidden="true" />{{ t('会话') }}</Button>
       </footer>
     </section>
   </div>
