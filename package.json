@@ -1,6 +1,6 @@
 {
   "name": "faber-workbench",
-  "version": "1.17.0",
+  "version": "1.17.1",
   "private": true,
   "type": "module",
   "packageManager": "npm@11",
@@ -51,7 +51,7 @@
     "tsx": "4.20.6",
     "typescript": "7.0.2",
     "typescript-sfc": "npm:typescript@6.0.2",
-    "vite": "8.3.5",
+    "vite": "8.3.7",
     "vue-tsc": "3.3.12"
   },
   "overrides": {
