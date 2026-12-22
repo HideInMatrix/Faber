@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '@/components/ui/workbench/Disclosure.vue'
 import { t } from '../../composables/useLocale'
 
 import { computed, ref, watch } from 'vue'
@@ -171,60 +172,56 @@ function onProjectMemoryChange(event: Event) {
               :placeholder="t('例如 https://mcp.example.com')"
             />
           </FormField>
-          <FormField
-            v-for="field in networkOptions"
-            :key="field.key"
-            :label="t(field.label)"
-            :span="singleNetworkSecret ? '1' : field.span"
-          >
-            <div v-if="field.secret" class="grid gap-1.5">
-              <span v-if="streamPrivacyActive" class="qc-field flex h-9 items-center gap-2 rounded-lg px-2.5">
-                <LockKeyhole :size="14" />{{ t('预览期间已隐藏') }}
-              </span>
-              <InputGroup v-else>
-                <InputGroupInput
-                  :model-value="draft.network.options[field.key]"
-                  :disabled="locked || draft.network.secret_actions[field.key] === 'clear'"
-                  :type="tunnelTokenVisible ? 'text' : 'password'"
-                  autocomplete="new-password"
-                  :placeholder="t('留空则保留现有值')"
-                  @update:model-value="updateNetworkSecret(field.key, $event)"
-                />
-                <InputGroupButton
-                  :aria-label="tunnelTokenVisible ? t('隐藏网络密钥') : t('显示网络密钥')"
-                  :aria-pressed="tunnelTokenVisible"
-                  @click="tunnelTokenVisible = !tunnelTokenVisible"
-                ><EyeOff v-if="tunnelTokenVisible" :size="15" /><Eye v-else :size="15" /></InputGroupButton>
-                <InputGroupButton
-                  :disabled="locked || (!secretConfigured(field.key) && !draft.network.options[field.key])"
-                  :aria-label="draft.network.secret_actions[field.key] === 'clear' ? t('撤销清除网络密钥') : t('清除网络密钥')"
-                  :title="draft.network.secret_actions[field.key] === 'clear' ? t('撤销清除') : t('保存时清除')"
-                  @click="toggleNetworkSecretClear(field.key)"
-                ><RotateCcw v-if="draft.network.secret_actions[field.key] === 'clear'" :size="15" /><Trash2 v-else :size="15" /></InputGroupButton>
-              </InputGroup>
-            </div>
-            <select
-              v-else-if="field.choices"
-              :value="draft.network.options[field.key] || field.default_value"
-              :disabled="locked"
-              @change="updateNetworkChoice(field.key, $event)"
-            >
-              <option v-for="choice in field.choices" :key="choice.value" :value="choice.value">
-                {{ t(choice.label) }}
-              </option>
-            </select>
-            <input
-              v-else
-              v-model.trim="draft.network.options[field.key]"
-              :disabled="locked"
-              type="text"
-              autocomplete="off"
-            />
-            <details v-if="field.description" class="text-xs font-normal text-muted-foreground">
-              <summary class="cursor-pointer">{{ t("配置说明") }}</summary>
+          <div v-for="field in networkOptions" :key="field.key" class="min-w-0" :class="{ 'col-span-2': !singleNetworkSecret && field.span === '2' }">
+            <FormField :label="t(field.label)">
+              <div v-if="field.secret" class="grid gap-1.5">
+                <span v-if="streamPrivacyActive" class="qc-field flex h-9 items-center gap-2 rounded-lg px-2.5">
+                  <LockKeyhole :size="14" />{{ t('预览期间已隐藏') }}
+                </span>
+                <InputGroup v-else>
+                  <InputGroupInput
+                    :model-value="draft.network.options[field.key]"
+                    :disabled="locked || draft.network.secret_actions[field.key] === 'clear'"
+                    :type="tunnelTokenVisible ? 'text' : 'password'"
+                    autocomplete="new-password"
+                    :placeholder="t('留空则保留现有值')"
+                    @update:model-value="updateNetworkSecret(field.key, $event)"
+                  />
+                  <InputGroupButton
+                    :aria-label="tunnelTokenVisible ? t('隐藏网络密钥') : t('显示网络密钥')"
+                    :aria-pressed="tunnelTokenVisible"
+                    @click="tunnelTokenVisible = !tunnelTokenVisible"
+                  ><EyeOff v-if="tunnelTokenVisible" :size="15" /><Eye v-else :size="15" /></InputGroupButton>
+                  <InputGroupButton
+                    :disabled="locked || (!secretConfigured(field.key) && !draft.network.options[field.key])"
+                    :aria-label="draft.network.secret_actions[field.key] === 'clear' ? t('撤销清除网络密钥') : t('清除网络密钥')"
+                    :title="draft.network.secret_actions[field.key] === 'clear' ? t('撤销清除') : t('保存时清除')"
+                    @click="toggleNetworkSecretClear(field.key)"
+                  ><RotateCcw v-if="draft.network.secret_actions[field.key] === 'clear'" :size="15" /><Trash2 v-else :size="15" /></InputGroupButton>
+                </InputGroup>
+              </div>
+              <select
+                v-else-if="field.choices"
+                :value="draft.network.options[field.key] || field.default_value"
+                :disabled="locked"
+                @change="updateNetworkChoice(field.key, $event)"
+              >
+                <option v-for="choice in field.choices" :key="choice.value" :value="choice.value">
+                  {{ t(choice.label) }}
+                </option>
+              </select>
+              <input
+                v-else
+                v-model.trim="draft.network.options[field.key]"
+                :disabled="locked"
+                type="text"
+                autocomplete="off"
+              />
+            </FormField>
+            <Disclosure v-if="field.description" class="text-xs font-normal text-muted-foreground" :title="t('配置说明')">
               <p class="mt-1 leading-5">{{ t(field.description) }}</p>
-            </details>
-          </FormField>
+            </Disclosure>
+          </div>
 
           <FormField :label="t('OAuth 密码')" :span="singleNetworkSecret ? '1' : '2'">
             <div class="grid gap-1.5">

@@ -19,6 +19,7 @@ const headingId = useId()
           <slot />
           <tr v-if="message"><td colspan="3" class="qc-detail-cell text-sm text-muted-foreground" role="status">{{ message }}</td></tr>
         </tbody>
+        <slot name="extraRows" />
       </table>
     </div>
   </section>

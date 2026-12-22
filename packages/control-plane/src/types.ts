@@ -5,20 +5,30 @@ export interface ComputerStreamTarget {
   label: string;
 }
 
-export interface ComputerStreamView {
+interface ComputerPreview {
   id: string;
   target: ComputerStreamTarget;
-  source: "local" | "agent";
-  state: "connecting" | "ready" | "paused" | "awaiting_frame" | "takeover_paused" | "redacted_suspended"
-    | "confirm_required" | "emergency_stopped" | "scope_invalidated" | "closed";
-  fps: number;
-  quality: number;
   frame?: number;
   jpeg?: string;
   error?: string;
   released?: { keys: string[]; buttons: string[] };
   confirmation?: { action_id: string; security_epoch: number; summary: string; reason?: string };
 }
+
+export interface ComputerLiveStreamView extends ComputerPreview {
+  source: "local" | "agent";
+  state: "connecting" | "ready" | "paused" | "awaiting_frame" | "takeover_paused" | "redacted_suspended"
+    | "confirm_required" | "emergency_stopped" | "scope_invalidated" | "closed";
+  fps: number;
+  quality: number;
+}
+
+export interface ComputerObservationView extends ComputerPreview {
+  source: "observation";
+  state: "observing" | "observed" | "no_image";
+}
+
+export type ComputerStreamView = ComputerLiveStreamView | ComputerObservationView;
 
 export type ComputerStreamCommand =
   | { operation: "revoke" }

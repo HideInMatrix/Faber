@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '@/components/ui/workbench/Disclosure.vue'
 import { CheckSquare, FolderOpen, Link2, Plus, Search, Sparkles, X } from '@lucide/vue'
 import { DropdownMenuItem } from 'reka-ui'
 import SideDrawer from '@/components/ui/drawer/SideDrawer.vue'
@@ -250,7 +251,9 @@ defineExpose({ refresh: () => action(async () => {}) })
                 </div>
               </label>
             </div>
-            <details v-if="skillPreview.diagnostics.length" class="px-3 pb-3 text-xs text-muted-foreground"><summary>{{ t("扫描警告") }}</summary><div v-for="item in skillPreview.diagnostics" :key="`${item.path}:${item.message}`" class="mt-2 break-all">{{ item.path }} · {{ item.message }}</div></details>
+            <Disclosure v-if="skillPreview.diagnostics.length" class="px-3 pb-3 text-xs text-muted-foreground" :title="t('扫描警告')">
+              <div v-for="item in skillPreview.diagnostics" :key="`${item.path}:${item.message}`" class="mt-2 break-all">{{ item.path }} · {{ item.message }}</div>
+            </Disclosure>
           </div>
         </div>
         <template v-else>

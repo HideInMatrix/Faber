@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '@/components/ui/workbench/Disclosure.vue'
 import { t } from '../composables/useLocale'
 
 import { onMounted, ref } from 'vue'
@@ -75,15 +76,17 @@ onMounted(refresh)
         <td><span class="qc-badge" :data-tone="plugin.enabled && !plugin.required ? 'success' : undefined">{{ t(plugin.required ? '必需' : plugin.enabled ? '已启用' : '已停用') }}</span></td>
         <td><div class="flex justify-end"><Switch :model-value="plugin.enabled" :disabled="runtimeRunning || plugin.required || Boolean(togglingId)" :aria-label="t(plugin.enabled ? '停用 {name}' : '启用 {name}', { name: plugin.name })" @update:model-value="value => togglePlugin(plugin, value)" /></div></td>
       </tr>
-      <ComputerUseSettings ref="computerUse" :locked="runtimeRunning" @changed="refresh" />
+      <template #extraRows>
+        <ComputerUseSettings ref="computerUse" :locked="runtimeRunning" @changed="refresh" />
+      </template>
     </ListSection>
     <PiExtensionManager ref="extensions" @changed="refresh" />
 
-    <details class="qc-fold mt-6">
-      <summary class="cursor-pointer text-sm font-semibold">{{ t("工具目录 ·") }} {{ tools.length }}</summary>
-      <ul class="mt-3 flex flex-wrap gap-2">
+    <Disclosure class="border-y border-border mt-6 text-sm">
+      <template #title>{{ t("工具目录 ·") }} {{ tools.length }}</template>
+      <ul class="flex flex-wrap gap-2">
         <li v-for="name in tools" :key="name" class="rounded-md bg-secondary px-2 py-1 font-mono text-xs">{{ name }}</li>
       </ul>
-    </details>
+    </Disclosure>
   </section>
 </template>

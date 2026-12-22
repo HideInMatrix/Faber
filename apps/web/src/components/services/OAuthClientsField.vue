@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '@/components/ui/workbench/Disclosure.vue'
 import { computed, onMounted, ref } from 'vue'
 import { Check, Copy, RefreshCw, Trash2, X } from '@lucide/vue'
 import { toast } from 'vue-sonner'
@@ -143,7 +144,10 @@ onMounted(refresh)
           <code class="min-w-0 flex-1 break-all">{{ formatResource(client.last_resource) }}</code>
         </div>
         <div class="flex min-w-0 items-center gap-2"><span class="text-xs text-muted-foreground">Client ID</span><code class="min-w-0 flex-1 break-all text-xs">{{ client.client_id }}</code><Button variant="ghost" size="icon" :aria-label="t('复制')" @click="copy(client.client_id)"><Copy :size="15" /></Button></div>
-        <details class="text-xs"><summary class="cursor-pointer">{{ t('重定向 URI') }} ({{ client.redirect_uris.length }})</summary><div class="mt-2 grid gap-1 break-all text-muted-foreground"><div v-for="uri in client.redirect_uris" :key="uri">{{ uri }}</div></div></details>
+        <Disclosure class="text-xs">
+          <template #title>{{ t('重定向 URI') }} ({{ client.redirect_uris.length }})</template>
+          <div class="grid gap-1 break-all text-muted-foreground"><div v-for="uri in client.redirect_uris" :key="uri">{{ uri }}</div></div>
+        </Disclosure>
       </div>
     </div>
   </section>

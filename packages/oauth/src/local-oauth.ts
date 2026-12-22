@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import { renderAuthorizePage } from "./authorize-page.js";
 import type { LocalOAuthOptions, McpAuthorization, McpPrincipal, OAuthAuditEvent } from "./types.js";
 import { createOAuthProtocols, type OAuthProtocolRegistry, ProtocolError, parseClientAuth } from "./protocols.js";
 import { OAuthTokenStore, type StoredTokenRecord } from "./token-store.js";
@@ -85,12 +86,6 @@ function redirectWith(url: string, values: Readonly<Record<string, string | unde
   const destination = new URL(url);
   for (const [key, value] of Object.entries(values)) if (value !== undefined) destination.searchParams.set(key, value);
   return destination.toString();
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
-  })[character] ?? character);
 }
 
 export class LocalOAuthServer implements McpAuthorization {
@@ -340,19 +335,16 @@ export class LocalOAuthServer implements McpAuthorization {
       return;
     }
     if (request.method === "GET") {
-      const action = escapeHtml(`${url.pathname}${url.search}`);
-      const clientName = escapeHtml(client.client_name ?? client.client_id);
-      const clientHost = client.metadataHost ? `<p>客户端元数据域名：${escapeHtml(client.metadataHost)}</p>` : "<p>客户端名称由注册方提供，仅授权你信任的客户端。</p>";
-      const redirectHost = new URL(redirectUri).hostname;
-      const callback = `<p>授权回调：${escapeHtml(redirectUri)}</p>`;
-      const warning = ["localhost", "127.0.0.1", "[::1]"].includes(redirectHost) ? "<p>回调位于本机。客户端名称并不证明本机程序身份，仅授权你刚刚启动的可信客户端。</p>" : "";
       const targetResource = normalizeResource(params.get("resource") ?? `${issuer}/mcp`);
-      const duplicates = this.#protocols.findDuplicates(clientId, targetResource);
-      const duplicateOption = duplicates.length
-        ? `<label class="opt"><input type="checkbox" name="replace_existing" value="1" checked><span>替换此域名下已有的 ${duplicates.length} 条同名客户端凭证（同一账号重新授权建议保持勾选；多账号共用时可取消）</span></label><input type="hidden" name="replace_existing_present" value="1">`
-        : "";
       response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      response.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>授权 MCP</title><style>body{font:14px system-ui;background:#111827;color:#f9fafb;display:grid;place-items:center;min-height:100vh;margin:0}.card{width:min(420px,calc(100% - 40px));padding:24px;border:1px solid #374151;border-radius:12px;background:#1f2937;overflow-wrap:anywhere}input:not([type=checkbox]),button{box-sizing:border-box;width:100%;padding:11px;border-radius:8px;border:1px solid #4b5563;margin-top:12px}.opt{display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:13px;line-height:1.45;color:#d1d5db;cursor:pointer}.opt input{margin-top:3px;flex:none}button{background:#2563eb;color:#fff;font-weight:600}</style><form class="card" method="post" action="${action}"><h1>授权 MCP 客户端</h1><p>${clientName} 请求访问本机 Pi 工具。</p>${clientHost}${callback}${warning}${duplicateOption}<input type="password" name="password" autocomplete="current-password" placeholder="OAuth 密码" required><button type="submit">授权连接</button></form></html>`);
+      response.end(renderAuthorizePage({
+        action: `${url.pathname}${url.search}`,
+        clientName: client.client_name ?? client.client_id,
+        metadataHost: client.metadataHost,
+        redirectUri,
+        loopbackRedirect: ["localhost", "127.0.0.1", "[::1]"].includes(new URL(redirectUri).hostname),
+        duplicateCount: this.#protocols.findDuplicates(clientId, targetResource).length,
+      }));
       return;
     }
     const expected = this.#options.password ?? "";

@@ -7,6 +7,8 @@ export const streamPrivacyActive = ref(false)
 
 export function targetName({ scope, label }: ComputerStreamTarget) {
   if (label) return label
+  if (scope.startsWith('page:')) return t('浏览器') + ' · ' + scope.slice(5).split('/')[0]
+  if (scope.startsWith('pid:') && !scope.includes('/window:')) return scope
   return scope.startsWith('display:')
     ? t('显示器 {id}', { id: scope.slice(8) })
     : t('窗口 {id}', { id: scope.split('/window:')[1] ?? '' })

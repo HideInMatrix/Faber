@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '@/components/ui/workbench/Disclosure.vue'
 import { Activity } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
@@ -169,14 +170,16 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
           </FormField>
           <div v-if="draft.auth === 'oauth'" class="col-span-2 space-y-3">
             <p class="text-xs leading-5 text-muted-foreground">{{ t('自动发现授权方式。已有客户端可填写下面的信息；无需统一托管 CIMD 文档。') }}</p>
-            <details class="text-xs"><summary class="cursor-pointer">{{ t('OAuth 客户端配置（按服务要求填写）') }}</summary><FormGrid class="mt-3">
-              <FormField :label="'Client ID ' + t('（可选）')" span="2"><input v-model="draft.oauthClientId" type="text" /></FormField>
-              <FormField :label="'Client Secret ' + t('（可选）')" span="2"><InputGroup><InputGroupInput v-model="clientSecret" type="text" autocomplete="off" @update:model-value="secretCleared = false" /><InputGroupButton :aria-label="t('清除')" @click="clientSecret = ''; secretCleared = true"><Trash2 :size="15" /></InputGroupButton></InputGroup></FormField>
-              <FormField :label="t('OAuth 回调地址（可选）')" span="2"><input v-model="draft.oauthRedirectUri" type="text" placeholder="http://127.0.0.1:18456/oauth/callback" /></FormField>
-              <FormField :label="t('授权范围（可选）')"><input v-model="draft.oauthScopes" type="text" placeholder="files:read" /></FormField>
-              <FormField :label="t('客户端认证方式')"><select v-model="draft.oauthTokenAuthMethod"><option value="auto">{{ t('自动选择') }}</option><option value="none">none</option><option value="client_secret_basic">client_secret_basic</option><option value="client_secret_post">client_secret_post</option></select></FormField>
-              <FormField :label="t('CIMD 文档 URL（可选）')" span="2"><input v-model="draft.clientMetadataUrl" type="text" placeholder="https://your-domain.example/oauth/client.json" /></FormField>
-            </FormGrid></details>
+            <Disclosure class="text-xs" :title="t('OAuth 客户端配置（按服务要求填写）')">
+              <FormGrid>
+                <FormField :label="'Client ID ' + t('（可选）')" span="2"><input v-model="draft.oauthClientId" type="text" /></FormField>
+                <FormField :label="'Client Secret ' + t('（可选）')" span="2"><InputGroup><InputGroupInput v-model="clientSecret" type="text" autocomplete="off" @update:model-value="secretCleared = false" /><InputGroupButton :aria-label="t('清除')" @click="clientSecret = ''; secretCleared = true"><Trash2 :size="15" /></InputGroupButton></InputGroup></FormField>
+                <FormField :label="t('OAuth 回调地址（可选）')" span="2"><input v-model="draft.oauthRedirectUri" type="text" placeholder="http://127.0.0.1:18456/oauth/callback" /></FormField>
+                <FormField :label="t('授权范围（可选）')"><input v-model="draft.oauthScopes" type="text" placeholder="files:read" /></FormField>
+                <FormField :label="t('客户端认证方式')"><select v-model="draft.oauthTokenAuthMethod"><option value="auto">{{ t('自动选择') }}</option><option value="none">none</option><option value="client_secret_basic">client_secret_basic</option><option value="client_secret_post">client_secret_post</option></select></FormField>
+                <FormField :label="t('CIMD 文档 URL（可选）')" span="2"><input v-model="draft.clientMetadataUrl" type="text" placeholder="https://your-domain.example/oauth/client.json" /></FormField>
+              </FormGrid>
+            </Disclosure>
             <Button size="sm" variant="outline" @click="perform('login')" :aria-label="t('授权登录')"><LogIn :size="15" aria-hidden="true" />{{ t('登录') }}</Button>
           </div>
           <div v-if="!advanced" class="col-span-2 space-y-2">
@@ -192,11 +195,13 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
             <div class="col-span-2 space-y-2"><span class="text-[11px] font-medium">{{ t('环境变量') }}</span><InputGroup v-for="(row,index) in env" :key="index"><InputGroupInput v-model="row.name" :aria-label="t('环境变量名称')" placeholder="API_KEY" type="text" /><InputGroupInput v-model="row.value" :aria-label="t('环境变量值')" class="border-l border-border" :placeholder="row.reference ? '${' + row.reference + '}' : t('值')" type="text" /><InputGroupButton :aria-label="t('移除')" @click="row.reference && removedEnv.add(row.reference); env.splice(index,1)"><Trash2 :size="15" /></InputGroupButton></InputGroup><Button variant="outline" size="sm" @click="env.push({name:'',value:'',reference:''})" :aria-label="t('添加环境变量')"><Plus :size="15" aria-hidden="true" />{{ t('添加') }}</Button></div>
           </template>
         </template>
-        <details class="qc-fold col-span-2 text-sm"><summary>{{ t('高级配置') }}</summary><FormGrid class="mt-3">
-          <FormField label="ID" span="2"><input v-model="draft.id" :disabled="Boolean(initial)" type="text" /></FormField>
-          <label class="col-span-2 flex items-center gap-2"><input type="checkbox" :checked="advanced" @change="toggleAdvanced" />{{ t('使用高级 JSON 配置') }}</label>
-          <template v-if="advanced"><FormField v-if="!remote" :label="t('参数 JSON 数组')" span="2"><textarea v-model="argsJson" class="h-20" /></FormField><FormField v-if="!remote" :label="t('环境变量引用 JSON')" span="2"><textarea v-model="envJson" class="h-20" /></FormField><FormField v-if="remote" :label="t('Header 引用 JSON')" span="2"><textarea v-model="headersJson" class="h-20" /></FormField></template>
-        </FormGrid></details>
+        <Disclosure class="border-y border-border col-span-2 text-sm" :title="t('高级配置')">
+          <FormGrid>
+            <FormField label="ID" span="2"><input v-model="draft.id" :disabled="Boolean(initial)" type="text" /></FormField>
+            <label class="col-span-2 flex items-center gap-2"><input type="checkbox" :checked="advanced" @change="toggleAdvanced" />{{ t('使用高级 JSON 配置') }}</label>
+            <template v-if="advanced"><FormField v-if="!remote" :label="t('参数 JSON 数组')" span="2"><textarea v-model="argsJson" class="h-20" /></FormField><FormField v-if="!remote" :label="t('环境变量引用 JSON')" span="2"><textarea v-model="envJson" class="h-20" /></FormField><FormField v-if="remote" :label="t('Header 引用 JSON')" span="2"><textarea v-model="headersJson" class="h-20" /></FormField></template>
+          </FormGrid>
+        </Disclosure>
         <FormField v-for="reference in referenceNames" :key="reference" :label="reference" span="2"><InputGroup><InputGroupInput :model-value="values[reference] ?? ''" type="text" autocomplete="off" :placeholder="t('留空保留 / 使用服务环境变量')" @update:model-value="values[reference] = $event" /><InputGroupButton :aria-label="t('清除')" @click="values[reference] = null"><Trash2 :size="15" /></InputGroupButton></InputGroup></FormField>
       </FormGrid>
       <p v-if="error" role="alert" class="mt-3 whitespace-pre-wrap break-words text-xs text-destructive">{{ error }}</p>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '@/components/ui/workbench/Disclosure.vue'
 import { FileText, RefreshCw, Save, X } from '@lucide/vue'
 import { t } from '../../composables/useLocale'
 
@@ -37,10 +38,10 @@ onMounted(() => { void refresh() })
       <h4 class="text-sm font-medium">{{ editor.id }} / SKILL.md</h4>
       <p class="text-xs text-muted-foreground">{{ t("保存会修改原文件，请保留 frontmatter 和 name。") }}</p>
       <textarea v-model="editor.document" :disabled="busy" class="h-72 w-full qc-field rounded-lg p-3 font-mono text-xs" :aria-label="t('完整 Skill 文档')" />
-      <details v-if="editor.files.length" class="text-xs text-muted-foreground">
-        <summary class="cursor-pointer">{{ t("支持文件 ·") }} {{ editor.files.length }}</summary>
+      <Disclosure v-if="editor.files.length" class="text-xs text-muted-foreground">
+        <template #title>{{ t("支持文件 ·") }} {{ editor.files.length }}</template>
         <div class="mt-2 space-y-1"><div v-for="file in editor.files" :key="file.path" class="break-all">{{ file.path }} · {{ file.size }} bytes</div></div>
-      </details>
+      </Disclosure>
       <div class="flex justify-end gap-2"><Button size="sm" variant="outline" :disabled="busy" @click="editor = null" :aria-label="t('关闭文档')"><X :size="15" aria-hidden="true" />{{ t('关闭') }}</Button><Button size="sm" :disabled="busy" @click="save" :aria-label="t('保存文档')"><Save :size="15" aria-hidden="true" />{{ t('保存') }}</Button></div>
     </div>
   </section>

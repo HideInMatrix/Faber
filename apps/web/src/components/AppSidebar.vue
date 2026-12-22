@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Boxes, Info, Languages, PanelLeftClose, PanelLeftOpen, ScrollText, Server } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { locale, setLocale, t } from '../composables/useLocale'
 import { useAppUpdater } from '../composables/useAppUpdater'
 
@@ -30,8 +31,8 @@ onMounted(() => {
 })
 onUnmounted(() => narrowViewport.removeEventListener('change', resize))
 
-function toggleCollapsed() {
-  manual.value = !collapsed.value
+function setOpen(open: boolean) {
+  manual.value = !open
   if (!narrow.value) {
     try { window.localStorage.setItem('app-sidebar-collapsed', manual.value ? '1' : '0') }
     catch { /* Keep the in-memory preference. */ }
@@ -44,15 +45,19 @@ const linkClass = computed(() => [
 </script>
 
 <template>
-  <aside class="qc-sidebar" :class="{ 'is-collapsed': collapsed }">
+  <Collapsible as="aside" class="qc-sidebar" :open="!collapsed" @update:open="setOpen">
     <div class="flex min-h-9 items-center gap-2" :class="collapsed ? 'justify-center' : 'justify-between px-2'">
-      <div v-if="!collapsed" class="flex min-w-0 items-center gap-2">
-        <div class="qc-logo"><img src="/workbench-mark.svg" alt="" /></div>
-        <span class="text-lg font-semibold">Faber</span>
-      </div>
-      <Button variant="ghost" size="icon" :title="t(collapsed ? '展开侧边栏' : '收起侧边栏')" :aria-label="t(collapsed ? '展开侧边栏' : '收起侧边栏')" aria-controls="app-sidebar-navigation" :aria-expanded="!collapsed" @click="toggleCollapsed">
-        <PanelLeftOpen v-if="collapsed" :size="16" aria-hidden="true" /><PanelLeftClose v-else :size="16" aria-hidden="true" />
-      </Button>
+      <CollapsibleContent class="min-w-0">
+        <div class="flex items-center gap-2">
+          <div class="qc-logo"><img src="/workbench-mark.svg" alt="" /></div>
+          <span class="text-lg font-semibold">Faber</span>
+        </div>
+      </CollapsibleContent>
+      <CollapsibleTrigger as-child>
+        <Button variant="ghost" size="icon" :title="t(collapsed ? '展开侧边栏' : '收起侧边栏')" :aria-label="t(collapsed ? '展开侧边栏' : '收起侧边栏')">
+          <PanelLeftOpen v-if="collapsed" :size="16" aria-hidden="true" /><PanelLeftClose v-else :size="16" aria-hidden="true" />
+        </Button>
+      </CollapsibleTrigger>
     </div>
     <nav id="app-sidebar-navigation" class="grid gap-1" :aria-label="t('主导航')">
       <span v-if="!collapsed" class="mb-1 px-2 text-xs text-muted-foreground">{{ t('工作台') }}</span>
@@ -75,5 +80,5 @@ const linkClass = computed(() => [
         <span v-if="updater.updateAvailable.value" class="size-1.5 flex-none rounded-full bg-destructive" role="status" :aria-label="t('有新版本可更新')" />
       </RouterLink>
     </div>
-  </aside>
+  </Collapsible>
 </template>
