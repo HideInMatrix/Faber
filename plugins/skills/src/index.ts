@@ -1,6 +1,8 @@
+import { realpathSync } from "node:fs";
+import { discoverSkillFiles } from "./files.js";
 import { realpath, mkdir, writeFile, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { loadSkills, type ExtensionFactory, type ResourceLoader } from "@earendil-works/pi-coding-agent";
+import { loadSkills, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { SkillSourceConfig } from "@micromatrix/plugin-kit";
 
@@ -13,12 +15,15 @@ export interface LoadedSkill {
   readonly name: string;
   readonly description: string;
   readonly filePath: string;
+  readonly canonical: string;
   readonly disableModelInvocation: boolean;
 }
 
-export function loadedSkills(loader: ResourceLoader): readonly LoadedSkill[] {
-  return loader.getSkills().skills.map((skill) => ({ id: skill.name, name: skill.name, description: skill.description,
-    filePath: skill.filePath, disableModelInvocation: skill.disableModelInvocation }));
+export function loadSkillCatalog(sources: readonly SkillSourceConfig[], workspace: string): readonly LoadedSkill[] {
+  return discoverSkillFiles(sources, workspace, true).map(skill => ({
+    id: skill.name, name: skill.name, description: skill.description, filePath: resolve(skill.filePath),
+    canonical: realpathSync(skill.filePath), disableModelInvocation: skill.disableModelInvocation,
+  }));
 }
 
 export async function validateSkillSource(path: string, workspace: string): Promise<void> {
@@ -41,36 +46,20 @@ export async function createSkillFile(root: string, id: string, description: str
 
 export async function removeCreatedSkill(path: string): Promise<void> { await unlink(path); }
 
-export function createSkillsExtension(sources: readonly SkillSourceConfig[], loader: ResourceLoader): ExtensionFactory {
+export function createSkillsExtension(current: () => readonly LoadedSkill[]): ExtensionFactory {
   return (pi) => {
-    const registeredFiles = new Map<string, string>();
-    pi.on("resources_discover", async (_event, ctx) => {
-      const skillPaths = sources.filter((source) => source.enabled).map((source) => source.path);
-      const discovery = loadSkills({ cwd: ctx.cwd, agentDir: ctx.cwd, skillPaths, includeDefaults: false });
-      registeredFiles.clear();
-      for (const skill of discovery.skills) registeredFiles.set(resolve(skill.filePath), await realpath(skill.filePath));
-      return { skillPaths };
-    });
-    pi.registerTool({
-      name: "skills_list", label: "Pi Skills", description: "List instructions loaded by Pi. Skills are documents, not executable tools. Use skills_read with an ID to read the full instructions.",
-      parameters: { type: "object", properties: {}, additionalProperties: false } as AgentTool["parameters"],
-      async execute() {
-        const skills = loadedSkills(loader).filter((skill) => !skill.disableModelInvocation).map(({ filePath: _path, ...summary }) => summary);
-        return { content: [{ type: "text", text: JSON.stringify(skills) }], details: { skills } };
-      },
-    });
     pi.registerTool({
       name: "skills_read", label: "Read Pi Skill", description: "Read a skill by its exact Pi skill ID. Returns instructions without executing scripts or granting tool permissions.",
       parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false } as AgentTool["parameters"],
       async execute(_callId, params, signal) {
         const id = params && typeof params === "object" ? Reflect.get(params as object, "id") : undefined;
-        const skill = loadedSkills(loader).find((skill) => skill.id === id && !skill.disableModelInvocation);
+        const skill = current().find((skill) => skill.id === id && !skill.disableModelInvocation);
         if (!skill) throw new Error("Unknown or unavailable Pi Skill ID; use capabilities_search to discover current Skills");
         const path = resolve(skill.filePath);
         // No arbitrary read path in the tool API. Reject replaced symlinks and
         // files that grew beyond the bounded instruction-document size.
         const canonical = await realpath(path);
-        if (canonical !== registeredFiles.get(path)) throw new Error("Skill file path changed; reload Runtime");
+        if (canonical !== skill.canonical) throw new Error("Skill file path changed; reload the Skill");
         const instructions = await boundedRead(path, signal);
         return { content: [{ type: "text", text: instructions }], details: { id: skill.id } };
       },
@@ -94,11 +83,11 @@ export function createSkillsExtension(sources: readonly SkillSourceConfig[], loa
       },
     });
     async function skillRoot(id: unknown): Promise<string> {
-      const skill = loadedSkills(loader).find(skill => skill.id === id && !skill.disableModelInvocation);
+      const skill = current().find(skill => skill.id === id && !skill.disableModelInvocation);
       if (!skill) throw new Error("Unknown or unavailable Pi Skill ID; use capabilities_search to discover current Skills");
       const path = resolve(skill.filePath);
-      if (await realpath(path) !== registeredFiles.get(path)) throw new Error("Skill file path changed; reload Runtime");
-      return dirname(registeredFiles.get(path)!);
+      if (await realpath(path) !== skill.canonical) throw new Error("Skill file path changed; reload the Skill");
+      return dirname(skill.canonical);
     }
   };
 }

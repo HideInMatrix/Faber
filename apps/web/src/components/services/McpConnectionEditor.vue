@@ -148,7 +148,6 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
 
 <template>
   <SideDrawer :title="t(initial ? '编辑 MCP 服务' : '添加 MCP 服务')" :busy="busy" @close="emit('cancel')">
-    <p v-if="locked" class="mb-3 text-xs text-muted-foreground">{{ t('请先停止 Runtime，再编辑或测试服务。') }}</p>
     <p v-if="loading" class="mb-3 text-xs text-muted-foreground">{{ t('正在读取已保存的配置…') }}</p>
     <div v-if="loadError" class="mb-3 text-xs"><p role="alert" class="text-destructive">{{ loadError }}</p><Button size="sm" variant="outline" @click="load" :aria-label="t('重新加载配置')"><RefreshCw :size="15" aria-hidden="true" />{{ t('重载') }}</Button></div>
     <fieldset :disabled="locked || busy || loading || Boolean(loadError)" class="disabled:opacity-60">

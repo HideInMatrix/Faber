@@ -186,6 +186,25 @@ export class DesktopCommandRouter {
         if (!this.#options.runtime.removeOAuthClient || request.args.length !== 1 || typeof request.args[0] !== "string" || !/^faber_[A-Za-z0-9_-]{43}$/.test(request.args[0])) throw new Error("Invalid OAuth client ID");
         await this.#options.runtime.removeOAuthClient(request.args[0]);
         return true;
+      case "prune_oauth_clients":
+        if (!this.#options.runtime.pruneOAuthClients) return 0;
+        return this.#options.runtime.pruneOAuthClients();
+      case "set_workspace": {
+        const [workspace] = request.args;
+        if (!this.#options.runtime.setWorkspace || typeof workspace !== "string" || !workspace.trim()) {
+          throw new Error("Invalid workspace directory");
+        }
+        await this.#options.runtime.setWorkspace(workspace);
+        return runtimeDto(this.#options.runtime.snapshot());
+      }
+      case "set_permission_mode": {
+        const [mode] = request.args;
+        if (!this.#options.runtime.setPermissionMode || (mode !== "safe" && mode !== "trusted" && mode !== "dangerous")) {
+          throw new Error(`Unsupported permission mode: ${String(mode)}`);
+        }
+        await this.#options.runtime.setPermissionMode(mode);
+        return runtimeDto(this.#options.runtime.snapshot());
+      }
       case "set_project_memory_enabled": {
         const [workspace, enabled] = request.args;
         if (!this.#options.runtime.setProjectMemoryEnabled || typeof workspace !== "string" || typeof enabled !== "boolean") {
@@ -349,7 +368,7 @@ export class DesktopCommandRouter {
           effective_tools: runtime.tools.map(effectiveTool),
           mcp_connections: (runtime.extensions?.mcp ?? []).map((connection) => ({ id: connection.id, name: connection.name,
             transport: connection.transport, endpoint: connection.url, command: connection.command, enabled: connection.enabled,
-            version: 1, tool_count: runtime.tools.filter((tool) => tool.pluginId === `mcp:${connection.id}`).length,
+            version: 1, tool_count: runtime.mcpStatus?.[connection.id]?.toolCount ?? 0,
             last_discovered_at: runtime.mcpStatus?.[connection.id]?.discoveredAt ?? 0,
             last_error: ["error", "test_failed", "disconnected"].includes(runtime.mcpStatus?.[connection.id]?.status ?? "") || runtime.mcpStatus?.[connection.id]?.oauth === "failed"
               ? runtime.mcpStatus?.[connection.id]?.message ?? "MCP connection failed" : "", health_tool: "", scope: "global" })),

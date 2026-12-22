@@ -97,14 +97,14 @@ function publicEntry(entry: CapabilityEntry, words: readonly string[], matched: 
   const summaries=entry.tools.map(tool=>({tool,weight:score(words,tool.name,tool.description).score}))
     .sort((a,b)=>b.weight-a.weight || a.tool.name.localeCompare(b.tool.name,"en")).slice(0,5)
     .map(({tool})=>({id:`${entry.id}/tool:${encodeURIComponent(tool.name)}`,name:tool.name,description:tool.description,schema_revision:tool.schema_revision,
-      ...(entry.available ? {invocation:{tool_name:tool.name},gateway:{tool_name:"mcp_call",arguments:{id:entry.id,tool:tool.name,schema_revision:tool.schema_revision},requires_arguments:true}} : {})}));
-  const nextStep=entry.available ? entry.kind==="skill" ? "read_skill" : summaries.length ? "call_registered_tool" : "no_tools"
+      ...(entry.available ? {invocation:entry.id==="mcp:computer_use" ? {tool_name:tool.name} :
+        {tool_name:"mcp_call",arguments:{id:entry.id,tool:tool.name,schema_revision:tool.schema_revision},requires_arguments:true}} : {})}));
+  const nextStep=entry.available ? entry.kind==="skill" ? "read_skill" : !summaries.length ? "no_tools" : entry.can_connect ? "connect_mcp" : "call_registered_tool"
     : entry.can_connect ? "connect_mcp" : entry.status==="paused" ? "resume_in_faber" : entry.status==="disabled" ? "enable_in_faber" : entry.status==="requires_auth" ? "authorize_in_faber" : "check_connection_in_faber";
   return {id:entry.id,kind:entry.kind,name:entry.name,description:entry.description,status:entry.status,available:entry.available,
     metadata_source:entry.metadata_source,source_id:entry.source_id,...(entry.kind==="mcp" ? {startup:entry.startup,can_connect:entry.can_connect ?? false} : {}),discovered_at:entry.discovered_at,matched_terms:matched,
     tool_count:entry.tools.length,tools:summaries,next_step:nextStep,
-    ...(entry.available && entry.kind==="mcp" && entry.can_connect ? {definition_source:{tool_name:"mcp_connect",arguments:{id:entry.id},description:"Reuses the live connection and returns current full input schemas for mcp_call."}} : {}),
-    ...(!entry.available && entry.can_connect ? {invocation:{tool_name:"mcp_connect",arguments:{id:entry.id}}} : {}),
+    ...(entry.can_connect ? {invocation:{tool_name:"mcp_connect",arguments:{id:entry.id}}} : {}),
     ...(entry.kind==="skill" && entry.available ? {invocation:{tool_name:"skills_read",arguments:{id:entry.source_id}}} : {})};
 }
 export function searchCapabilities(entries: readonly CapabilityEntry[], value: unknown): CapabilitySearchResult {

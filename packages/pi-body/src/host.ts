@@ -84,7 +84,7 @@ export class PiBodyHost {
 
   #cachedTool(registered: RegisteredTool): AgentTool {
     let tool = this.#toolCache.get(registered);
-    if (!tool) { tool = this.#wrap(wrapRegisteredTools([registered], this.#runner)[0]!); this.#toolCache.set(registered, tool); }
+    if (!tool) { tool = this.wrapTool(wrapRegisteredTools([registered], this.#runner)[0]!); this.#toolCache.set(registered, tool); }
     return tool;
   }
 
@@ -100,7 +100,7 @@ export class PiBodyHost {
     this.registry.replaceTools(pluginId, [...extension.tools.values()].map(tool => this.#cachedTool(tool)));
   }
 
-  #wrap(tool: AgentTool): AgentTool {
+  wrapTool(tool: AgentTool): AgentTool {
     return { ...tool, execute: (callId, params, signal, onUpdate) => this.#invocation.run({ errors: 0 }, async () => {
       if (this.#closed || this.#abort.signal.aborted || signal?.aborted) throw new Error("Pi Runtime stopped or tool call cancelled");
       const executionSignal = signal ? AbortSignal.any([signal, this.#abort.signal]) : this.#abort.signal;

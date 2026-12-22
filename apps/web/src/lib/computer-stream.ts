@@ -24,6 +24,7 @@ const messages: Record<string, string> = {
   STALE_OBSERVATION: '目标状态已变化，请重试',
   FOREGROUND_REQUIRED: '目标窗口未激活',
   WINDOW_FOCUS_REQUIRED: '目标窗口未激活',
+  WINDOW_AX_SCOPE_UNAVAILABLE: '无法识别该应用窗口，请重试',
   SCREEN_RECORDING_PERMISSION_REQUIRED: '请授权屏幕录制',
   ACCESSIBILITY_PERMISSION_REQUIRED: '请授权辅助功能',
   VISUAL_UNSUPPORTED: '当前系统不支持预览',

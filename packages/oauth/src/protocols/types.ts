@@ -6,6 +6,15 @@ export interface OAuthClient {
   readonly token_endpoint_auth_method: ClientAuthMethod;
   readonly metadataHost?: string;
 }
+export interface RegisteredOAuthClientSummary extends OAuthClient {
+  readonly client_id_issued_at: number;
+  readonly last_authorized_at?: number;
+  readonly last_resource?: string;
+}
+export interface ClientAuthorizationContext {
+  readonly replaceDuplicates?: boolean;
+  readonly activeClientIds?: ReadonlySet<string>;
+}
 export interface ClientCredentials extends OAuthClient {
   readonly client_secret?: string;
   readonly client_id_issued_at: number;
@@ -31,4 +40,6 @@ export interface OAuthProtocolAdapter {
   authenticateClient(request: ClientAuthRequest): boolean;
   discovery?(origin: string): Record<string, unknown>;
   registerClient?(input: unknown): ClientCredentials;
+  findDuplicates?(clientId: string, resource: string | undefined): readonly OAuthClient[];
+  onAuthorized?(clientId: string, resource: string | undefined, context?: ClientAuthorizationContext): readonly string[];
 }

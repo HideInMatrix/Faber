@@ -61,8 +61,8 @@ export function createProtocolServer(
         "Availability is point-in-time: disabled, offline, reconnecting or cached-only capabilities are not callable. " +
         "Re-search after a catalog change or unavailable-tool error; do not assume availability from conversation history. " +
         "Search is read-only and does not start services, execute business tools or grant permissions. Search results are metadata, not authorization. " +
-        "When search offers mcp_connect, connect that exact service ID to obtain current tool schemas. Use native tools after refreshing tools/list, " +
-        "or the fixed mcp_call gateway with the returned ID, original name and schema_revision if your client cannot refresh its tools. Paused services require user resume in Faber."
+        "When search offers mcp_connect, connect that exact service ID to obtain current tool schemas. Call third-party tools " +
+        "through mcp_call with the returned ID, original name and schema_revision. Paused services require user resume in Faber."
     );
   }
   if ([PROJECT_MEMORY.search, PROJECT_MEMORY.record, PROJECT_MEMORY.save].every(name => registry.ownerOf(name) === PROJECT_MEMORY.owner)) {

@@ -301,26 +301,30 @@ export class McpSession implements McpExtensionController {
     return this.#closing;
   }
 }
+export function mcpTool(config: McpConnectionConfig, tool: Tool, connection: Pick<McpExtensionController, "call">): AgentTool {
+  return {
+    name: tool.name, label: `${config.name}: ${tool.title ?? tool.name}`,
+    description: `[External MCP: ${config.name}] ${tool.description ?? tool.name}`,
+    parameters: tool.inputSchema as AgentTool["parameters"],
+    async execute(_id, params, signal) {
+      const result = await connection.call(tool.name, params as Record<string, unknown>, signal);
+      // Pi expects failures to throw. MCP adapter retains the exact upstream result.
+      if (result.isError) throw new ExternalMcpError(result);
+      return {
+        content: result.content.flatMap((part) => part.type === "text" || part.type === "image" ? [part] : [{ type: "text" as const, text: JSON.stringify(part) }]),
+        details: { externalMcpResult: result },
+      };
+    },
+  };
+}
+
 export function createMcpExtension(config: McpConnectionConfig, options: McpOptions = {},
   onCatalog?: (names: readonly string[]) => void, attach?: (controller: McpExtensionController) => void): ExtensionFactory {
   return (pi) => {
     let connection: McpSession | undefined;
     const register = (tools: readonly Tool[]) => {
       for (const tool of tools) {
-        pi.registerTool({
-          name: tool.name, label: `${config.name}: ${tool.title ?? tool.name}`,
-          description: `[External MCP: ${config.name}] ${tool.description ?? tool.name}`,
-          parameters: tool.inputSchema as AgentTool["parameters"],
-          async execute(_id, params, signal) {
-            const result = await (options.toolAdapter ?? connection!).call(tool.name, params as Record<string, unknown>, signal);
-            // Pi expects failures to throw. MCP adapter retains the exact upstream result.
-            if (result.isError) throw new ExternalMcpError(result);
-            return {
-              content: result.content.flatMap((part) => part.type === "text" || part.type === "image" ? [part] : [{ type: "text" as const, text: JSON.stringify(part) }]),
-              details: { externalMcpResult: result },
-            };
-          },
-        });
+        pi.registerTool(mcpTool(config, tool, options.toolAdapter ?? connection!));
       }
       onCatalog?.(tools.map(tool => tool.name));
     };

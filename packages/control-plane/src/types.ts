@@ -129,6 +129,7 @@ export interface RuntimeTool {
 export interface RuntimeControl {
   listOAuthClients?(): unknown;
   removeOAuthClient?(id: string): Promise<void>;
+  pruneOAuthClients?(): Promise<number>;
   frpcStatus?(): Promise<NgrokStatus>;
   installFrpc?(): Promise<NgrokStatus>;
   tailscaleStatus?(): Promise<TailscaleStatus>;
@@ -158,6 +159,8 @@ export interface RuntimeControl {
   stop(): Promise<void>;
   configure(update: RuntimeConfigurationUpdate): Promise<void>;
   setPluginEnabled(pluginId: string, enabled: boolean): Promise<void>;
+  setWorkspace?(workspace: string): Promise<void>;
+  setPermissionMode?(mode: "safe" | "trusted" | "dangerous"): Promise<void>;
   setProjectMemoryEnabled?(workspace: string, enabled: boolean): Promise<void>;
   configureExtensions?(value: ExtensionConfiguration): Promise<void>;
   createSkill?(id: string, description: string, instructions: string): Promise<void>;

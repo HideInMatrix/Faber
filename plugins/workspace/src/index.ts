@@ -26,20 +26,40 @@ function guardExistingPath(tool: AgentTool, boundary: WorkspaceBoundary): AgentT
   };
 }
 
-export function createWorkspacePlugin(): BodyPlugin {
+function buildWorkspaceTools(workspace: string): readonly AgentTool[] {
+  const boundary = new WorkspaceBoundary(workspace);
+  return [
+    createReadTool(workspace, { operations: boundary.readOperations() }),
+    createGrepTool(workspace, { operations: boundary.grepOperations() }),
+    guardExistingPath(createFindTool(workspace), boundary),
+    createLsTool(workspace, { operations: boundary.lsOperations() }),
+    createEditTool(workspace, { operations: boundary.editOperations() }),
+    createWriteTool(workspace, { operations: boundary.writeOperations() }),
+  ];
+}
+
+export function createWorkspacePlugin(resolveWorkspace?: () => string): BodyPlugin {
   return {
     id: "workspace",
     displayName: "Pi workspace tools",
     createTools: ({ workspace }) => {
-      const boundary = new WorkspaceBoundary(workspace);
-      return [
-        createReadTool(workspace, { operations: boundary.readOperations() }),
-        createGrepTool(workspace, { operations: boundary.grepOperations() }),
-        guardExistingPath(createFindTool(workspace), boundary),
-        createLsTool(workspace, { operations: boundary.lsOperations() }),
-        createEditTool(workspace, { operations: boundary.editOperations() }),
-        createWriteTool(workspace, { operations: boundary.writeOperations() }),
-      ];
+      if (!resolveWorkspace) return buildWorkspaceTools(workspace);
+      let currentWorkspace = resolveWorkspace();
+      let cached = new Map(buildWorkspaceTools(currentWorkspace).map((tool) => [tool.name, tool]));
+      const currentTool = (name: string): AgentTool => {
+        const nextWorkspace = resolveWorkspace();
+        if (nextWorkspace !== currentWorkspace) {
+          currentWorkspace = nextWorkspace;
+          cached = new Map(buildWorkspaceTools(currentWorkspace).map((tool) => [tool.name, tool]));
+        }
+        return cached.get(name)!;
+      };
+      return [...cached.values()].map((template) => ({
+        ...template,
+        execute(toolCallId, params, signal, onUpdate) {
+          return currentTool(template.name).execute(toolCallId, params, signal, onUpdate);
+        },
+      }));
     },
     installPiExtension(pi, context) {
       registerAgentTools(pi, this.createTools(context));

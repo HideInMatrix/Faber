@@ -65,7 +65,7 @@ Enabling Computer Use does not automatically start Runtime or a tunnel. Stop Run
 
 ## Importing Skills
 
-Stop Runtime, open **Plugins → Skills → Add Skill**, select a local directory or `SKILL.md`, then scan and select the documents to import. Each document gets an independent configuration: its ID defaults to the folder name, while the Skill keeps its document's `name`. Each can be toggled or removed separately; a single source ID for the entire root directory is no longer required.
+Open **Plugins → Skills → Add Skill** while Runtime is running or stopped, select a local directory or `SKILL.md`, then scan and select the documents to import. Each document gets an independent configuration: its ID defaults to the folder name, while the Skill keeps its document's `name`. Each can be toggled or removed separately; a single source ID for the entire root directory is no longer required.
 
 Already configured files (including disabled entries) are skipped, and conflicting Skill names are marked in the preview. Compatibility warnings do not block other documents. Existing directory sources offer **Split directory**: confirmation replaces that reference with the selected independent entries; cancelling leaves it unchanged. Import only saves file references: it does not copy, delete or execute original files, or automatically load unconfigured global directories.
 
@@ -75,13 +75,13 @@ Use `capabilities_search` with a natural-language task to search configured MCP 
 
 New external MCP connections default to **On demand**; existing configurations retain **With Runtime**. Add an optional purpose description so a service can be found before its first connection. Successful tests and connections cache tool summaries beside the configuration in `.mcp-catalog.json`, bound to the connection identity without storing configuration credentials, addresses or startup arguments. Offline metadata is not callable.
 
-For an available connection hint, call `mcp_connect` with the returned `mcp:service_id`. Concurrent requests share initialization and connected sessions are reused. The response contains original tool names, full schemas and `schema_revision`. Clients that refresh tool lists can use native tools; clients with a fixed list can call `mcp_call` with the exact service ID, tool name, revision and business arguments. This gateway validates the current target and follows its actual approval policy without reconnecting or replaying calls.
+For an available connection hint, call `mcp_connect` with the returned `mcp:service_id`. Concurrent requests share initialization and connected sessions are reused. The response contains original tool names, full schemas and `schema_revision`. Call `mcp_call` with the exact service ID, tool name, revision and business arguments. This gateway validates the current target and follows its actual approval policy without reconnecting or replaying calls.
 
-While Runtime is running, connect, pause or resume an external service from Plugins. `mcp_disconnect` also pauses a service. Pausing revokes tools and cancels connections/retries; AI cannot resume a user-paused service. Resume it explicitly in Faber. Pauses last for the current Runtime session; a full stop/start reapplies the saved startup mode. Built-in Computer Use retains its existing startup and permission flow.
+While Runtime is running, add, edit, remove, connect, pause or resume an external service from Plugins. Pausing revokes tools and cancels connections/retries; AI cannot resume a user-paused service. Resume it explicitly in Faber. Pauses last for the current Runtime session; a full stop/start reapplies the saved startup mode. Built-in Computer Use retains its existing startup and permission flow.
 
 ## MCP tool names
 
-External MCP tools retain their original server-provided names, such as `computer_act` and `lanhu_get_design_overview`. Faber adds no service prefix, truncation or hash suffix. Names must be unique across all sources, including built-in tools; collisions produce an explicit error instead of overwriting another tool.
+External MCP tools retain their original server-provided names, such as `computer_act` and `lanhu_get_design_overview`. Faber adds no service prefix, truncation or hash suffix. Each service has its own tool names. Different services can offer the same tool without changing the top-level tool list.
 
 After upgrading from older versions, stop and restart Runtime, then refresh the MCP client's tool list or reconnect the existing plugin. The server URL, OAuth authorization and upstream tools do not need changes. Fixed calls written with the old tool names must use the original names instead.
 

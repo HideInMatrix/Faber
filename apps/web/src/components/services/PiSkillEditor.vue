@@ -6,7 +6,6 @@ import { onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { desktopApi } from '../../api/desktop'
-const props = defineProps<{ running: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const skills = ref<Array<{ id: string; description: string }>>([])
 const editor = ref<Awaited<ReturnType<typeof desktopApi.readPiSkill>> | null>(null)
@@ -21,10 +20,11 @@ async function refresh() { await action(async () => { skills.value = await deskt
 async function edit(id: string) { await action(async () => { editor.value = await desktopApi.readPiSkill(id) }) }
 async function save() {
   await action(async () => {
-    if (!editor.value || props.running) return
+    if (!editor.value) return
     await desktopApi.editPiSkill(editor.value.id, editor.value.document, editor.value.revision)
     editor.value = await desktopApi.readPiSkill(editor.value.id)
-    toast.success(t("Skill 已保存；下次启动 Runtime 加载新内容。")); emit('changed')
+    skills.value = await desktopApi.piSkillDocuments()
+    toast.success(t("Skill 已保存。")); emit('changed')
   })
 }
 onMounted(() => { void refresh() })
@@ -36,12 +36,12 @@ onMounted(() => { void refresh() })
     <div v-if="editor" class="mt-3 space-y-3">
       <h4 class="text-sm font-medium">{{ editor.id }} / SKILL.md</h4>
       <p class="text-xs text-muted-foreground">{{ t("保存会修改原文件，请保留 frontmatter 和 name。") }}</p>
-      <textarea v-model="editor.document" :disabled="running || busy" class="h-72 w-full qc-field rounded-lg p-3 font-mono text-xs" :aria-label="t('完整 Skill 文档')" />
+      <textarea v-model="editor.document" :disabled="busy" class="h-72 w-full qc-field rounded-lg p-3 font-mono text-xs" :aria-label="t('完整 Skill 文档')" />
       <details v-if="editor.files.length" class="text-xs text-muted-foreground">
         <summary class="cursor-pointer">{{ t("支持文件 ·") }} {{ editor.files.length }}</summary>
         <div class="mt-2 space-y-1"><div v-for="file in editor.files" :key="file.path" class="break-all">{{ file.path }} · {{ file.size }} bytes</div></div>
       </details>
-      <div class="flex justify-end gap-2"><Button size="sm" variant="outline" :disabled="busy" @click="editor = null" :aria-label="t('关闭文档')"><X :size="15" aria-hidden="true" />{{ t('关闭') }}</Button><Button size="sm" :disabled="busy || running" @click="save" :aria-label="t('保存文档')"><Save :size="15" aria-hidden="true" />{{ t('保存') }}</Button></div>
+      <div class="flex justify-end gap-2"><Button size="sm" variant="outline" :disabled="busy" @click="editor = null" :aria-label="t('关闭文档')"><X :size="15" aria-hidden="true" />{{ t('关闭') }}</Button><Button size="sm" :disabled="busy" @click="save" :aria-label="t('保存文档')"><Save :size="15" aria-hidden="true" />{{ t('保存') }}</Button></div>
     </div>
   </section>
 </template>

@@ -33,7 +33,8 @@ let initializationErrorShown = false
 
 export function useRuntimeManager() {
   const running = computed(() => Boolean(runtime.value?.running))
-  const locked = computed(() => running.value || runtime.value?.stopping === true || lifecycleBusy.value || busy.value || updateInstallationLocked.value)
+  const hotLocked = computed(() => runtime.value?.stopping === true || lifecycleBusy.value || busy.value || updateInstallationLocked.value)
+  const locked = computed(() => running.value || hotLocked.value)
   const projectMemoryEditable = computed(() => Boolean(runtime.value && draft.value.workspace.trim() === runtime.value.workspace))
 
   async function refreshRuntime() {
@@ -52,12 +53,56 @@ export function useRuntimeManager() {
   }
 
   async function chooseWorkspace() {
-    if (locked.value) return
+    if (hotLocked.value) return
     try {
       const value = await desktopApi.chooseWorkspace(draft.value.workspace)
-      if (value) draft.value.workspace = value
+      if (!value) return
+      draft.value.workspace = value
+      if (running.value && value.trim() !== runtime.value?.workspace) {
+        await applyWorkspace(value)
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  async function applyWorkspace(target?: string) {
+    if (hotLocked.value) return
+    const next = (target ?? draft.value.workspace).trim()
+    if (!next) {
+      toast.error(t("Runtime 必须选择工作目录。"))
+      return
+    }
+    if (runtime.value && next === runtime.value.workspace) return
+    busy.value = true
+    try {
+      const saved = await desktopApi.setWorkspace(next)
+      runtime.value = saved
+      draft.value.workspace = saved.workspace
+      toast.success(t("工作目录已切换。"))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      busy.value = false
+    }
+  }
+
+  async function setPermissionMode(mode: RuntimeDraft['permission_mode']) {
+    const previous = draft.value.permission_mode
+    draft.value.permission_mode = mode
+    if (!running.value) return
+    if (hotLocked.value || mode === runtime.value?.permission_mode) return
+    busy.value = true
+    try {
+      const saved = await desktopApi.setPermissionMode(mode)
+      runtime.value = saved
+      draft.value.permission_mode = saved.permission_mode
+      toast.success(t("权限模式已更新。"))
+    } catch (error) {
+      draft.value.permission_mode = runtime.value?.permission_mode ?? previous
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      busy.value = false
     }
   }
 
@@ -90,7 +135,7 @@ export function useRuntimeManager() {
 
   async function setProjectMemory(enabled: boolean) {
     const saved = runtime.value
-    if (locked.value || !projectMemoryEditable.value || !saved) return
+    if (hotLocked.value || !projectMemoryEditable.value || !saved) return
     busy.value = true
     try {
       runtime.value = await desktopApi.setProjectMemory(saved.workspace, enabled)
@@ -247,9 +292,12 @@ export function useRuntimeManager() {
     copiedUrl,
     running,
     locked,
+    hotLocked,
     projectMemoryEditable,
     runtimeUrl: computed(() => runtime.value ? runtimeUrl(runtime.value) : ''),
     chooseWorkspace,
+    applyWorkspace,
+    setPermissionMode,
     initialize,
     saveRuntime,
     setProjectMemory,

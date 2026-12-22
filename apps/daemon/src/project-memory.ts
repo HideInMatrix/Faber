@@ -138,7 +138,13 @@ class ProjectMemoryStore {
 
 const result = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }], details: {} });
 
-function memoryWriteTool(store: ProjectMemoryStore, allowUpdate: boolean): AgentTool {
+function resolveMemoryStore(resolveDirectory: () => string | undefined): ProjectMemoryStore {
+  const directory = resolveDirectory();
+  if (!directory) throw new Error("Project memory is disabled for the current workspace");
+  return new ProjectMemoryStore(directory);
+}
+
+function memoryWriteTool(resolveDirectory: () => string | undefined, allowUpdate: boolean): AgentTool {
   return {
     name: allowUpdate ? PROJECT_MEMORY.save : PROJECT_MEMORY.record,
     label: allowUpdate ? "Update project memory" : "Record project memory",
@@ -152,14 +158,14 @@ function memoryWriteTool(store: ProjectMemoryStore, allowUpdate: boolean): Agent
     }, required: ["kind", "title", "summary"], additionalProperties: false } as AgentTool["parameters"],
     async execute(_id, params, signal) {
       signal?.throwIfAborted();
-      const saved = store.save(params, allowUpdate);
+      const saved = resolveMemoryStore(resolveDirectory).save(params, allowUpdate);
       return { ...result(saved), details: { projectMemoryWrite: saved.status } };
     },
   };
 }
 
-export function createProjectMemoryPlugin(directory: string): BodyPlugin {
-  const store = new ProjectMemoryStore(directory);
+export function createProjectMemoryPlugin(directory: string | (() => string | undefined)): BodyPlugin {
+  const resolveDirectory = typeof directory === "function" ? directory : () => directory;
   return {
     id: PROJECT_MEMORY.owner,
     displayName: "Project memory",
@@ -174,8 +180,8 @@ export function createProjectMemoryPlugin(directory: string): BodyPlugin {
       async execute(_id, params, signal) {
         signal?.throwIfAborted();
         const { query, limit } = fields(params);
-        return result({ notes: store.search(query, limit) });
+        return result({ notes: resolveMemoryStore(resolveDirectory).search(query, limit) });
       },
-    }, memoryWriteTool(store, false), memoryWriteTool(store, true)],
+    }, memoryWriteTool(resolveDirectory, false), memoryWriteTool(resolveDirectory, true)],
   };
 }

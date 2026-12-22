@@ -6,6 +6,7 @@ export class PluginRegistry {
   readonly #context: PluginContext;
   readonly #plugins = new Map<string, LoadedBodyPlugin>();
   readonly #listeners = new Set<() => void>();
+  readonly #services = new Map<string, readonly AgentTool[]>();
   readonly #tools = new Map<string, AgentTool>();
 
   constructor(context: PluginContext) {
@@ -57,6 +58,16 @@ export class PluginRegistry {
     return Object.freeze([...this.#tools.values()]);
   }
 
+  // Service-local names never enter tools/list or trigger list_changed.
+  setServiceTools(id: string, tools: readonly AgentTool[]): void {
+    if (tools.length) this.#services.set(id, tools);
+    else this.#services.delete(id);
+  }
+
+  serviceTools(id: string): readonly AgentTool[] {
+    return this.#services.get(id) ?? [];
+  }
+
   getTool(name: string): AgentTool | undefined {
     return this.#tools.get(name);
   }
@@ -72,6 +83,7 @@ export class PluginRegistry {
     for (const loaded of [...this.#plugins.values()].reverse()) {
       await loaded.plugin.dispose?.();
     }
+    this.#services.clear();
     this.#tools.clear();
     this.#plugins.clear();
     this.#listeners.clear();

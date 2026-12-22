@@ -39,7 +39,7 @@ Faber（取自拉丁文“工匠”）通过 MCP 将网页 AI 连接到你的本
 
 1. **配置并启动**：打开 Faber，设置工作目录、OAuth 密码与网络方案，保存后点击「启动」。
 2. **连接网页 AI**：复制显示的 MCP 地址，添加到支持 OAuth（CIMD / DCR）的网页客户端（如 ChatGPT、Claude 等）并完成授权。
-3. **按需启用扩展**：停止 Runtime 后，可在「插件」页面开启 **Computer Use**、导入本地 **Skills** 或添加第三方 **MCP 服务**。
+3. **按需启用扩展**：运行中可在「插件」页面增删、编辑或启停第三方 **MCP 服务** 和 **Skills**。开启内置 **Computer Use** 前需先停止 Runtime。
 
 详细配置步骤（含 ChatGPT / Claude 接入、浏览器扩展安装与常见排查）请阅读 [Faber 使用教程](docs/user-guide.zh-CN.md)；使用 ngrok 公网连接请参考 [ngrok 使用教程](docs/ngrok-guide.zh-CN.md)。
 
@@ -57,7 +57,7 @@ Faber（取自拉丁文“工匠”）通过 MCP 将网页 AI 连接到你的本
 
 - **Skills**：在「插件 → Skills」扫描本地目录或 `SKILL.md` 批量导入，仅保存文件引用，支持单独启停。
 - **第三方 MCP**：支持 Streamable HTTP、HTTP + SSE 与本地 stdio，支持无认证、Bearer Token、API Key 及 OAuth；默认按需启动、断线自动重连，并保留源服务原始工具名。
-- **能力检索**：AI 可调用 `capabilities_search` 搜索当前可用的 MCP 服务与 Skill，再按需通过 `mcp_connect` / `skills_read` 加载，无需预先记忆内部 ID。
+- **能力检索**：AI 可调用 `capabilities_search` 搜索当前可用的 MCP 服务与 Skill，通过 `mcp_connect` 获取指定服务的工具定义，再用 `mcp_call` 调用。Skill 通过 `skills_read` 读取。
 
 ### 网络与排障
 

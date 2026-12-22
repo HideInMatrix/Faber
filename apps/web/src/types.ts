@@ -314,4 +314,8 @@ export interface OAuthClientDto {
   client_name: string
   redirect_uris: string[]
   token_endpoint_auth_method: string
+  client_id_issued_at?: number
+  last_authorized_at?: number
+  last_resource?: string
+  active_sessions?: number
 }

@@ -306,7 +306,7 @@ export class ComputerStreamHost {
     return this.#current?.snapshot(preview, after) ?? null;
   }
 
-  // Fallback for older helpers without computer_application; 0.13.1 uses computer_application activate.
+  // Fallback for older helpers without computer_application; 0.13.1+ uses computer_application activate.
   async #focusExisting(scope: string, signal: AbortSignal) {
     const pid = scope.split("/")[0]!.slice(4);
     const inspect = (value: unknown) => {

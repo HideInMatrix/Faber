@@ -20,12 +20,19 @@ watch(streamPrivacyActive, active => {
 
 const props = defineProps<{
   locked: boolean
+  hotLocked: boolean
+  running: boolean
+  savedWorkspace: string
   copiedUrl: string
   runtimeUrl: string
   networkProviders: NetworkProviderDto[]
   projectMemoryEnabled: boolean
   projectMemoryEditable: boolean
 }>()
+
+const workspaceDirtyWhileRunning = computed(() => (
+  props.running && Boolean(draft.value.workspace.trim()) && draft.value.workspace.trim() !== props.savedWorkspace
+))
 
 const selectedProvider = computed(() => (
   props.networkProviders.find(item => item.key === draft.value.network.provider)
@@ -68,6 +75,8 @@ function toggleOAuthPasswordClear() {
 
 const emit = defineEmits<{
   chooseWorkspace: []
+  applyWorkspace: []
+  setPermissionMode: [mode: RuntimeDraft['permission_mode']]
   copyUrl: [value: string]
   setProjectMemory: [enabled: boolean]
 }>()
@@ -107,18 +116,34 @@ function onProjectMemoryChange(event: Event) {
           <FormField :label="t('监听地址')"><input v-model.trim="draft.host" disabled /></FormField>
           <FormField :label="t('工作目录')" span="2">
             <InputGroup>
-              <InputGroupInput v-model="draft.workspace" :disabled="locked" />
+              <InputGroupInput
+                v-model="draft.workspace"
+                :disabled="hotLocked"
+                @keydown.enter="workspaceDirtyWhileRunning && emit('applyWorkspace')"
+              />
               <InputGroupButton
-                :disabled="locked"
+                v-if="workspaceDirtyWhileRunning"
+                :disabled="hotLocked"
+                :aria-label="t('应用工作目录')"
+                :title="t('立即切换工作目录')"
+                @click="emit('applyWorkspace')"
+              ><Check :size="15" /></InputGroupButton>
+              <InputGroupButton
+                :disabled="hotLocked"
                 :aria-label="t('选择 Runtime 工作目录')"
                 :title="t('选择 Runtime 工作目录')"
                 @click="emit('chooseWorkspace')"
               ><FolderOpen :size="15" /></InputGroupButton>
             </InputGroup>
           </FormField>
-          <PermissionModeField v-model="draft.permission_mode" class="col-span-2" :disabled="locked" />
+          <PermissionModeField
+            :model-value="draft.permission_mode"
+            class="col-span-2"
+            :disabled="hotLocked"
+            @update:model-value="emit('setPermissionMode', $event)"
+          />
           <CheckField span="2">
-            <input :checked="projectMemoryEnabled" :disabled="locked || !projectMemoryEditable" type="checkbox" @change="onProjectMemoryChange" />
+            <input :checked="projectMemoryEnabled" :disabled="hotLocked || !projectMemoryEditable" type="checkbox" @change="onProjectMemoryChange" />
             <span>{{ t('自动项目记忆') }}</span>
           </CheckField>
         </FormGrid>

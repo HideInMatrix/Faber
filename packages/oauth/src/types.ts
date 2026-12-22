@@ -1,5 +1,22 @@
 import type { OAuthProtocolRegistry, RegisteredClientStore } from "./protocols.js";
+import type { OAuthTokenStore } from "./token-store.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
+
+export interface OAuthAuditEvent {
+  readonly type:
+    | "client_registered"
+    | "client_deduplicated"
+    | "authorize_rejected"
+    | "token_issued"
+    | "token_refreshed"
+    | "token_rejected"
+    | "token_revoked";
+  readonly status: number;
+  readonly clientId?: string;
+  readonly error?: string;
+  readonly detail?: string;
+  readonly count?: number;
+}
 
 export interface McpPrincipal {
   readonly authentication: "anonymous" | "static_bearer" | "oauth";
@@ -24,6 +41,8 @@ export interface McpAuthorization {
 export interface LocalOAuthOptions {
   readonly protocols?: OAuthProtocolRegistry;
   readonly registeredClients?: RegisteredClientStore;
+  readonly tokenStore?: OAuthTokenStore;
+  readonly onEvent?: (event: OAuthAuditEvent) => void;
   readonly publicOrigin?: string;
   readonly limits?: { readonly requestsPerMinute?: number; readonly loginAttemptsPerMinute?: number; readonly maxStateEntries?: number };
   readonly password: string | undefined;

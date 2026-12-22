@@ -50,7 +50,7 @@ async function oauth(id: string) {
     const result = await desktopApi.loginPiMcp(id)
     try { await desktopApi.openAuthorizationUrl(result.url) }
     catch (error) { await desktopApi.cancelPiMcpLogin(id); throw error }
-    toast.success(t("请在浏览器完成授权；授权完成后点击 Runtime 启动。"))
+    toast.success(t("请在浏览器完成授权，然后连接服务。"))
   })
 }
 const fieldClass = 'min-h-9 w-full min-w-0 qc-field rounded-lg px-3 text-sm disabled:opacity-50'
@@ -87,7 +87,7 @@ async function action(work: () => Promise<void>) {
 }
 async function save(configuration: PiExtensionConfigurationDto) {
   await desktopApi.configurePiExtensions(configuration)
-  toast.success(t("Pi 扩展配置已保存；点击 Runtime 启动后加载。"))
+  toast.success(t("扩展配置已保存。"))
 }
 function editConnection(connection?: PiMcpConnectionDto) {
   editingMcp.value = connection ? JSON.parse(JSON.stringify(connection)) as PiMcpConnectionDto : null
@@ -101,9 +101,9 @@ async function saveSkill() {
     else {
       if (!skillPreview.value || !selectedSkills.value.length) throw new Error(t("请先扫描目录并选择要添加的 Skill。"))
       const count = await desktopApi.importPiSkills(skillPreview.value.path, selectedSkills.value, replacingSkillSource.value)
-      toast.success(t("已添加 {value0} 个独立 Skill 配置；下次启动 Runtime 加载。", { value0: count }))
+      toast.success(t("已添加 {value0} 个 Skill。", { value0: count }))
     }
-    if (skillMode.value === 'create') toast.success(t("Skill 已添加，启动后由 Pi 加载。"))
+    if (skillMode.value === 'create') toast.success(t("Skill 已添加。"))
     form.value = ''
   })
 }
@@ -155,7 +155,7 @@ defineExpose({ refresh: () => action(async () => {}) })
 <template>
   <div class="mt-6">
     <ListSection :title="t('MCP 服务')" :message="!state?.configuration.mcp.length ? listMessage('暂无外部 MCP 服务') : undefined">
-      <template #action><Button variant="outline" :aria-label="t('添加 MCP 服务')" :disabled="busy || !state || state.running" @click="editConnection()"><Plus :size="16" aria-hidden="true" />{{ t('添加') }}</Button></template>
+      <template #action><Button variant="outline" :aria-label="t('添加 MCP 服务')" :disabled="busy || !state" @click="editConnection()"><Plus :size="16" aria-hidden="true" />{{ t('添加') }}</Button></template>
       <tr v-for="connection in state?.configuration.mcp ?? []" :key="connection.id" class="qc-tall">
         <td><div class="qc-identity"><div class="qc-tile"><Link2 :size="16" aria-hidden="true" /></div><div class="min-w-0">
           <strong class="font-semibold">{{ connection.name }}</strong>
@@ -176,19 +176,19 @@ defineExpose({ refresh: () => action(async () => {}) })
           <DropdownMenuItem v-if="connecting.has(connection.id) || ['connected','connecting','reconnecting'].includes(state?.mcp_status?.[connection.id]?.status ?? '')" :disabled="busy" @select="pause(connection.id)">{{ t('暂停服务') }}</DropdownMenuItem>
         </template>
         <template v-if="connection.auth === 'oauth'">
-          <DropdownMenuItem :disabled="busy || Boolean(state?.running)" @select="oauth(connection.id)">{{ t("授权登录") }}</DropdownMenuItem>
-          <DropdownMenuItem :disabled="busy || Boolean(state?.running)" @select="logout(connection.id)">{{ t("注销") }}</DropdownMenuItem>
+          <DropdownMenuItem :disabled="busy" @select="oauth(connection.id)">{{ t("授权登录") }}</DropdownMenuItem>
+          <DropdownMenuItem :disabled="busy" @select="logout(connection.id)">{{ t("注销") }}</DropdownMenuItem>
           <DropdownMenuItem v-if="state?.mcp_status?.[connection.id]?.oauth === 'pending'" :disabled="busy" @select="cancelLogin(connection.id)">{{ t("取消授权") }}</DropdownMenuItem>
         </template>
-        <DropdownMenuItem :disabled="busy || Boolean(state?.running)" @select="editConnection(connection)">{{ t("编辑") }}</DropdownMenuItem>
-        <DropdownMenuItem :disabled="busy || Boolean(state?.running)" @select="remove('mcp', connection.id)">{{ t("移除") }}</DropdownMenuItem>
+        <DropdownMenuItem :disabled="busy" @select="editConnection(connection)">{{ t("编辑") }}</DropdownMenuItem>
+        <DropdownMenuItem :disabled="busy" @select="remove('mcp', connection.id)">{{ t("移除") }}</DropdownMenuItem>
           </RowMenu>
-        <Switch :model-value="connection.enabled" :disabled="busy || Boolean(state?.running)" :aria-label="t('启停 MCP {value0}', { value0: connection.name })" @update:model-value="value => changeEnabled('mcp', connection.id, value)" />
+        <Switch :model-value="connection.enabled" :disabled="busy" :aria-label="t('启停 MCP {value0}', { value0: connection.name })" @update:model-value="value => changeEnabled('mcp', connection.id, value)" />
         </div></td>
       </tr>
     </ListSection>
     <ListSection title="Skills" :message="!state?.configuration.skills.length ? listMessage('暂无 Skills') : undefined">
-      <template #action><Button variant="outline" :aria-label="t('添加 Skill')" :disabled="busy || !state || state.running" @click="openSkillImport()"><Plus :size="16" aria-hidden="true" />{{ t('添加') }}</Button></template>
+      <template #action><Button variant="outline" :aria-label="t('添加 Skill')" :disabled="busy || !state" @click="openSkillImport()"><Plus :size="16" aria-hidden="true" />{{ t('添加') }}</Button></template>
       <tr v-for="source in state?.configuration.skills ?? []" :key="source.id" class="qc-tall">
         <td><div class="qc-identity"><div class="qc-tile"><Sparkles :size="16" aria-hidden="true" /></div><div class="min-w-0">
           <strong class="font-semibold">{{ source.id }}</strong>
@@ -197,10 +197,10 @@ defineExpose({ refresh: () => action(async () => {}) })
         <td><span class="qc-badge" :data-tone="source.enabled ? 'success' : undefined">{{ t(source.enabled ? '已启用' : '已停用') }}</span></td>
         <td><div class="flex items-center justify-end gap-2">
           <RowMenu :label="t('{name}的操作', { name: source.id })">
-            <DropdownMenuItem v-if="!source.path.toLowerCase().endsWith('.md')" :disabled="busy || Boolean(state?.running)" @select="openSkillImport(source)">{{ t('拆分目录') }}</DropdownMenuItem>
-            <DropdownMenuItem :disabled="busy || Boolean(state?.running)" @select="remove('skills', source.id)">{{ t('移除引用') }}</DropdownMenuItem>
+            <DropdownMenuItem v-if="!source.path.toLowerCase().endsWith('.md')" :disabled="busy" @select="openSkillImport(source)">{{ t('拆分目录') }}</DropdownMenuItem>
+            <DropdownMenuItem :disabled="busy" @select="remove('skills', source.id)">{{ t('移除引用') }}</DropdownMenuItem>
           </RowMenu>
-          <Switch :model-value="source.enabled" :disabled="busy || Boolean(state?.running)" :aria-label="t('启停 Skill 来源 {value0}', { value0: source.id })" @update:model-value="value => changeEnabled('skills', source.id, value)" />
+          <Switch :model-value="source.enabled" :disabled="busy" :aria-label="t('启停 Skill 来源 {value0}', { value0: source.id })" @update:model-value="value => changeEnabled('skills', source.id, value)" />
         </div></td>
       </tr>
     </ListSection>
@@ -210,11 +210,11 @@ defineExpose({ refresh: () => action(async () => {}) })
         <div>{{ diagnostic.path }}</div><div>{{ diagnostic.message }}</div>
       </div>
     </div>
-    <PiSkillEditor v-if="state && state.configuration.skills.length" :key="JSON.stringify(state.configuration.skills)" :running="state?.running" @changed="emit('changed')" />
+    <PiSkillEditor v-if="state && state.configuration.skills.length" :key="JSON.stringify(state.configuration.skills)" @changed="emit('changed')" />
 
-    <McpConnectionEditor v-if="form === 'mcp'" :key="editingMcp?.id || 'new'" :connection="editingMcp" :connections="state?.configuration.mcp ?? []" :locked="busy || Boolean(state?.running)" @saved="mcpSaved" @cancel="form = ''" />
+    <McpConnectionEditor v-if="form === 'mcp'" :key="editingMcp?.id || 'new'" :connection="editingMcp" :connections="state?.configuration.mcp ?? []" :locked="busy" @saved="mcpSaved" @cancel="form = ''" />
     <SideDrawer v-if="form === 'skill'" :title="t('添加 Skill')" :busy="busy" @close="form = ''">
-      <fieldset :disabled="busy || !state || state.running" class="space-y-6 disabled:opacity-60">
+      <fieldset :disabled="busy || !state" class="space-y-6 disabled:opacity-60">
         <div class="qc-mode" role="group" :aria-label="t('方式')">
           <label><input v-model="skillMode" type="radio" name="skill-mode" value="import" :disabled="Boolean(replacingSkillSource)" />{{ t('导入本地') }}</label>
           <label><input v-model="skillMode" type="radio" name="skill-mode" value="create" :disabled="Boolean(replacingSkillSource)" />{{ t('新建 Skill') }}</label>
@@ -262,7 +262,7 @@ defineExpose({ refresh: () => action(async () => {}) })
       <p v-if="editorError" role="alert" class="mt-4 whitespace-pre-wrap rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{{ editorError }}</p>
       <template #footer="{ dismiss, closing }">
         <Button variant="outline" :disabled="busy || closing" @click="dismiss" :aria-label="t('取消')"><X :size="15" aria-hidden="true" />{{ t('取消') }}</Button>
-        <Button :disabled="closing || busy || !state || state.running || (skillMode === 'import' && (!skillPreview || !selectedSkills.length))" @click="saveSkill"><Plus :size="15" />{{ t(busy ? '处理' : '添加') }}</Button>
+        <Button :disabled="closing || busy || !state || (skillMode === 'import' && (!skillPreview || !selectedSkills.length))" @click="saveSkill"><Plus :size="15" />{{ t(busy ? '处理' : '添加') }}</Button>
       </template>
     </SideDrawer>
   </div>

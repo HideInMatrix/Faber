@@ -2,8 +2,9 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { LocalOAuthOptions, McpAuthorization, McpPrincipal } from "./types.js";
+import type { LocalOAuthOptions, McpAuthorization, McpPrincipal, OAuthAuditEvent } from "./types.js";
 import { createOAuthProtocols, type OAuthProtocolRegistry, ProtocolError, parseClientAuth } from "./protocols.js";
+import { OAuthTokenStore, type StoredTokenRecord } from "./token-store.js";
 
 interface AuthorizationCode {
   readonly clientId: string;
@@ -12,15 +13,7 @@ interface AuthorizationCode {
   readonly codeChallenge: string;
   readonly scope: string;
   readonly resource: string | undefined;
-  readonly expiresAt: number;
-}
-
-interface TokenRecord {
-  readonly clientId: string;
-  readonly clientName?: string;
-  readonly sessionId: string;
-  readonly scope: string;
-  readonly resource: string | undefined;
+  readonly replaceDuplicates: boolean;
   readonly expiresAt: number;
 }
 
@@ -104,8 +97,7 @@ export class LocalOAuthServer implements McpAuthorization {
   readonly #options: Required<Pick<LocalOAuthOptions, "accessTokenTtlSeconds" | "refreshTokenTtlSeconds">> & LocalOAuthOptions;
   readonly #protocols: OAuthProtocolRegistry;
   readonly #codes = new Map<string, AuthorizationCode>();
-  readonly #accessTokens = new Map<string, TokenRecord>();
-  readonly #refreshTokens = new Map<string, TokenRecord>();
+  readonly #tokens: OAuthTokenStore;
   readonly #staticSessionId: string;
   #origin: string | undefined;
   #window = { until: 0, requests: 0, logins: 0 };
@@ -127,9 +119,15 @@ export class LocalOAuthServer implements McpAuthorization {
     this.#stateLimit = options.limits?.maxStateEntries ?? 2048;
     for (const limit of [this.#requestLimit, this.#loginLimit, this.#stateLimit]) if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10000) throw new Error("Invalid OAuth resource limit");
     for (const ttl of [this.#options.accessTokenTtlSeconds, this.#options.refreshTokenTtlSeconds]) if (!Number.isSafeInteger(ttl) || ttl < 1 || ttl > 365 * 24 * 3600) throw new Error("Invalid OAuth token TTL");
+    this.#tokens = options.tokenStore ?? new OAuthTokenStore(undefined, this.#stateLimit);
+    this.#tokens.bindPassword(options.password);
     this.#staticSessionId = options.staticBearerToken
       ? `static:${createHash("sha256").update(options.staticBearerToken).digest("hex").slice(0, 24)}`
       : "static:disabled";
+  }
+
+  #emit(event: OAuthAuditEvent): void {
+    try { this.#options.onEvent?.(event); } catch { /* Audit callbacks must never break OAuth handling. */ }
   }
 
   /** Set by the owned listener/provider, never by Host/X-Forwarded-* input. */
@@ -143,7 +141,8 @@ export class LocalOAuthServer implements McpAuthorization {
     const now = Date.now();
     if (!force && now < this.#nextPrune) return;
     this.#nextPrune = now + 30000;
-    for (const map of [this.#codes, this.#accessTokens, this.#refreshTokens]) for (const [key, value] of map) if (value.expiresAt <= now) map.delete(key);
+    for (const [key, value] of this.#codes) if (value.expiresAt <= now) this.#codes.delete(key);
+    this.#tokens.prune(now);
   }
   #allowRequest(request: IncomingMessage, response: ServerResponse, login: boolean): boolean {
     const now = Date.now();
@@ -160,7 +159,7 @@ export class LocalOAuthServer implements McpAuthorization {
   }
   #tokenRoom(response: ServerResponse, rotating = false): boolean {
     this.#prune(true);
-    if (this.#accessTokens.size >= this.#stateLimit || this.#refreshTokens.size >= this.#stateLimit + Number(rotating)) {
+    if (!this.#tokens.hasCapacity(this.#stateLimit, rotating)) {
       oauthError(response, 503, "temporarily_unavailable", "OAuth token capacity reached; retry after existing tokens expire"); return false;
     }
     return true;
@@ -203,12 +202,8 @@ export class LocalOAuthServer implements McpAuthorization {
         ...(expectedResource ? { resource: expectedResource } : {}),
       };
     }
-    const record = this.#accessTokens.get(token);
+    const record = this.#tokens.getAccess(token);
     if (!record) return undefined;
-    if (record.expiresAt <= Date.now()) {
-      this.#accessTokens.delete(token);
-      return undefined;
-    }
     const scopes = record.scope.split(/\s+/).filter(Boolean);
     if (!scopes.includes("mcp")) return undefined;
     const resource = record.resource ? normalizeResource(record.resource) : undefined;
@@ -307,7 +302,11 @@ export class LocalOAuthServer implements McpAuthorization {
     const body = await readBody(request);
     let data: unknown;
     try { data = JSON.parse(body); } catch { oauthError(response, 400, "invalid_client_metadata", "Invalid registration JSON"); return; }
-    try { writeJson(response, 201, this.#protocols.registerClient(data)); }
+    try {
+      const credentials = this.#protocols.registerClient(data);
+      this.#emit({ type: "client_registered", status: 201, clientId: credentials.client_id });
+      writeJson(response, 201, credentials);
+    }
     catch (error) {
       if (error instanceof ProtocolError) oauthError(response, error.status, error.oauthError, error.message);
       else oauthError(response, 503, "temporarily_unavailable", "Registration storage unavailable");
@@ -347,18 +346,32 @@ export class LocalOAuthServer implements McpAuthorization {
       const redirectHost = new URL(redirectUri).hostname;
       const callback = `<p>授权回调：${escapeHtml(redirectUri)}</p>`;
       const warning = ["localhost", "127.0.0.1", "[::1]"].includes(redirectHost) ? "<p>回调位于本机。客户端名称并不证明本机程序身份，仅授权你刚刚启动的可信客户端。</p>" : "";
+      const targetResource = normalizeResource(params.get("resource") ?? `${issuer}/mcp`);
+      const duplicates = this.#protocols.findDuplicates(clientId, targetResource);
+      const duplicateOption = duplicates.length
+        ? `<label class="opt"><input type="checkbox" name="replace_existing" value="1" checked><span>替换此域名下已有的 ${duplicates.length} 条同名客户端凭证（同一账号重新授权建议保持勾选；多账号共用时可取消）</span></label><input type="hidden" name="replace_existing_present" value="1">`
+        : "";
       response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      response.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>授权 MCP</title><style>body{font:14px system-ui;background:#111827;color:#f9fafb;display:grid;place-items:center;min-height:100vh;margin:0}.card{width:min(420px,calc(100% - 40px));padding:24px;border:1px solid #374151;border-radius:12px;background:#1f2937;overflow-wrap:anywhere}input,button{box-sizing:border-box;width:100%;padding:11px;border-radius:8px;border:1px solid #4b5563;margin-top:12px}button{background:#2563eb;color:#fff;font-weight:600}</style><form class="card" method="post" action="${action}"><h1>授权 MCP 客户端</h1><p>${clientName} 请求访问本机 Pi 工具。</p>${clientHost}${callback}${warning}<input type="password" name="password" autocomplete="current-password" placeholder="OAuth 密码" required><button type="submit">授权连接</button></form></html>`);
+      response.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>授权 MCP</title><style>body{font:14px system-ui;background:#111827;color:#f9fafb;display:grid;place-items:center;min-height:100vh;margin:0}.card{width:min(420px,calc(100% - 40px));padding:24px;border:1px solid #374151;border-radius:12px;background:#1f2937;overflow-wrap:anywhere}input:not([type=checkbox]),button{box-sizing:border-box;width:100%;padding:11px;border-radius:8px;border:1px solid #4b5563;margin-top:12px}.opt{display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:13px;line-height:1.45;color:#d1d5db;cursor:pointer}.opt input{margin-top:3px;flex:none}button{background:#2563eb;color:#fff;font-weight:600}</style><form class="card" method="post" action="${action}"><h1>授权 MCP 客户端</h1><p>${clientName} 请求访问本机 Pi 工具。</p>${clientHost}${callback}${warning}${duplicateOption}<input type="password" name="password" autocomplete="current-password" placeholder="OAuth 密码" required><button type="submit">授权连接</button></form></html>`);
       return;
     }
     const expected = this.#options.password ?? "";
     if (!sameSecret(params.get("password") ?? "", expected)) {
+      this.#emit({ type: "authorize_rejected", status: 302, clientId, error: "access_denied", detail: "Invalid password" });
       response.writeHead(302, { location: redirectWith(redirectUri, { error: "access_denied", error_description: "Invalid password", state, iss: issuer }) }).end();
       return;
     }
     const resource = params.get("resource");
-    if (resource && normalizeResource(resource) !== normalizeResource(`${issuer}/mcp`)) { oauthError(response, 400, "invalid_target", "Resource must identify this MCP service"); return; }
-    if (params.get("scope") && params.get("scope") !== "mcp") { oauthError(response, 400, "invalid_scope", "Only mcp scope is supported"); return; }
+    if (resource && normalizeResource(resource) !== normalizeResource(`${issuer}/mcp`)) {
+      this.#emit({ type: "authorize_rejected", status: 400, clientId, error: "invalid_target" });
+      oauthError(response, 400, "invalid_target", "Resource must identify this MCP service");
+      return;
+    }
+    if (params.get("scope") && params.get("scope") !== "mcp") {
+      this.#emit({ type: "authorize_rejected", status: 400, clientId, error: "invalid_scope" });
+      oauthError(response, 400, "invalid_scope", "Only mcp scope is supported");
+      return;
+    }
     this.#prune(true);
     if (this.#codes.size >= this.#stateLimit) { oauthError(response, 503, "temporarily_unavailable", "OAuth code capacity reached; retry later"); return; }
     const code = randomToken();
@@ -369,6 +382,7 @@ export class LocalOAuthServer implements McpAuthorization {
       codeChallenge: challenge,
       scope: params.get("scope") || "mcp",
       resource: resource ?? `${issuer}/mcp`,
+      replaceDuplicates: params.get("replace_existing") === "1",
       expiresAt: Date.now() + 5 * 60_000,
     });
     response.writeHead(302, { location: redirectWith(redirectUri, { code, state, iss: issuer }) }).end();
@@ -382,8 +396,10 @@ export class LocalOAuthServer implements McpAuthorization {
       if (!this.#protocols.authenticateClient(auth)) throw new ProtocolError("invalid_client", "Client authentication failed", request.headers.authorization ? 401 : 400);
       clientId = auth.clientId;
     } catch {
+      const status = request.headers.authorization ? 401 : 400;
       if (request.headers.authorization) response.setHeader("www-authenticate", "Basic");
-      oauthError(response, request.headers.authorization ? 401 : 400, "invalid_client", "Client authentication failed"); return;
+      this.#emit({ type: "token_rejected", status, error: "invalid_client" });
+      oauthError(response, status, "invalid_client", "Client authentication failed"); return;
     }
     if (params.get("grant_type") === "authorization_code") {
       const codeValue = params.get("code") ?? "";
@@ -392,53 +408,111 @@ export class LocalOAuthServer implements McpAuthorization {
       const verifier = params.get("code_verifier") ?? "";
       const computed = createHash("sha256").update(verifier).digest("base64url");
       if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || !code || code.expiresAt <= Date.now() || code.clientId !== clientId || code.redirectUri !== params.get("redirect_uri") || !sameSecret(computed, code.codeChallenge)) {
+        this.#emit({ type: "token_rejected", status: 400, clientId, error: "invalid_grant", detail: "authorization_code" });
         oauthError(response, 400, "invalid_grant", "Authorization code or PKCE verifier is invalid");
         return;
       }
-      if (params.has("resource") && normalizeResource(params.get("resource")!) !== normalizeResource(code.resource ?? `${this.#publicOrigin(request)}/mcp`)) { oauthError(response, 400, "invalid_target", "Resource does not match the authorization grant"); return; }
+      if (params.has("resource") && normalizeResource(params.get("resource")!) !== normalizeResource(code.resource ?? `${this.#publicOrigin(request)}/mcp`)) {
+        this.#emit({ type: "token_rejected", status: 400, clientId, error: "invalid_target" });
+        oauthError(response, 400, "invalid_target", "Resource does not match the authorization grant");
+        return;
+      }
       if (!this.#tokenRoom(response)) return;
       this.#codes.delete(codeValue);
       this.#issueTokens(response, code.clientId, code.scope, code.resource, randomToken(18), code.clientName, this.#protocols.supportsGrant(clientId, "refresh_token"));
+      const removed = this.#protocols.onAuthorized(code.clientId, code.resource, {
+        replaceDuplicates: code.replaceDuplicates,
+        activeClientIds: this.#tokens.activeClientIds(),
+      });
+      for (const staleId of removed) this.#tokens.revokeClient(staleId);
+      this.#emit({ type: "token_issued", status: 200, clientId });
+      if (removed.length) this.#emit({ type: "client_deduplicated", status: 200, clientId, count: removed.length });
       return;
     }
     if (params.get("grant_type") === "refresh_token") {
-      if (!this.#protocols.supportsGrant(clientId, "refresh_token")) { oauthError(response, 400, "unauthorized_client", "Client is not registered for refresh tokens"); return; }
+      if (!this.#protocols.supportsGrant(clientId, "refresh_token")) {
+        this.#emit({ type: "token_rejected", status: 400, clientId, error: "unauthorized_client" });
+        oauthError(response, 400, "unauthorized_client", "Client is not registered for refresh tokens");
+        return;
+      }
       const refreshValue = params.get("refresh_token") ?? "";
-      const refresh = this.#refreshTokens.get(refreshValue);
+      const refresh = this.#tokens.getRefresh(refreshValue);
 
-      if (!refresh || refresh.expiresAt <= Date.now() || refresh.clientId !== clientId) {
+      if (!refresh || refresh.clientId !== clientId) {
+        this.#emit({ type: "token_rejected", status: 400, clientId, error: "invalid_grant", detail: "refresh_token" });
         oauthError(response, 400, "invalid_grant", "Refresh token is invalid");
         return;
       }
-      if (params.has("resource") && normalizeResource(params.get("resource")!) !== normalizeResource(refresh.resource ?? `${this.#publicOrigin(request)}/mcp`)) { oauthError(response, 400, "invalid_target", "Resource does not match the refresh grant"); return; }
-      if (params.get("scope") && params.get("scope") !== refresh.scope) { oauthError(response, 400, "invalid_scope", "Refresh cannot expand scope"); return; }
+      if (params.has("resource") && normalizeResource(params.get("resource")!) !== normalizeResource(refresh.resource ?? `${this.#publicOrigin(request)}/mcp`)) {
+        this.#emit({ type: "token_rejected", status: 400, clientId, error: "invalid_target" });
+        oauthError(response, 400, "invalid_target", "Resource does not match the refresh grant");
+        return;
+      }
+      if (params.get("scope") && params.get("scope") !== refresh.scope) {
+        this.#emit({ type: "token_rejected", status: 400, clientId, error: "invalid_scope" });
+        oauthError(response, 400, "invalid_scope", "Refresh cannot expand scope");
+        return;
+      }
       if (!this.#tokenRoom(response, true)) return;
-      this.#refreshTokens.delete(refreshValue);
-      this.#issueTokens(response, refresh.clientId, refresh.scope, refresh.resource, refresh.sessionId, refresh.clientName);
+      this.#rotateTokens(response, refreshValue, refresh);
+      this.#emit({ type: "token_refreshed", status: 200, clientId });
       return;
     }
+    this.#emit({ type: "token_rejected", status: 400, clientId, error: "unsupported_grant_type" });
     oauthError(response, 400, "unsupported_grant_type", "Use authorization_code or refresh_token");
   }
 
   #issueTokens(response: ServerResponse, clientId: string, scope: string, resource: string | undefined, sessionId: string, clientName: string | undefined, allowRefresh = true): void {
     const accessToken = randomToken();
-    const refreshToken = randomToken();
+    const refreshToken = allowRefresh ? randomToken() : undefined;
     const identity = { clientId, ...(clientName ? { clientName } : {}), sessionId, scope, resource };
-    this.#accessTokens.set(accessToken, { ...identity, expiresAt: Date.now() + this.#options.accessTokenTtlSeconds * 1_000 });
-    if (allowRefresh) this.#refreshTokens.set(refreshToken, { ...identity, expiresAt: Date.now() + this.#options.refreshTokenTtlSeconds * 1_000 });
+    const now = Date.now();
+    this.#tokens.issue({
+      accessToken,
+      accessRecord: { ...identity, expiresAt: now + this.#options.accessTokenTtlSeconds * 1_000 },
+      ...(refreshToken ? {
+        refreshToken,
+        refreshRecord: { ...identity, expiresAt: now + this.#options.refreshTokenTtlSeconds * 1_000 },
+      } : {}),
+    });
     writeJson(response, 200, {
       access_token: accessToken,
       token_type: "Bearer",
       expires_in: this.#options.accessTokenTtlSeconds,
-      ...(allowRefresh ? { refresh_token: refreshToken } : {}),
+      ...(refreshToken ? { refresh_token: refreshToken } : {}),
       scope,
+    });
+  }
+
+  #rotateTokens(response: ServerResponse, oldRefreshToken: string, refresh: StoredTokenRecord): void {
+    const accessToken = randomToken();
+    const refreshToken = randomToken();
+    const identity = {
+      clientId: refresh.clientId,
+      ...(refresh.clientName ? { clientName: refresh.clientName } : {}),
+      sessionId: refresh.sessionId,
+      scope: refresh.scope,
+      resource: refresh.resource,
+    };
+    const now = Date.now();
+    this.#tokens.rotateRefresh(oldRefreshToken, {
+      accessToken,
+      accessRecord: { ...identity, expiresAt: now + this.#options.accessTokenTtlSeconds * 1_000 },
+      refreshToken,
+      refreshRecord: { ...identity, expiresAt: now + this.#options.refreshTokenTtlSeconds * 1_000 },
+    });
+    writeJson(response, 200, {
+      access_token: accessToken,
+      token_type: "Bearer",
+      expires_in: this.#options.accessTokenTtlSeconds,
+      refresh_token: refreshToken,
+      scope: refresh.scope,
     });
   }
 
   async #revoke(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const token = new URLSearchParams(await readBody(request)).get("token") ?? "";
-    this.#accessTokens.delete(token);
-    this.#refreshTokens.delete(token);
+    if (this.#tokens.revoke(token)) this.#emit({ type: "token_revoked", status: 200 });
     response.writeHead(200, { "cache-control": "no-store" }).end();
   }
 }

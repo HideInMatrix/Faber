@@ -1,4 +1,4 @@
-import { ProtocolError, type OAuthProtocolAdapter, type ClientAuthRequest } from "./types.js";
+import { ProtocolError, type OAuthProtocolAdapter, type ClientAuthRequest, type ClientAuthorizationContext, type OAuthClient } from "./types.js";
 
 export class OAuthProtocolRegistry {
   readonly #adapters = new Map<string, OAuthProtocolAdapter>();
@@ -15,6 +15,14 @@ export class OAuthProtocolRegistry {
   resolveClient(id: string) { return this.#select(id).resolveClient(id); }
   authenticateClient(request: ClientAuthRequest) { return this.#select(request.clientId).authenticateClient(request); }
   supportsGrant(clientId: string, grantType: string) { return this.#select(clientId).supportsGrant?.(clientId, grantType) ?? true; }
+  findDuplicates(clientId: string, resource: string | undefined): readonly OAuthClient[] {
+    try { return this.#select(clientId).findDuplicates?.(clientId, resource) ?? []; }
+    catch { return []; }
+  }
+  onAuthorized(clientId: string, resource: string | undefined, context?: ClientAuthorizationContext): readonly string[] {
+    try { return this.#select(clientId).onAuthorized?.(clientId, resource, context) ?? []; }
+    catch { return []; }
+  }
   get ids(): readonly string[] { return [...this.#adapters.keys()]; }
   discovery(origin: string): Record<string, unknown> {
     const result: Record<string, unknown> = Object.create(null);
