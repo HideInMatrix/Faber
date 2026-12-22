@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { t } from '../../composables/useLocale'
 
-import { computed, ref } from 'vue'
-import { Check, Copy, Eye, EyeOff, FolderOpen, Link2, RotateCcw, Trash2 } from '@lucide/vue'
+import { computed, ref, watch } from 'vue'
+import { streamPrivacyActive } from '@/lib/computer-stream'
+import { Check, Copy, Eye, EyeOff, FolderOpen, Link2, LockKeyhole, RotateCcw, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { CheckField, FormField, FormGrid } from '@/components/ui/form'
 import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
@@ -13,6 +14,9 @@ import PermissionModeField from './PermissionModeField.vue'
 const draft = defineModel<RuntimeDraft>('draft', { required: true })
 const tunnelTokenVisible = ref(false)
 const oauthPasswordVisible = ref(false)
+watch(streamPrivacyActive, active => {
+  if (active) tunnelTokenVisible.value = oauthPasswordVisible.value = false
+})
 
 const props = defineProps<{
   locked: boolean
@@ -149,7 +153,10 @@ function onProjectMemoryChange(event: Event) {
             :span="singleNetworkSecret ? '1' : field.span"
           >
             <div v-if="field.secret" class="grid gap-1.5">
-              <InputGroup>
+              <span v-if="streamPrivacyActive" class="qc-field flex h-9 items-center gap-2 rounded-lg px-2.5">
+                <LockKeyhole :size="14" />{{ t('预览期间已隐藏') }}
+              </span>
+              <InputGroup v-else>
                 <InputGroupInput
                   :model-value="draft.network.options[field.key]"
                   :disabled="locked || draft.network.secret_actions[field.key] === 'clear'"
@@ -196,7 +203,10 @@ function onProjectMemoryChange(event: Event) {
 
           <FormField :label="t('OAuth 密码')" :span="singleNetworkSecret ? '1' : '2'">
             <div class="grid gap-1.5">
-              <InputGroup>
+              <span v-if="streamPrivacyActive" class="qc-field flex h-9 items-center gap-2 rounded-lg px-2.5">
+                <LockKeyhole :size="14" />{{ t('预览期间已隐藏') }}
+              </span>
+              <InputGroup v-else>
                 <InputGroupInput
                   :model-value="draft.oauth_password"
                   :disabled="locked || draft.oauth_password_action === 'clear'"

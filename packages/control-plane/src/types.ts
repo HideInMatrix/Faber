@@ -21,6 +21,7 @@ export interface ComputerStreamView {
 }
 
 export type ComputerStreamCommand =
+  | { operation: "revoke" }
   | { operation: "open"; scope: string }
   | { operation: "close"; id: string }
   | { operation: "configure"; id: string; config: { paused?: boolean; max_fps?: number; jpeg_quality?: number } }

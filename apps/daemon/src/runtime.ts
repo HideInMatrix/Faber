@@ -364,7 +364,8 @@ export class RuntimeSupervisor implements RuntimeControl {
             const controller = this.#mcpControllers.get("computer_use");
             if (!controller) throw new Error("Computer Use disconnected");
             return controller.call(name, args, signal);
-          }, () => builtin.allowActions && this.#running && !this.#stopping && this.#mcpHealth.get("computer_use")?.status === "connected");
+          }, () => builtin.allowActions && this.#running && !this.#stopping && this.#mcpHealth.get("computer_use")?.status === "connected",
+          () => this.approval.resetComputer());
         }
         const connections = [...extensions.mcp, ...(builtin.enabled ? [computerUseConnection(this.#config.workspace, true, builtin.allowActions, this.#config.computerUse)] : [])];
         const plugins = [createWorkspacePlugin(), createCapabilitiesPlugin(() => this.#capabilityCatalog(), () =>
@@ -775,7 +776,8 @@ export class RuntimeSupervisor implements RuntimeControl {
   #managementPlugin() {
     return createMcpManagementPlugin({connect:id=>this.#connectMcp(id,false),disconnect:id=>this.pauseMcp(id),call:async(value,signal)=>{
       const target=resolveMcpInvocation(this.#registry,value);
-      await this.approval.authorize(target.name,target.arguments,undefined,signal);
+      await this.approval.authorize(target.name,target.arguments,undefined,signal,
+        this.#registry.ownerOf(target.name)==="mcp:computer_use" ? this.#stream?.permission(target.name,target.arguments) : undefined);
       target.assertCurrent();
       return target.tool.execute(randomUUID(),target.arguments,signal);
     }});
@@ -951,6 +953,11 @@ export class RuntimeSupervisor implements RuntimeControl {
             signal?.throwIfAborted();
             if (!context || context.authentication === "anonymous") throw new Error("Project memory requires an authenticated MCP session");
             if (!this.#running || this.#stopping) throw new Error("Project memory is unavailable while Runtime is stopped");
+            return;
+          }
+          if (registry.ownerOf(name) === "mcp:computer_use") {
+            if (!this.#stream) throw new Error("Computer Use unavailable");
+            await this.approval.authorize(name, args, context, signal, this.#stream.permission(name, args));
             return;
           }
           await this.approval.authorize(name, args, context, signal);

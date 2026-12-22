@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Copy, Ellipsis, Monitor, Package, Power, RefreshCw, Save, ShieldCheck, X } from '@lucide/vue'
+import { ChevronDown, Copy, Ellipsis, Globe, LockKeyhole, Monitor, Package, Power, Puzzle, RefreshCw, Save, ShieldCheck } from '@lucide/vue'
 import { t } from '../../composables/useLocale'
 
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { isTauri } from '@tauri-apps/api/core'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { FormField } from '@/components/ui/form'
@@ -42,6 +43,9 @@ function loadBrowser() {
 const granted = computed(() => status.value?.platform === 'macos'
   ? status.value.permission?.accessibility === true : status.value?.permission?.interactiveDesktop === true)
 const locked = computed(() => busy.value || props.locked || status.value?.running || updateInstallationLocked.value)
+const needsMacAccess = computed(() => status.value?.platform === 'macos'
+  && (!granted.value || status.value.permission?.screenRecording !== true))
+const connectionLabel = computed(() => !extensionStatus.value?.connected ? '未连接' : extensionStatus.value.paused ? '已暂停' : '已连接')
 const permissionLabel = computed(() => t(computerPermissionLabel(status.value, loadingError.value)))
 
 async function refresh() {
@@ -72,23 +76,35 @@ async function toggle(enabled: boolean) {
   await action(async () => {
     status.value = await desktopApi.setComputerUseEnabled(enabled)
     emit('changed')
-    // Only check trust. Enabling never prompts, connects MCP, or starts a Tunnel.
-    if (enabled) await check(false)
+    window.removeEventListener('focus', recheckAfterSetup)
+    if (!enabled) return
+    await check()
+    if (needsMacAccess.value) {
+      expanded.value = true
+      if (isTauri()) await openPermissionSetup()
+    }
   })
 }
-async function requestPermission() {
-  await action(async () => {
-    // Keep the requesting application alive in its own permission window.
-    // A transient IPC check is closed immediately and must not own onboarding.
-    await desktopApi.openComputerUseSettings()
-  })
+
+// Only recheck on return from a user-initiated setup. Never prompt on startup.
+function recheckAfterSetup() {
+  if (status.value?.enabled && needsMacAccess.value) void action(() => check())
 }
+async function openPermissionSetup() {
+  await desktopApi.openComputerUseSettings()
+  window.addEventListener('focus', recheckAfterSetup, { once: true })
+}
+onBeforeUnmount(() => window.removeEventListener('focus', recheckAfterSetup))
+
 const extensionBrowser = () => browserChannel.value === 'msedge' ? 'msedge' as const : 'chrome' as const
 async function readExtensionStatus() {
+  browserError.value = ''
+  if (extensionStatus.value?.browser !== extensionBrowser()) extensionStatus.value = null
   extensionStatus.value = await desktopApi.computerUseBrowserExtensionStatus(extensionBrowser())
 }
 function changeBrowserMode() {
   browserDirty.value = true
+  browserError.value = ''
   if (browserMode.value === 'extension') {
     browserChannel.value = extensionBrowser()
     void action(readExtensionStatus, true)
@@ -101,8 +117,11 @@ async function prepareExtension() {
     browserDirty.value = true
   }, true)
 }
-async function copyExtensionPath() {
-  await action(async () => { if (extensionStatus.value) await navigator.clipboard.writeText(extensionStatus.value.extensionDirectory) }, true)
+async function copyExtensionValue(value: string) {
+  await action(async () => {
+    await navigator.clipboard.writeText(value)
+    toast.success(t('已复制'))
+  }, true)
 }
 async function saveBrowser(clear = false) {
   if (locked.value) return
@@ -121,12 +140,12 @@ async function saveBrowser(clear = false) {
       : { mode: 'attach', endpoint, restrictOrigins, allowedOrigins })
     browserDirty.value = false
     loadBrowser()
+    if (clear) await readExtensionStatus()
     emit('changed')
     toast.success(clear ? t("已关闭浏览器通道") : t("浏览器配置已保存"))
   }, true)
 }
-// Mount reads cached metadata only. Permission checks are explicit, not timers
-// or focus listeners: switching apps must not spawn helpers or disable buttons.
+// Mount reads cached metadata only.
 onMounted(() => { void action(refresh) })
 defineExpose({ refresh: () => action(refresh) })
 </script>
@@ -138,7 +157,7 @@ defineExpose({ refresh: () => action(refresh) })
       <div class="min-w-0">
         <strong class="font-semibold">Computer Use</strong>
         <div class="text-xs text-muted-foreground">{{ status?.enabled ? permissionLabel : !status ? loadingError || t('正在读取配置…') : '' }}</div>
-        <div v-if="status?.enabled && !status.allowActions" class="text-xs text-muted-foreground">{{ t('旧配置只读') }}</div>
+        <div v-if="status?.enabled && !status.allowActions" class="text-xs text-muted-foreground">{{ t('只读') }}</div>
       </div>
     </div></td>
     <td><span class="qc-badge" :data-tone="status?.enabled ? 'success' : undefined">{{ t(!status ? loadingError ? '异常' : '加载中' : status.enabled ? '已启用' : '已停用') }}</span></td>
@@ -153,68 +172,124 @@ defineExpose({ refresh: () => action(refresh) })
     <p v-if="!status" class="mt-3 text-xs text-muted-foreground">{{ loadingError || t("正在读取配置…") }}</p>
     <p v-else-if="!status.supported || !status.available || status.conflict" role="alert" class="mt-3 text-xs text-destructive">{{ status.conflict ? t("computer_use ID 已被占用，请先为外部 MCP 改名。") : t("原生 helper 缺失或系统不支持，请安装完整的桌面包。") }}</p>
     <div v-else-if="status.enabled" class="mt-3 space-y-3">
-      <template v-if="status.platform === 'macos'">
-        <div class="flex flex-wrap gap-2">
-          <Button v-if="!granted || status.permission?.screenRecording !== true" size="sm" :variant="granted ? 'outline' : 'default'" :disabled="busy || !status.allowActions || updateInstallationLocked" @click="requestPermission" :aria-label="t('设置权限')"><ShieldCheck :size="15" aria-hidden="true" />{{ t('授权') }}</Button>
-          <Button size="sm" variant="outline" :disabled="busy || updateInstallationLocked" @click="action(() => check(false))">{{ t("重新检测") }}</Button>
-        </div>
-      </template>
-      <template v-else>
-        <Button size="sm" variant="outline" :disabled="busy || updateInstallationLocked" @click="action(() => check(false))">{{ t("重新检测") }}</Button>
-      </template>
-      <Button v-if="!status.allowActions" size="sm" variant="outline" :disabled="locked" @click="toggle(true)" :aria-label="t('启用控制动作（保留本机审批）')"><Power :size="15" aria-hidden="true" />{{ t('启用') }}</Button>
+      <div class="settings-row">
+        <ShieldCheck :size="16" aria-hidden="true" />
+        <strong>{{ t('系统权限') }}</strong>
+        <template v-if="status.platform === 'macos'">
+          <span class="qc-badge" :data-tone="granted ? 'success' : 'warning'">{{ t('辅助功能') }} · {{ t(granted ? '已授权' : '待授权') }}</span>
+          <span class="qc-badge" :data-tone="status.permission?.screenRecording ? 'success' : 'warning'">{{ t('屏幕录制') }} · {{ t(status.permission?.screenRecording ? '已授权' : '待授权') }}</span>
+          <Button v-if="needsMacAccess && status.allowActions" size="sm" :disabled="busy || updateInstallationLocked" @click="action(openPermissionSetup)">{{ t('授权') }}</Button>
+        </template>
+        <Button v-if="!status.allowActions" size="sm" variant="outline" :disabled="locked" @click="toggle(true)">
+          <Power :size="14" />{{ t('启用操作') }}
+        </Button>
+        <Button size="sm" variant="outline" class="ml-auto" :disabled="busy || updateInstallationLocked" @click="action(() => check(false))">
+          <RefreshCw :size="14" />{{ t('重新检测') }}
+        </Button>
+      </div>
       <p v-if="loadingError || status.error" role="alert" class="whitespace-pre-wrap text-xs text-destructive">{{ loadingError || status.error }}</p>
     </div>
-    <!-- Browser configuration is platform-independent; native support still gates desktop activation above. -->
-    <details v-if="status" class="mt-4 border-t border-border pt-3">
-      <summary class="cursor-pointer text-sm">{{ t("浏览器连接") }}<span v-if="status.browser" class="ml-2 text-xs text-muted-foreground">{{ t("已配置") }}</span></summary>
-      <fieldset :disabled="locked" class="mt-3 space-y-3">
-        <FormField :label="t('浏览器连接方式')">
-          <select v-model="browserMode" :aria-label="t('浏览器连接方式')" @change="changeBrowserMode"><option value="extension">{{ t("使用当前浏览器（推荐）") }}</option><option value="managed">{{ t("托管独立窗口（无需 CDP）") }}</option><option value="attach">{{ t("附加现有 CDP 浏览器") }}</option></select>
-        </FormField>
+
+    <details v-if="status" class="mt-3 border-t border-border pt-3">
+      <summary class="settings-row">
+        <Globe :size="16" aria-hidden="true" />
+        <strong>{{ t('浏览器连接') }}</strong>
+        <span v-if="status.browser" class="qc-badge">{{ t('已配置') }}</span>
+        <ChevronDown class="arrow ml-auto" :size="15" aria-hidden="true" />
+      </summary>
+      <div class="browser-settings mt-3 space-y-3">
+        <div class="fields">
+          <FormField :label="t('连接方式')">
+            <select v-model="browserMode" :disabled="locked" @change="changeBrowserMode">
+              <option value="extension">{{ t('当前浏览器（扩展）') }}</option>
+              <option value="managed">{{ t('独立窗口') }}</option>
+              <option value="attach">{{ t('连接 CDP') }}</option>
+            </select>
+          </FormField>
+          <FormField v-if="browserMode !== 'attach'" :label="t('浏览器')">
+            <select v-model="browserChannel" :disabled="locked" @change="changeBrowserMode">
+              <option value="chrome">Google Chrome</option>
+              <option value="msedge">Microsoft Edge</option>
+              <option v-if="browserMode === 'managed'" value="chromium">{{ t('Chromium（需安装）') }}</option>
+            </select>
+          </FormField>
+          <FormField v-else :label="t('CDP 地址')">
+            <input id="computer-browser-endpoint" v-model="browserEndpoint" :disabled="locked" placeholder="ws://127.0.0.1:9222/…" @input="browserDirty = true" />
+          </FormField>
+          <template v-if="browserMode === 'managed'">
+            <FormField :label="t('会话名')">
+              <input v-model="browserProfile" :disabled="locked" maxlength="64" placeholder="default" @input="browserDirty = true" />
+            </FormField>
+            <FormField :label="t('起始地址（可选）')">
+              <input v-model="browserStartUrl" :disabled="locked" placeholder="https://example.com/" @input="browserDirty = true" />
+            </FormField>
+          </template>
+        </div>
+
         <template v-if="browserMode === 'extension'">
-          <FormField :label="t('浏览器类型')"><select v-model="browserChannel" :aria-label="t('浏览器类型')" @change="browserDirty = true; action(readExtensionStatus, true)"><option value="chrome">Google Chrome</option><option value="msedge">Microsoft Edge</option></select></FormField>
-          <p class="text-xs text-muted-foreground">{{ t("复用当前浏览器和登录状态，在目标标签页内操作，不移动系统鼠标或抢占其他窗口。") }}</p>
-          <div class="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" @click="prepareExtension" :aria-label="t('准备浏览器扩展')"><Package :size="15" aria-hidden="true" />{{ t('准备') }}</Button>
-            <Button size="sm" variant="outline" @click="action(readExtensionStatus, true)" :aria-label="t('刷新连接状态')"><RefreshCw :size="15" aria-hidden="true" />{{ t('刷新') }}</Button>
-            <span role="status" :aria-label="t('扩展连接状态')" class="text-xs text-muted-foreground">{{ extensionStatus?.connected ? extensionStatus.paused ? t("已停止，在对话中说继续") : t("浏览器扩展已连接") : t("浏览器扩展未连接") }}</span>
+          <div class="settings-row">
+            <Puzzle :size="15" aria-hidden="true" />{{ t('浏览器扩展') }}
+            <span class="qc-badge" role="status" :data-tone="extensionStatus?.paused ? 'warning' : extensionStatus?.connected ? 'success' : undefined">
+              {{ t(connectionLabel) }}
+            </span>
+            <span v-if="extensionStatus?.paused" class="text-xs text-muted-foreground">{{ t('对 AI 说“继续”') }}</span>
+            <div class="ml-auto flex items-center gap-1">
+              <Button v-if="!extensionStatus?.connected" size="sm" variant="outline" :disabled="locked" @click="prepareExtension">
+                <Package :size="14" />{{ t('准备扩展') }}
+              </Button>
+              <Button size="icon" variant="ghost" :disabled="busy || updateInstallationLocked" :aria-label="t('刷新连接状态')" :title="t('刷新连接状态')" @click="action(readExtensionStatus, true)">
+                <RefreshCw :size="15" />
+              </Button>
+            </div>
           </div>
-          <p v-if="extensionStatus?.reason" class="text-xs text-muted-foreground" role="status">{{ extensionStatus.reason }}</p>
-          <div v-if="extensionStatus?.prepared" class="rounded-lg bg-card p-3 space-y-2 text-xs">
-            <p>{{ t("首次安装：在浏览器地址栏打开下方地址，开启开发者模式，加载已解压的扩展并选择扩展目录。") }}</p>
-            <FormField :label="t('扩展管理地址')"><input :value="extensionStatus.extensionsPage" readonly :aria-label="t('扩展管理地址')" /></FormField>
-            <FormField :label="t('扩展目录')"><input :value="extensionStatus.extensionDirectory" readonly :aria-label="t('扩展目录')" /></FormField>
-            <Button size="sm" variant="outline" @click="copyExtensionPath" :aria-label="t('复制扩展目录')"><Copy :size="15" aria-hidden="true" />{{ t('复制') }}</Button>
-            <p>{{ t("扩展安装后自动连接，意外断线自动重连；工具栏可查看状态和失败原因。主动停止后，在对话中告诉 AI“继续”即可恢复，无需点击浏览器按钮。") }}</p>
-          </div>
+          <details v-if="extensionStatus?.prepared" :key="extensionStatus.browser" :open="!extensionStatus.connected" class="installation">
+            <summary class="settings-row"><ChevronDown class="arrow" :size="14" />{{ t('安装扩展') }}</summary>
+            <div class="mt-2 space-y-2">
+              <p v-if="!extensionStatus.connected && extensionStatus.reason" role="status">{{ extensionStatus.reason }}</p>
+              <p>{{ t('扩展页 → 开发者模式 → 加载已解压的扩展') }}</p>
+              <div v-for="field in [
+                { label: '扩展页', value: extensionStatus.extensionsPage },
+                { label: '扩展目录', value: extensionStatus.extensionDirectory },
+              ]" :key="field.label" class="copy-row">
+                <span>{{ t(field.label) }}</span>
+                <input :value="field.value" :title="field.value" :aria-label="t(field.label)" readonly @focus="($event.target as HTMLInputElement).select()" />
+                <Button size="icon" variant="ghost" :disabled="busy" :aria-label="t('复制') + ' ' + t(field.label)" :title="t('复制')" @click="copyExtensionValue(field.value)"><Copy :size="14" /></Button>
+              </div>
+            </div>
+          </details>
         </template>
-        <FormField v-else-if="browserMode === 'attach'" :label="t('本地浏览器连接地址')">
-          <input id="computer-browser-endpoint" :aria-label="t('本地浏览器连接地址')" v-model="browserEndpoint" placeholder="ws://127.0.0.1:9222/devtools/browser/…" @input="browserDirty = true" />
-        </FormField>
-        <template v-else>
-          <FormField :label="t('浏览器类型')"><select v-model="browserChannel" :aria-label="t('浏览器类型')" @change="browserDirty = true"><option value="chrome">Google Chrome</option><option value="msedge">Microsoft Edge</option><option value="chromium">{{ t("Playwright Chromium（需另行准备）") }}</option></select></FormField>
-          <FormField :label="t('独立会话名')"><input v-model="browserProfile" maxlength="64" placeholder="default" :aria-label="t('独立会话名')" @input="browserDirty = true" /></FormField>
-          <FormField :label="t('起始地址（可选）')"><input v-model="browserStartUrl" placeholder="https://example.com/" :aria-label="t('起始地址（可选）')" @input="browserDirty = true" /></FormField>
-          <p class="text-xs text-muted-foreground">{{ t("使用专用登录态，不读取日常浏览器资料。首次明确选择浏览器通道并经审批后启动独立窗口；保存和启动 Runtime 均不会打开浏览器。") }}</p>
-          <p class="text-xs text-muted-foreground">{{ t("Chrome / Edge 必须已安装；Chromium 需要另行准备匹配版本，不会自动下载。停止 Runtime 会关闭托管窗口，保留独立会话。") }}</p>
-        </template>
-        <div class="flex items-center justify-between gap-4">
-          <label for="computer-browser-site-restriction" class="text-sm">{{ t("限制可访问的网站") }}</label>
-          <Switch id="computer-browser-site-restriction" v-model="browserRestrictOrigins" :aria-label="t('限制可访问的网站')" @update:model-value="browserDirty = true" />
+
+        <div class="settings-row">
+          <LockKeyhole :size="15" aria-hidden="true" />
+          <label for="computer-browser-site-restriction">{{ t('仅允许指定网站') }}</label>
+          <Switch id="computer-browser-site-restriction" v-model="browserRestrictOrigins" :disabled="!!locked" :aria-label="t('仅允许指定网站')" @update:model-value="browserDirty = true" />
         </div>
-        <p class="text-xs text-muted-foreground">{{ t("默认可访问任意 HTTP/HTTPS 网站；开启限制后仅允许访问名单中的网站。") }}</p>
         <FormField v-if="browserRestrictOrigins" :label="t('允许的网站（每行一个）')">
-          <textarea id="computer-browser-origins" :aria-label="t('允许的网站')" v-model="browserOrigins" :rows="3" placeholder="https://example.com" @input="browserDirty = true" />
+          <textarea id="computer-browser-origins" v-model="browserOrigins" :disabled="locked" :rows="3" placeholder="https://example.com" @input="browserDirty = true" />
         </FormField>
-        <p v-if="browserMode === 'attach'" class="text-xs text-muted-foreground">{{ t("仅连接已开启调试的独立 Chromium 浏览器；保存不启动浏览器或 Runtime。") }}</p>
-        <p v-if="browserError" role="alert" :aria-label="t('浏览器配置错误')" class="whitespace-pre-wrap text-xs text-destructive">{{ browserError }}</p>
-        <div class="flex gap-2">
-          <Button size="sm" :disabled="locked || !browserDirty" @click="saveBrowser()" :aria-label="t('保存')"><Save :size="15" aria-hidden="true" />{{ t('保存') }}</Button>
-          <Button size="sm" variant="outline" :disabled="locked || !status?.browser" @click="saveBrowser(true)" :aria-label="t('关闭通道')"><X :size="15" aria-hidden="true" />{{ t('关闭') }}</Button>
+        <p v-if="browserError" role="alert" class="whitespace-pre-wrap text-xs text-destructive">{{ browserError }}</p>
+        <div v-if="!status.running && !props.locked" class="flex justify-end gap-2">
+          <Button v-if="status.browser" size="sm" variant="outline" :disabled="locked" @click="saveBrowser(true)"><Power :size="14" />{{ t('关闭通道') }}</Button>
+          <Button size="sm" :disabled="locked || !browserDirty" @click="saveBrowser()"><Save :size="14" />{{ t('保存') }}</Button>
         </div>
-      </fieldset>
+      </div>
     </details>
     </section>
   </td></tr>
 </template>
+
+<style scoped>
+#computer-use-settings { text-align: start; font-size: 13px; overflow-wrap: anywhere; }
+.settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+details:not([open]) > summary .arrow { transform: rotate(-90deg); }
+.browser-settings { container-type: inline-size; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@container (max-width: 440px) { .fields { grid-template-columns: minmax(0, 1fr); } }
+.fields > label { min-width: 0; }
+.installation { background: var(--qc-field); padding: 8px 12px; border-radius: 8px; font-size: 12px; }
+.installation p { margin: 4px 0; color: oklch(var(--muted-foreground)); }
+.copy-row { display: grid; align-items: center; grid-template-columns: minmax(72px, auto) minmax(0, 1fr) 32px; gap: 8px; }
+.copy-row input { min-width: 0; padding: 6px 8px; border: none; border-radius: 6px; background: oklch(var(--background)); text-overflow: ellipsis; }
+</style>

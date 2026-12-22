@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 export type ApprovalMode = "safe" | "trusted" | "dangerous";
+export type ComputerPermission = "computer_control" | `computer_display:${string}` | "computer_review";
 export type ApprovalDecision = "deny" | "once" | "session";
 
 export interface ToolExecutionContext {
@@ -14,7 +15,7 @@ export interface ToolExecutionContext {
 export interface ToolApprovalRequest {
   readonly requestId: string;
   readonly toolName: string;
-  readonly permission: "workspace_write" | "shell_execute" | "open_world";
+  readonly permission: "workspace_write" | "shell_execute" | "open_world" | ComputerPermission;
   readonly reason: string;
   readonly arguments: Readonly<Record<string, unknown>>;
   readonly context: ToolExecutionContext;
@@ -60,6 +61,7 @@ export class ApprovalPolicy implements ToolExecutionGate {
   readonly #timeoutMs: number;
   readonly #pending = new Map<string, PendingApproval>();
   readonly #sessionAllowed = new Set<string>();
+  readonly #computerAllowed = new Set<string>();
   readonly #onEvent: ((event: ApprovalEvent) => void) | undefined;
 
   constructor(mode: ApprovalMode = "safe", timeoutMs = 120_000, onEvent?: (event: ApprovalEvent) => void) {
@@ -75,6 +77,14 @@ export class ApprovalPolicy implements ToolExecutionGate {
   setMode(mode: ApprovalMode): void {
     this.#mode = mode;
     this.#sessionAllowed.clear();
+    this.resetComputer();
+  }
+
+  resetComputer(): void {
+    this.#computerAllowed.clear();
+    for (const pending of this.#pending.values()) {
+      if (pending.request.permission.startsWith("computer_")) pending.settle("stopped");
+    }
   }
 
   requests(): readonly ToolApprovalRequest[] {
@@ -90,7 +100,17 @@ export class ApprovalPolicy implements ToolExecutionGate {
       return false;
     }
     if (decision === "session") {
-      this.#sessionAllowed.add(this.#sessionKey(pending.request.context, pending.request.permission));
+      const {permission, context} = pending.request;
+      if (permission === "computer_review") return false;
+      const grants = permission.startsWith("computer_") ? this.#computerAllowed : this.#sessionAllowed;
+      const key = this.#sessionKey(context, permission);
+      grants.add(key);
+      if (permission.startsWith("computer_")) {
+        for (const other of this.#pending.values()) {
+          if (other !== pending && other.request.permission === permission &&
+              this.#sessionKey(other.request.context, permission) === key) other.settle("allowed");
+        }
+      }
     }
     pending.settle(decision === "deny" ? "denied" : "allowed");
     return true;
@@ -101,19 +121,17 @@ export class ApprovalPolicy implements ToolExecutionGate {
     args: Readonly<Record<string, unknown>>,
     context: ToolExecutionContext = LOCAL_CONTEXT,
     signal?: AbortSignal,
+    // Only the owner of the built-in connection may supply this classification.
+    computer?: ComputerPermission,
   ): Promise<void> {
     if (signal?.aborted) throw new Error(`Tool approval cancelled: ${toolName} (client disconnected or cancelled)`);
-    const permission = this.#permission(toolName);
+    const permission = computer ?? this.#permission(toolName);
     if (!permission || this.#allowed(permission, context)) return;
     const request: ToolApprovalRequest = {
       requestId: randomUUID(),
       toolName,
       permission,
-      reason: permission === "shell_execute"
-        ? "模型请求执行本地 shell 命令。"
-        : permission === "workspace_write"
-          ? "模型请求修改 Workspace 文件。"
-          : "模型请求执行可访问外部环境的操作。",
+      reason: this.#reason(permission),
       arguments: this.#redact(args),
       context: Object.freeze({ ...context }),
       createdAt: Date.now() / 1_000,
@@ -154,12 +172,22 @@ export class ApprovalPolicy implements ToolExecutionGate {
     }
     this.#pending.clear();
     this.#sessionAllowed.clear();
+    this.resetComputer();
   }
 
   #event(request: ToolApprovalRequest, outcome: ApprovalEvent["outcome"]): void {
     // Audit metadata only: never send command contents or secrets to logs.
     this.#onEvent?.({ requestId: request.requestId, toolName: request.toolName,
       permission: request.permission, sessionId: request.context.sessionId, outcome });
+  }
+
+  #reason(permission: ToolApprovalRequest["permission"]): string {
+    if (permission === "computer_control") return "会话授权允许 AI 发现、启动、切换并操作应用窗口。整屏共享需另行授权。";
+    if (permission.startsWith("computer_display:")) return "允许 AI 查看并操作此显示器，画面可能包含其他应用和通知。";
+    if (permission === "computer_review") return "此操作需要单独确认，仅对本次调用生效。";
+    if (permission === "shell_execute") return "模型请求执行本地 shell 命令。";
+    if (permission === "workspace_write") return "模型请求修改 Workspace 文件。";
+    return "模型请求执行可访问外部环境的操作。";
   }
 
   #permission(toolName: string): ToolApprovalRequest["permission"] | undefined {
@@ -171,12 +199,14 @@ export class ApprovalPolicy implements ToolExecutionGate {
 
   #allowed(permission: ToolApprovalRequest["permission"], context: ToolExecutionContext): boolean {
     if (this.#mode === "dangerous") return true;
+    if (permission === "computer_review") return false;
+    if (permission.startsWith("computer_")) return this.#computerAllowed.has(this.#sessionKey(context, permission));
     if (this.#sessionAllowed.has(this.#sessionKey(context, permission))) return true;
     return this.#mode === "trusted" && permission === "workspace_write";
   }
 
   #sessionKey(context: ToolExecutionContext, permission: ToolApprovalRequest["permission"]): string {
-    return `${context.sessionId}\u0000${permission}`;
+    return JSON.stringify([context.authentication, context.subjectId, context.clientId, context.sessionId, permission]);
   }
 
   #redact(args: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {

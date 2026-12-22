@@ -34,7 +34,16 @@ export function computerUseConnection(workspace: string, enabled = true, allowAc
   const source = fileURLToPath(import.meta.url);
   const entry = source.endsWith(".cjs") ? source : join(dirname(source), source.endsWith(".ts") ? "main.ts" : "main.js");
   const args = isSea() ? [] : [...(entry.endsWith(".ts") ? ["--import", createRequire(import.meta.url).resolve("tsx")] : []), entry];
+  // The SDK default environment omits the local X11 login and accessibility bus.
+  // Forward names only to this owned child, including Wayland markers for refusal.
+  const envRefs = { ...settings?.environmentRefs };
+  if (process.platform === "linux") {
+    for (const key of ["DISPLAY","XAUTHORITY","XDG_SESSION_ID","XDG_RUNTIME_DIR","XDG_SESSION_TYPE",
+      "WAYLAND_DISPLAY","DBUS_SESSION_BUS_ADDRESS","XDG_CURRENT_DESKTOP","LANG","LC_ALL"]) {
+      if (process.env[key] !== undefined) envRefs[key] = key;
+    }
+  }
   return { id: "computer_use", name: "Computer Use · ASIL", enabled, transport: "stdio", command: process.execPath,
     args: [...args, "--computer-use-mcp", "--workspace", workspace, ...(allowActions ? ["--allow-actions"] : []), ...(settings?.asilRegistry ? ["--asil-registry", settings.asilRegistry] : []), ...(settings?.browser?["--browser-configuration",JSON.stringify(settings.browser)]:[])],
-    url: "", envRefs: {...settings?.environmentRefs}, headers: {} };
+    url: "", envRefs, headers: {} };
 }

@@ -79,6 +79,9 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
         <span class="max-w-[220px] flex-none overflow-hidden text-ellipsis whitespace-nowrap rounded-full bg-secondary px-[7px] py-[3px] text-[10px] leading-[15px] text-muted-foreground" :title="activePermissionRequest.client_id || activePermissionRequest.runtime_name">{{ activePermissionRequest.client_name || activePermissionRequest.runtime_name }}</span>
       </header>
 
+      <p v-if="activePermissionRequest.permission.startsWith('computer_')" class="mt-3 text-xs leading-5 text-muted-foreground">
+        {{ t(activePermissionRequest.reason) }}
+      </p>
       <dl class="mt-3.5 mb-0 grid grid-cols-2 gap-2">
         <div class="min-w-0 rounded-[7px] bg-secondary px-2.5 py-2">
           <dt class="text-[9px] leading-[13px] text-muted-foreground">{{ t("工具") }}</dt>
@@ -102,7 +105,7 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
       <footer class="mt-4 flex justify-end gap-2">
         <Button variant="outline" size="sm" :disabled="permissionResponding" @click="respondPermission('deny')" :aria-label="t('拒绝')"><X :size="15" aria-hidden="true" />{{ t('拒绝') }}</Button>
         <Button variant="outline" size="sm" :disabled="permissionResponding" @click="respondPermission('once')" :aria-label="t('仅允许本次')"><Check :size="15" aria-hidden="true" />{{ t('单次') }}</Button>
-        <Button size="sm" :disabled="permissionResponding" @click="respondPermission('session')" :aria-label="t('本次客户端会话允许')"><ShieldCheck :size="15" aria-hidden="true" />{{ t('会话') }}</Button>
+        <Button v-if="activePermissionRequest.permission !== 'computer_review'" size="sm" :disabled="permissionResponding" @click="respondPermission('session')" :aria-label="t('本次客户端会话允许')"><ShieldCheck :size="15" aria-hidden="true" />{{ t('会话') }}</Button>
       </footer>
     </section>
   </div>

@@ -30,7 +30,9 @@ fn permission_command(application: &std::path::Path) -> std::process::Command {
   // -n isolates this visible window from existing headless IPC sessions.
   // -W keeps the launcher alive until this window exits, avoiding duplicate
   // onboarding windows on repeated clicks in the same desktop instance.
-  command.args(["-n", "-W", "-a"]).arg(application).args(["--args", "--permission-settings"]);
+  // Show both grants together. --permission-settings jumps straight to
+  // Accessibility even when only Screen Recording is missing.
+  command.args(["-n", "-W", "-a"]).arg(application);
   command
 }
 
