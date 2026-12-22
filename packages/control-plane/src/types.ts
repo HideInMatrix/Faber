@@ -1,5 +1,31 @@
 import type { ExtensionConfiguration, McpConnectionConfig } from "@micromatrix/plugin-kit";
 
+export interface ComputerStreamTarget {
+  scope: string;
+  label: string;
+}
+
+export interface ComputerStreamView {
+  id: string;
+  target: ComputerStreamTarget;
+  source: "local" | "agent";
+  state: "connecting" | "ready" | "paused" | "awaiting_frame" | "takeover_paused" | "redacted_suspended"
+    | "confirm_required" | "emergency_stopped" | "scope_invalidated" | "closed";
+  fps: number;
+  quality: number;
+  frame?: number;
+  jpeg?: string;
+  error?: string;
+  released?: { keys: string[]; buttons: string[] };
+  confirmation?: { action_id: string; security_epoch: number; summary: string; reason?: string };
+}
+
+export type ComputerStreamCommand =
+  | { operation: "open"; scope: string }
+  | { operation: "close"; id: string }
+  | { operation: "configure"; id: string; config: { paused?: boolean; max_fps?: number; jpeg_quality?: number } }
+  | { operation: "confirm"; id: string; action_id: string; security_epoch: number; allow: boolean };
+
 export interface ComputerUsePermissionStatus {
   readonly checkedHelperPid?: number;
   readonly componentVersion?: string;
@@ -116,6 +142,9 @@ export interface RuntimeControl {
     diagnostics: readonly { path: string; message: string }[];
   }>;
   importSkills?(path: string, selectedPaths: readonly string[], replaceSourceId?: string): Promise<number>;
+  computerStreamStatus?(preview: boolean, after?: string): ComputerStreamView | null;
+  computerStreamTargets?(): Promise<ComputerStreamTarget[]>;
+  computerStreamCommand?(command: unknown): Promise<void>;
   computerUseStatus?(): BuiltinComputerUseStatus;
   configureComputerUseBrowser?(value: unknown): Promise<void>;
   computerUseBrowserExtensionStatus?(browser: unknown):Promise<BrowserExtensionStatus>;

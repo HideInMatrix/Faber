@@ -9,6 +9,7 @@ import type { RuntimeConfigurationUpdate, RuntimeControl, RuntimeSnapshot, Secre
 import { DesktopProxy, desktopPlatform } from "@hideinmatrix/computer-use";
 import { parseComputerUseBrowser, computerUseBrowserDataDirectory } from "./computer-use-browser.js";
 import { computerPermissionSnapshot, computerPermissionFailure } from "./computer-use-permissions.js";
+import { ComputerStreamHost } from "./computer-use-stream.js";
 import { computerUseHelperPath } from "./computer-use-host.js";
 import { McpHttpService } from "@micromatrix/mcp-server";
 import {
@@ -118,6 +119,19 @@ export class RuntimeSupervisor implements RuntimeControl {
   #computerPermission: ComputerUsePermissionStatus | null = null;
   #computerPermissionCheckedAt = 0;
   #computerPermissionError = "";
+  #stream: ComputerStreamHost | undefined;
+  computerStreamStatus(preview: boolean, after?: string) {
+    return this.#stream?.snapshot(preview, after) ?? null;
+  }
+  async computerStreamTargets() {
+    if (!this.#stream) throw new Error("Start Runtime with Computer Use enabled");
+    return this.#stream.targets();
+  }
+  async computerStreamCommand(command: unknown) {
+    if (!this.#stream) throw new Error("Start Runtime with Computer Use enabled");
+    await this.#stream.command(command);
+  }
+
   computerUseStatus(): BuiltinComputerUseStatus {
     const supported = process.platform === "darwin" || process.platform === "win32" || (process.platform === "linux" && process.arch === "x64");
     let helperPath = "";
@@ -345,6 +359,13 @@ export class RuntimeSupervisor implements RuntimeControl {
         if (builtin.enabled && builtin.conflict) throw new Error("Custom MCP ID computer_use conflicts with the built-in plugin");
         if (builtin.enabled) await this.#checkComputerUsePermissions(false); // Never prompt on Start.
         startup.signal.throwIfAborted();
+        if (builtin.enabled) {
+          this.#stream = new ComputerStreamHost((name, args, signal) => {
+            const controller = this.#mcpControllers.get("computer_use");
+            if (!controller) throw new Error("Computer Use disconnected");
+            return controller.call(name, args, signal);
+          }, () => builtin.allowActions && this.#running && !this.#stopping && this.#mcpHealth.get("computer_use")?.status === "connected");
+        }
         const connections = [...extensions.mcp, ...(builtin.enabled ? [computerUseConnection(this.#config.workspace, true, builtin.allowActions, this.#config.computerUse)] : [])];
         const plugins = [createWorkspacePlugin(), createCapabilitiesPlugin(() => this.#capabilityCatalog(), () =>
           this.#running && !this.#stopping && this.#registry.ownerOf(PROJECT_MEMORY.search) === PROJECT_MEMORY.owner
@@ -480,7 +501,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     const earlyCleanup = Promise.allSettled([
       this.#traceStop("mcp_ingress", this.#service?.stop()),
       this.#traceStop("tunnel", this.#provider?.stop(true).catch((error) => this.#logger.log("warn", "Tunnel stop failed", { error: String(error) }))),
-      this.#traceStop("mcp_connections", Promise.all([...this.#mcpControllers.values()].map(controller => controller.close().catch(() => {})))),
+      this.#traceStop("mcp_connections", this.#closeMcpConnections()),
       this.#traceStop("mcp_connection_test", this.#testingMcp?.close().catch(() => {})),
     ]);
     const queued = setTimeout(() => this.#logger.log("warn", "Runtime Stop waiting for lifecycle queue", {
@@ -669,8 +690,10 @@ export class RuntimeSupervisor implements RuntimeControl {
   }
 
   #mcpOptions(config: McpConnectionConfig): McpOptions {
+    const stream = config.id === "computer_use" ? this.#stream : undefined;
     return { values: this.#mcpAuth.values(config), ...(this.#startingAbort ? { signal: this.#startingAbort.signal } : {}), ...(config.transport !== "stdio" ? { fetch: this.#mcpAuth.fetchMcp } : {}),
       ...(config.auth === "oauth" ? { authProvider: this.#mcpAuth.provider(config) } : {}),
+      ...(stream ? { toolAdapter: stream } : {}),
       ...(config.id === "computer_use" ? { onResult: (name, result) => {
         try {
           const text = result.content.find(part => part.type === "text");
@@ -691,6 +714,7 @@ export class RuntimeSupervisor implements RuntimeControl {
             schema_revision:createHash("sha256").update(JSON.stringify(tool.inputSchema)).digest("hex")}))});
       },
       onStatus: (status, message) => {
+        if (stream && ["disconnected", "error", "stopped", "paused"].includes(status)) void stream.disconnect();
         this.#mcpHealth.set(config.id, { status, message, discoveredAt: status === "connected" ? Date.now() : this.#mcpHealth.get(config.id)?.discoveredAt ?? 0 });
         if (status === "disconnected" || status === "reconnecting") this.#logger.log("warn", "MCP connection interrupted", {id:config.id,transport:config.transport,status,reason:message});
       } };
@@ -820,12 +844,20 @@ export class RuntimeSupervisor implements RuntimeControl {
     this.#pruneMcpCatalog();
   }
 
+  async #closeMcpConnections(): Promise<void> {
+    await Promise.all([...this.#mcpControllers].map(async ([id, controller]) => {
+      if (id === "computer_use") await this.#stream?.dispose();
+      await controller.close().catch(() => {});
+    }));
+  }
+
   async #unloadHost(): Promise<void> {
     const host = this.#host;
     this.#host = undefined;
     host?.cancel();
     // Close owned transports concurrently before Pi's sequential shutdown hooks.
-    await Promise.all([...this.#mcpControllers.values()].map(controller => controller.close().catch(() => {})));
+    await this.#closeMcpConnections();
+    this.#stream = undefined;
     this.#mcpControllers.clear(); this.#mcpCatalogs.clear(); this.#mcpHealth.clear(); this.#pausedMcp.clear();
     if (!host) return;
     await host.close().catch(() => this.#logger.log("warn", "Pi extension shutdown failed"));
@@ -876,6 +908,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     this.#exitReason = `Network provider stopped unexpectedly: ${error.message}`;
     this.approval.resetSession();
     this.#logger.log("error", this.#exitReason);
+    void this.#stream?.dispose();
     this.#failureCleanup = (async () => {
       await this.#networkHealth?.stop(); this.#networkHealth = undefined;
       await this.#provider?.stop().catch((stopError) => {

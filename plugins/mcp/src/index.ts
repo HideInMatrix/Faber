@@ -181,12 +181,19 @@ export interface McpOptions {
   fetch?: typeof fetch;
   onTools?: (tools: readonly Tool[]) => void;
   onStatus?: (status: string, message: string) => void;
+  // An owned service can replace its public tools while retaining a private
+  // upstream connection for local protocols. Every public call still goes through Pi.
+  toolAdapter?: {
+    tools(tools: readonly Tool[]): readonly Tool[];
+    call: McpSession["call"];
+  };
   onResult?: (name: string, result: CallToolResult) => void;
 }
 function optionsAuth(options: McpOptions) {
   return { ...(options.authProvider ? { authProvider: options.authProvider } : {}), ...(options.fetch ? { fetch: options.fetch } : {}) };
 }
 export interface McpExtensionController {
+  call: McpSession["call"];
   start(): Promise<readonly Tool[]>;
   pause(): Promise<void>;
   refresh(): Promise<readonly Tool[]>;
@@ -305,7 +312,7 @@ export function createMcpExtension(config: McpConnectionConfig, options: McpOpti
           description: `[External MCP: ${config.name}] ${tool.description ?? tool.name}`,
           parameters: tool.inputSchema as AgentTool["parameters"],
           async execute(_id, params, signal) {
-            const result = await connection!.call(tool.name, params as Record<string, unknown>, signal);
+            const result = await (options.toolAdapter ?? connection!).call(tool.name, params as Record<string, unknown>, signal);
             // Pi expects failures to throw. MCP adapter retains the exact upstream result.
             if (result.isError) throw new ExternalMcpError(result);
             return {
@@ -318,7 +325,11 @@ export function createMcpExtension(config: McpConnectionConfig, options: McpOpti
       onCatalog?.(tools.map(tool => tool.name));
     };
     pi.on("session_start", async (_event, ctx) => {
-      connection = new McpSession(config, { ...options, onTools: tools => { register(tools); options.onTools?.(tools); } },ctx.cwd);
+      connection = new McpSession(config, { ...options, onTools: upstream => {
+        const tools = options.toolAdapter?.tools(upstream) ?? upstream;
+        register(tools);
+        options.onTools?.(tools);
+      } },ctx.cwd);
       attach?.(connection);
       if (config.startup === "on_demand") { options.onStatus?.("idle", ""); return; }
       try { await connection.start(); }

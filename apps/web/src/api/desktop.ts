@@ -1,3 +1,4 @@
+import type { ComputerStreamCommand, ComputerStreamTarget, ComputerStreamView } from '@micromatrix/control-plane'
 import { t } from '../composables/useLocale'
 import { getVersion } from '@tauri-apps/api/app'
 import { invoke, isTauri } from '@tauri-apps/api/core'
@@ -63,13 +64,14 @@ async function request<T>(method: string, args: unknown[], signal?: AbortSignal)
   const request: DesktopApiRequest = { method, args }
   // Stop drains owned processes/routes as well as ingress. Five seconds was
   // shorter than legitimate sequential cleanup; keep a finite request budget.
-  const timeout = AbortSignal.timeout(['update_cloudflared', 'install_ngrok', 'install_frpc'].includes(method) ? 300_000 : method === 'start_runtime' ? 120_000 : method === 'stop_runtime' ? 15_000 : ['get_runtime', 'list_permission_requests'].includes(method) ? 5000 : 60_000)
+  const timeout = AbortSignal.timeout(method === 'get_computer_stream' ? 1800 : ['update_cloudflared', 'install_ngrok', 'install_frpc'].includes(method) ? 300_000 : method === 'start_runtime' ? 120_000 : method === 'stop_runtime' ? 15_000 : ['get_runtime', 'list_permission_requests'].includes(method) ? 5000 : 60_000)
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
     const response = await fetch(`${controlUrl}/api/desktop`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(request),
+      keepalive: method === 'control_computer_stream' && (args[0] as ComputerStreamCommand)?.operation === 'close',
       signal: requestSignal,
     })
     if (!response.ok) {
@@ -132,6 +134,10 @@ export const desktopApi = {
   computerUseBrowserExtensionStatus: (browser:'chrome'|'msedge')=>call<import('../types').BrowserExtensionStatusDto>('get_computer_use_browser_extension_status',browser),
   prepareComputerUseBrowserExtension: (browser:'chrome'|'msedge')=>call<import('../types').BrowserExtensionStatusDto>('prepare_computer_use_browser_extension',browser),
   configureComputerUseBrowser: (configuration: ComputerUseBrowserConfigurationDto | null) => call<ComputerUseStatusDto>('configure_computer_use_browser', configuration),
+  computerStream: (preview: boolean, after: string, signal: AbortSignal) =>
+    request<ComputerStreamView | null>('get_computer_stream', [preview, after], signal),
+  computerStreamTargets: () => call<ComputerStreamTarget[]>('list_computer_stream_targets'),
+  controlComputerStream: (command: ComputerStreamCommand) => call<boolean>('control_computer_stream', command),
   computerUseStatus: () => call<ComputerUseStatusDto>('get_computer_use_status'),
   setComputerUseEnabled: (enabled: boolean) => call<ComputerUseStatusDto>('set_computer_use_enabled', enabled),
   checkComputerUsePermissions: (request = false) => call<ComputerUseStatusDto>('check_computer_use_permissions', request),

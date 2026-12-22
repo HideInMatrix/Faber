@@ -10,6 +10,7 @@ import { approvalModalActive } from './components/ui/drawer/context'
 import { Toaster } from 'vue-sonner'
 import 'vue-sonner/style.css'
 import { Button } from '@/components/ui/button'
+import ComputerStreamPanel from './components/services/ComputerStreamPanel.vue'
 import AppSidebar from './components/AppSidebar.vue'
 import { usePermissionRequests } from './composables/usePermissionRequests'
 
@@ -48,6 +49,7 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
           <h1 id="current-page-title" class="m-0 truncate text-sm font-semibold">{{ pageName }}</h1>
         </div>
         <div class="flex shrink-0 items-center gap-2">
+          <ComputerStreamPanel />
           <div id="page-actions" class="flex items-center gap-2 empty:hidden" />
           <Button variant="ghost" size="icon" :aria-label="t(darkAppearance ? '切换为浅色' : '切换为深色')" :title="t(darkAppearance ? '切换为浅色' : '切换为深色')" @click="toggleAppearance">
             <Sun v-if="darkAppearance" :size="16" aria-hidden="true" /><Moon v-else :size="16" aria-hidden="true" />

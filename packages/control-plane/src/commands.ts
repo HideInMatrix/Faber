@@ -221,6 +221,16 @@ export class DesktopCommandRouter {
       case "get_computer_use_mcp_template":
         if (!this.#options.runtime.computerUseConnection) throw new Error("Computer Use MCP template unavailable");
         return this.#options.runtime.computerUseConnection();
+      case "get_computer_stream":
+        return this.#options.runtime.computerStreamStatus?.(request.args[0] === true,
+          typeof request.args[1] === "string" ? request.args[1] : undefined) ?? null;
+      case "list_computer_stream_targets":
+        if (!this.#options.runtime.computerStreamTargets) throw new Error("Computer Use unavailable");
+        return this.#options.runtime.computerStreamTargets();
+      case "control_computer_stream":
+        if (!this.#options.runtime.computerStreamCommand) throw new Error("Computer Use unavailable");
+        await this.#options.runtime.computerStreamCommand(request.args[0]);
+        return true;
       case "get_computer_use_status":
         if (!this.#options.runtime.computerUseStatus) throw new Error("Built-in Computer Use unavailable");
         return this.#options.runtime.computerUseStatus();
