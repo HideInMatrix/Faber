@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import Disclosure from '@/components/ui/workbench/Disclosure.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watchEffect } from 'vue'
-import { ChevronUp, CircleAlert, LockKeyhole, Monitor, MonitorPlay, Pause, Play, RefreshCw, ShieldCheck, Square } from '@lucide/vue'
-import type { ComputerStreamCommand, ComputerStreamTarget, ComputerStreamView } from '@micromatrix/control-plane'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import { ChevronUp, CircleAlert, GripHorizontal, LockKeyhole, MonitorPlay, Play, ShieldCheck, Square } from '@lucide/vue'
+import type { ComputerStreamCommand, ComputerStreamView } from '@micromatrix/control-plane'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { desktopApi } from '@/api/desktop'
@@ -15,193 +14,437 @@ const labels: Record<ComputerStreamView['state'], string> = {
   takeover_paused: '已接管', redacted_suspended: '已暂停，等待安全输入结束或桌面解锁', confirm_required: '待确认',
   emergency_stopped: '已急停', scope_invalidated: '目标窗口或显示器已失效', closed: '已停止',
 }
+
+function isLiveView(value: ComputerStreamView | null): value is ComputerStreamView {
+  return !!value && !['closed', 'emergency_stopped', 'scope_invalidated'].includes(value.state)
+}
+
 const view = shallowRef<ComputerStreamView | null>(null)
-const live = computed(() => !!view.value && !['closed', 'emergency_stopped', 'scope_invalidated'].includes(view.value.state))
-const title = computed(() => live.value && view.value ? t(labels[view.value.state]) : t('实时流'))
+const live = computed(() => isLiveView(view.value))
 const expanded = ref(false)
-const targets = ref<ComputerStreamTarget[]>([])
-const scope = ref('')
+const collapsedId = ref('')
+const playbackPaused = ref(false)
 const busy = ref(false)
-const closing = ref(false)
 const error = ref('')
 const offline = ref(false)
-const opening = ref(false)
 const dismissed = ref('')
+const hasFrame = ref(false)
+
+const headerEl = ref<HTMLElement | null>(null)
+const canvasEl = ref<HTMLCanvasElement | null>(null)
+const dragging = ref(false)
+const dragOffset = ref({ x: 0, y: 0 })
+
+const isPaused = computed(() => playbackPaused.value || view.value?.state === 'paused')
+const title = computed(() => {
+  if (!live.value || !view.value) return t('实时流')
+  if (isPaused.value) return t('已暂停')
+  return t(labels[view.value.state])
+})
+const canTogglePlayback = computed(() =>
+  live.value
+  && view.value?.state !== 'redacted_suspended'
+  && view.value?.state !== 'no_image'
+  && (hasFrame.value || view.value?.state === 'paused'),
+)
+const footerHint = computed(() => {
+  if (!live.value || !view.value) return ''
+  if (view.value.state === 'takeover_paused') return t('松开 1.5 秒后继续 · 双按 Esc 急停')
+  if (isPaused.value) return t('点击画面继续 · 双按 Esc 急停')
+  if (canTogglePlayback.value) return t('点击画面暂停 · 双按 Esc 急停')
+  return t('双按 Esc 急停')
+})
 const lastAttempt = computed(() => view.value?.id === dismissed.value ? null : view.value)
 const failure = computed(() => error.value || lastAttempt.value?.error || '')
 const protectedContent = computed(() => ['VISUAL_SECURE_CONTENT', 'SECURE_INPUT_ACTIVE'].includes(failure.value))
-const retryTarget = computed(() => protectedContent.value && lastAttempt.value?.source === 'local' ? lastAttempt.value.target : null)
+const panelStyle = computed(() => (dragOffset.value.x || dragOffset.value.y)
+  ? { transform: `translate3d(${dragOffset.value.x}px, ${dragOffset.value.y}px, 0)` }
+  : undefined)
+
 // A different application's isolated window cannot include the settings panel.
 watchEffect(() => {
   const target = view.value?.target
-  streamPrivacyActive.value = opening.value || (live.value && (!target?.label ||
-    target.scope.startsWith('display:') || /faber/i.test(target.label)))
+  streamPrivacyActive.value = live.value && (!target?.label ||
+    target.scope.startsWith('display:') || /faber/i.test(target.label))
 })
+
 let timer = 0
 let request: AbortController | undefined
 let disposed = false
+let decodeToken = 0
+let renderedFrameKey = ''
+let lastEscapeAt = 0
+let escapeReleased = true
+let escapeFallbackTimer = 0
+let dragState: {
+  pointerId: number
+  startX: number
+  startY: number
+  originX: number
+  originY: number
+  minX: number
+  maxX: number
+  minY: number
+  maxY: number
+} | null = null
+
+function panelElement(): HTMLElement | null {
+  return headerEl.value?.closest<HTMLElement>('.stream-panel') ?? null
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value))
+}
+
+function clampDragToViewport() {
+  const panel = panelElement()
+  if (!panel || panel.hidden) return
+  const rect = panel.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return
+  const pad = 12
+  const baseLeft = rect.left - dragOffset.value.x
+  const baseTop = rect.top - dragOffset.value.y
+  const minX = pad - baseLeft
+  const maxX = Math.max(minX, window.innerWidth - pad - rect.width - baseLeft)
+  const minY = pad - baseTop
+  const maxY = Math.max(minY, window.innerHeight - pad - rect.height - baseTop)
+  const nextX = clamp(dragOffset.value.x, minX, maxX)
+  const nextY = clamp(dragOffset.value.y, minY, maxY)
+  if (nextX !== dragOffset.value.x || nextY !== dragOffset.value.y) {
+    dragOffset.value = { x: nextX, y: nextY }
+  }
+}
+
+function startDrag(event: PointerEvent) {
+  if (event.button !== 0) return
+  if (event.target instanceof Element && event.target.closest('button, a, input, select, [role="button"]')) return
+  const header = headerEl.value
+  const panel = panelElement()
+  if (!header || !panel) return
+  const rect = panel.getBoundingClientRect()
+  const pad = 12
+  const baseLeft = rect.left - dragOffset.value.x
+  const baseTop = rect.top - dragOffset.value.y
+  const minX = pad - baseLeft
+  const maxX = Math.max(minX, window.innerWidth - pad - rect.width - baseLeft)
+  const minY = pad - baseTop
+  const maxY = Math.max(minY, window.innerHeight - pad - rect.height - baseTop)
+  dragState = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    originX: dragOffset.value.x,
+    originY: dragOffset.value.y,
+    minX,
+    maxX,
+    minY,
+    maxY,
+  }
+  dragging.value = true
+  header.setPointerCapture(event.pointerId)
+  event.preventDefault()
+}
+
+function moveDrag(event: PointerEvent) {
+  if (!dragState || event.pointerId !== dragState.pointerId) return
+  dragOffset.value = {
+    x: clamp(dragState.originX + (event.clientX - dragState.startX), dragState.minX, dragState.maxX),
+    y: clamp(dragState.originY + (event.clientY - dragState.startY), dragState.minY, dragState.maxY),
+  }
+}
+
+function endDrag(event: PointerEvent) {
+  if (!dragState || event.pointerId !== dragState.pointerId) return
+  if (headerEl.value?.hasPointerCapture(event.pointerId)) {
+    headerEl.value.releasePointerCapture(event.pointerId)
+  }
+  dragState = null
+  dragging.value = false
+}
+
+function resetPosition() {
+  dragOffset.value = { x: 0, y: 0 }
+}
+
+function closeDecoded(decoded: ImageBitmap | HTMLImageElement) {
+  if ('close' in decoded && typeof decoded.close === 'function') decoded.close()
+}
+
+async function decodeJpeg(base64: string): Promise<ImageBitmap | HTMLImageElement> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const binary = atob(base64)
+      const bytes = new Uint8Array(binary.length)
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+      return await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))
+    } catch {
+      // Fallback to HTMLImageElement decoding when createImageBitmap is unavailable.
+    }
+  }
+  const img = new Image()
+  img.decoding = 'async'
+  img.src = 'data:image/jpeg;base64,' + base64
+  await img.decode()
+  return img
+}
+
+function clearCanvas() {
+  decodeToken++
+  renderedFrameKey = ''
+  hasFrame.value = false
+  const canvas = canvasEl.value
+  if (!canvas) return
+  const ctx = canvas.getContext('2d')
+  ctx?.clearRect(0, 0, canvas.width, canvas.height)
+}
+
+async function renderFrame(jpeg: string, frameKey: string) {
+  if (frameKey === renderedFrameKey && hasFrame.value) return
+  const token = ++decodeToken
+  let decoded: ImageBitmap | HTMLImageElement
+  try {
+    decoded = await decodeJpeg(jpeg)
+  } catch {
+    return
+  }
+  if (disposed || token !== decodeToken || !expanded.value || document.hidden
+    || playbackPaused.value || !live.value || view.value?.state === 'redacted_suspended') {
+    closeDecoded(decoded)
+    return
+  }
+  const canvas = canvasEl.value
+  if (!canvas) {
+    closeDecoded(decoded)
+    return
+  }
+  const width = 'naturalWidth' in decoded ? decoded.naturalWidth : decoded.width
+  const height = 'naturalHeight' in decoded ? decoded.naturalHeight : decoded.height
+  if (width <= 0 || height <= 0) {
+    closeDecoded(decoded)
+    return
+  }
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width
+    canvas.height = height
+  }
+  const ctx = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d')
+  if (ctx) {
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(decoded, 0, 0, width, height)
+  }
+  closeDecoded(decoded)
+  renderedFrameKey = frameKey
+  hasFrame.value = true
+  void nextTick(clampDragToViewport)
+}
 
 function clearPreview() {
+  clearCanvas()
   if (view.value?.jpeg) {
     const { jpeg, ...metadata } = view.value
     view.value = metadata
   }
 }
 
-function setExpanded(open: boolean) {
-  expanded.value = open
-  if (!expanded.value) {
-    clearPreview()
-    targets.value = []
-    scope.value = ''
-    if (!live.value) dismiss()
-  }
-  void refresh()
+function dismiss() {
+  dismissed.value = view.value?.id ?? ''
+  error.value = ''
 }
 
-async function refresh() {
+function setExpanded(open: boolean) {
+  expanded.value = open
+  if (open) {
+    collapsedId.value = ''
+    void nextTick(clampDragToViewport)
+  } else {
+    collapsedId.value = live.value && view.value ? view.value.id : ''
+    playbackPaused.value = false
+    clearPreview()
+    if (!live.value) dismiss()
+  }
+  void refresh(open)
+}
+
+async function refresh(forceFrame = false) {
   window.clearTimeout(timer)
   request?.abort()
   if (disposed) return
   const controller = request = new AbortController()
   const previous = view.value
-  const after = previous?.jpeg ? `${previous.id}:${previous.frame}` : ''
-  const preview = expanded.value && !document.hidden
+  const after = !forceFrame && previous?.jpeg ? `${previous.id}:${previous.frame}` : ''
+  const preview = expanded.value && !document.hidden && !playbackPaused.value
   try {
     const next = await desktopApi.computerStream(preview, after, controller.signal)
     if (controller.signal.aborted) return
     offline.value = false
+    const nextIsLive = isLiveView(next)
     if (next && next.id !== previous?.id) {
-      if (next.state !== 'closed') expanded.value = true
       error.value = ''
-      scope.value = ''
-      targets.value = []
+      playbackPaused.value = false
+      if (nextIsLive) {
+        collapsedId.value = ''
+        expanded.value = true
+      }
+    } else if (next && nextIsLive && next.id !== collapsedId.value && !expanded.value) {
+      expanded.value = true
     }
     if (next?.confirmation && next.confirmation.action_id !== previous?.confirmation?.action_id) {
+      collapsedId.value = ''
       expanded.value = true
       void desktopApi.showPermissionPrompt().catch(() => {})
     }
-    if (next && previous?.jpeg && after === `${next.id}:${next.frame}` && expanded.value && !document.hidden) {
+    if (next && previous?.jpeg && !forceFrame && after === `${next.id}:${next.frame}` && preview) {
       next.jpeg = previous.jpeg
     }
-    if (next && (document.hidden || !expanded.value || closing.value)) delete next.jpeg
+    if (next && (document.hidden || !expanded.value || next.state === 'redacted_suspended')) {
+      delete next.jpeg
+    }
     view.value = next
-    if (!next && previous) {
-      if (previous.source === 'observation') expanded.value = false
-      targets.value = []
-      scope.value = ''
+    if (!next || !nextIsLive || next.state === 'redacted_suspended') {
+      playbackPaused.value = false
+      clearCanvas()
+      if ((!next && previous) || (next?.state === 'closed' && isLiveView(previous))) {
+        expanded.value = false
+      }
+    } else if (!playbackPaused.value && next.jpeg && expanded.value && !document.hidden) {
+      const frameKey = `${next.id}:${next.frame ?? 0}`
+      void nextTick(() => {
+        if (view.value?.id === next.id && view.value.jpeg && !playbackPaused.value) {
+          void renderFrame(view.value.jpeg, frameKey)
+        }
+      })
+    } else if (!playbackPaused.value && next.state === 'paused') {
+      clearCanvas()
     }
   } catch {
     if (controller.signal.aborted) return
+    playbackPaused.value = false
     clearPreview()
     offline.value = true
   } finally {
     if (!controller.signal.aborted) {
       // Fetch the first image immediately after a metadata poll opens the panel.
       const visible = expanded.value && !document.hidden
-      let delay = 500
+      let delay = 400
       if (live.value || busy.value) {
-        delay = view.value?.source === 'observation' ? 250 : 125
+        if (playbackPaused.value) delay = 250
+        else delay = view.value?.source === 'observation' ? 200 : 100
         if (!visible) delay = 400
-        else if (!preview) delay = 0
+        else if (!preview && !playbackPaused.value) delay = 0
       }
-      timer = window.setTimeout(refresh, delay)
+      timer = window.setTimeout(() => void refresh(), delay)
     }
   }
 }
 
-function leave() {
-  clearPreview()
-  if (view.value?.source === 'local' && live.value && !closing.value) {
-    void desktopApi.controlComputerStream({ operation: 'close', id: view.value.id }).catch(() => {})
-  }
-}
-function visibility() {
-  if (document.hidden) clearPreview()
-  void refresh()
-}
-onMounted(() => {
-  window.addEventListener('pagehide', leave)
-  document.addEventListener('visibilitychange', visibility)
-  void refresh()
-})
-onBeforeUnmount(() => {
-  disposed = true
-  request?.abort()
-  window.clearTimeout(timer)
-  leave()
-  window.removeEventListener('pagehide', leave)
-  document.removeEventListener('visibilitychange', visibility)
-  view.value = null
-  streamPrivacyActive.value = false
-})
-
-function dismiss() {
-  dismissed.value = view.value?.id ?? ''
-  error.value = ''
-}
-
-async function run(work: () => Promise<unknown>, stop = false) {
-  if (closing.value || (busy.value && !stop)) return
-  const lock = stop ? closing : busy
-  lock.value = true
+async function run(work: () => Promise<unknown>) {
+  if (busy.value) return
+  busy.value = true
   error.value = ''
   try { await work() }
   catch (e) {
     const message = e instanceof Error ? e.message : String(e)
-    if (message !== 'Stream cancelled' && (!closing.value || stop)) error.value = message
+    if (message !== 'Stream cancelled') error.value = message
+  } finally {
+    busy.value = false
+    await refresh(true)
   }
-  finally { lock.value = false; await refresh() }
-}
-
-function discover() {
-  dismiss()
-  targets.value = []
-  scope.value = ''
-  void run(async () => {
-    const status = await desktopApi.computerUseStatus()
-    if (!status.enabled || !status.allowActions) throw new Error('ACTIONS_DISABLED')
-    if (!status.running) throw new Error('RUNTIME_STOPPED')
-    if (!status.connected) throw new Error('Computer Use disconnected')
-    const list = await desktopApi.computerStreamTargets()
-    if (!list.length) throw new Error('TARGETS_EMPTY')
-    if (expanded.value && !live.value) targets.value = list
-  })
 }
 
 function command(input: ComputerStreamCommand) {
-  if (input.operation === 'close' || (input.operation === 'configure' && input.config.paused)) clearPreview()
-  if (input.operation === 'open') opening.value = true
+  if (input.operation === 'close' || input.operation === 'revoke') {
+    playbackPaused.value = false
+    clearPreview()
+  }
   void run(async () => {
-    if (input.operation === 'open') {
-      // Remove credential fields from the rendered page before asking for capture.
-      await nextTick()
-      await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()))
-      if (disposed || !expanded.value || live.value) return
-    }
     await desktopApi.controlComputerStream(input)
-  }, input.operation === 'close').finally(() => {
-    if (input.operation === 'open') opening.value = false
   })
-  void refresh()
 }
 
-function start(selected = scope.value) {
-  if (!selected || live.value || busy.value || closing.value) return
-  if (retryTarget.value) targets.value = [retryTarget.value]
-  scope.value = selected
-  dismiss()
-  command({ operation: 'open', scope: selected })
+function togglePlayback() {
+  if (!canTogglePlayback.value || offline.value || busy.value) return
+  if (view.value?.state === 'paused') {
+    playbackPaused.value = false
+    command({ operation: 'configure', id: view.value.id, config: { paused: false } })
+    return
+  }
+  playbackPaused.value = !playbackPaused.value
+  if (!playbackPaused.value) {
+    renderedFrameKey = ''
+    void refresh(true)
+  }
 }
 
-function configure(config: Extract<ComputerStreamCommand, { operation: 'configure' }>['config']) {
-  if (view.value) command({ operation: 'configure', id: view.value.id, config })
-}
 function confirm(allow: boolean) {
   const pending = view.value?.confirmation
   if (!pending || !view.value) return
   command({ operation: 'confirm', id: view.value.id, action_id: pending.action_id, security_epoch: pending.security_epoch, allow })
 }
+
+function onKeyDown(event: KeyboardEvent) {
+  if (!live.value || event.key !== 'Escape' || event.repeat) return
+  const now = performance.now()
+  if (lastEscapeAt > 0 && escapeReleased && now - lastEscapeAt <= 1000) {
+    lastEscapeAt = 0
+    escapeReleased = false
+    const current = view.value
+    if (!current) return
+    if (current.source === 'observation') {
+      command({ operation: 'revoke' })
+    } else {
+      // Native CoDriveGate handles global double-Esc emergency_stop; fallback only if still live.
+      const streamId = current.id
+      window.clearTimeout(escapeFallbackTimer)
+      escapeFallbackTimer = window.setTimeout(() => {
+        if (!disposed && view.value?.id === streamId && isLiveView(view.value)) {
+          command({ operation: 'revoke' })
+        }
+      }, 350)
+    }
+    return
+  }
+  lastEscapeAt = now
+  escapeReleased = false
+}
+
+function onKeyUp(event: KeyboardEvent) {
+  if (event.key === 'Escape') escapeReleased = true
+}
+
+function visibility() {
+  if (document.hidden) {
+    playbackPaused.value = false
+    clearPreview()
+  }
+  void refresh(!document.hidden)
+}
+
+watch(expanded, open => {
+  if (open) void nextTick(clampDragToViewport)
+})
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', visibility)
+  window.addEventListener('resize', clampDragToViewport)
+  window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keyup', onKeyUp)
+  void refresh()
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  request?.abort()
+  window.clearTimeout(timer)
+  window.clearTimeout(escapeFallbackTimer)
+  clearPreview()
+  document.removeEventListener('visibilitychange', visibility)
+  window.removeEventListener('resize', clampDragToViewport)
+  window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('keyup', onKeyUp)
+  view.value = null
+  streamPrivacyActive.value = false
+})
 </script>
 
 <template>
@@ -212,36 +455,65 @@ function confirm(allow: boolean) {
         <span v-if="live" class="max-w-28 truncate">{{ title }}</span>
       </Button>
     </CollapsibleTrigger>
-    <CollapsibleContent as="section" class="stream-panel" :aria-label="t('实时流')">
-      <header class="flex items-center gap-2">
-        <MonitorPlay :size="16" aria-hidden="true" />
-        <strong class="flex-1">{{ t('实时流') }}</strong>
-        <Button v-if="live && view" size="sm" variant="destructiveOutline" :disabled="closing"
-          :title="view.source === 'observation' ? t('撤销电脑控制授权') : undefined"
-          @click="command({ operation: 'close', id: view.id })">
-          <Square :size="12" />{{ t(view.state === 'connecting' ? '取消' : '停止') }}
-        </Button>
+    <CollapsibleContent
+      as="section"
+      class="stream-panel"
+      :class="{ dragging }"
+      :style="panelStyle"
+      :aria-label="t('实时流')"
+    >
+      <header
+        ref="headerEl"
+        class="panel-header"
+        :title="t('拖动调整位置')"
+        @pointerdown="startDrag"
+        @pointermove="moveDrag"
+        @pointerup="endDrag"
+        @pointercancel="endDrag"
+        @dblclick="resetPosition"
+      >
+        <GripHorizontal :size="14" class="drag-grip" aria-hidden="true" />
+        <MonitorPlay :size="15" :class="{ active: live }" class="shrink-0" aria-hidden="true" />
+        <strong class="shrink-0">{{ t('实时流') }}</strong>
+        <span v-if="live && view?.target.scope" class="target-label truncate" :title="view.target.scope">{{ targetName(view.target) }}</span>
         <CollapsibleTrigger as-child>
-          <Button size="icon" variant="ghost" :aria-label="t('收起实时流')"><ChevronUp :size="16" /></Button>
+          <Button size="icon" variant="ghost" class="ml-auto shrink-0" :aria-label="t('收起实时流')"><ChevronUp :size="16" /></Button>
         </CollapsibleTrigger>
       </header>
 
       <template v-if="view && live">
-        <div class="flex items-center gap-2 text-xs text-muted-foreground">
-          <span class="shrink-0">{{ t(view.source === 'local' ? '本地预览' : 'AI 共驾') }}</span>
-          <span v-if="view.target.scope" class="truncate" :title="view.target.scope">{{ targetName(view.target) }}</span>
+        <div
+          v-if="view.state !== 'no_image'"
+          class="screen"
+          :class="{ interactive: canTogglePlayback, paused: isPaused }"
+          :role="canTogglePlayback ? 'button' : undefined"
+          :tabindex="canTogglePlayback ? 0 : undefined"
+          :aria-label="canTogglePlayback ? t(isPaused ? '点击画面继续播放' : '点击画面暂停播放') : undefined"
+          @click="togglePlayback"
+          @keydown.enter.prevent="togglePlayback"
+          @keydown.space.prevent="togglePlayback"
+        >
+          <canvas
+            ref="canvasEl"
+            v-show="hasFrame && view.state !== 'redacted_suspended'"
+            class="screen-canvas"
+          />
+          <div v-if="isPaused && hasFrame && view.state !== 'redacted_suspended'" class="pause-badge" aria-hidden="true">
+            <Play :size="20" />
+          </div>
+          <ShieldCheck v-else-if="view.state === 'redacted_suspended'" :size="28" aria-hidden="true" />
+          <Play v-else-if="isPaused" :size="28" aria-hidden="true" />
+          <MonitorPlay v-else-if="!hasFrame" :size="28" aria-hidden="true" />
         </div>
-        <div v-if="view.state !== 'no_image'" class="screen">
-          <img v-if="view.jpeg" :src="'data:image/jpeg;base64,' + view.jpeg" :alt="t(view.source === 'observation' ? '最新观察画面' : '实时画面')" draggable="false">
-          <ShieldCheck v-else-if="view.state === 'redacted_suspended'" :size="28" />
-          <MonitorPlay v-else :size="28" />
-        </div>
-        <div role="status" class="flex items-center gap-2 font-medium">
-          <span class="dot" :class="{ ready: view.state === 'ready' || view.state === 'observed' }" />{{ title }}
-          <span v-if="view.state === 'observed'" class="hint">{{ t('AI 获取新画面时自动更新') }}</span>
-          <span v-else-if="view.state === 'takeover_paused'" class="hint">{{ t('松开键鼠 1.5 秒后继续') }}</span>
-          <span v-else-if="view.source === 'agent' && view.state === 'ready'" class="hint">{{ t('移动鼠标接管 · 双按 Esc 急停') }}</span>
-        </div>
+
+        <footer role="status" class="status-bar">
+          <span class="status-main">
+            <span class="dot" :class="{ ready: !isPaused && (view.state === 'ready' || view.state === 'observed') }" />
+            <span class="truncate">{{ title }}</span>
+          </span>
+          <span v-if="footerHint" class="hint">{{ footerHint }}</span>
+        </footer>
+
         <p v-if="view.released && (view.released.keys.length || view.released.buttons.length)">
           {{ t('已释放') }} · {{ [...view.released.keys, ...view.released.buttons].join('、') }}
         </p>
@@ -249,60 +521,28 @@ function confirm(allow: boolean) {
           <strong>{{ view.confirmation.summary }}</strong>
           <p>{{ view.confirmation.reason || view.confirmation.action_id }}</p>
           <div class="flex justify-end gap-2">
-            <Button size="sm" variant="outline" :disabled="busy || closing" @click="confirm(false)">{{ t('拒绝') }}</Button>
-            <Button size="sm" :disabled="busy || closing" @click="confirm(true)">{{ t('仅允许本次') }}</Button>
+            <Button size="sm" variant="outline" :disabled="busy" @click="confirm(false)">{{ t('拒绝') }}</Button>
+            <Button size="sm" :disabled="busy" @click="confirm(true)">{{ t('仅允许本次') }}</Button>
           </div>
         </div>
-        <template v-if="view.state === 'ready' || view.state === 'paused'">
-          <div class="flex flex-wrap items-center gap-3">
-            <label>{{ t('帧率') }}
-              <select :value="view.fps" :disabled="busy || closing || offline || view.state !== 'ready'" @change="configure({ max_fps: Number(($event.target as HTMLSelectElement).value) })">
-                <option v-for="fps in 8" :key="fps" :value="fps">{{ fps }} fps</option>
-              </select>
-            </label>
-            <label>{{ t('画质') }}
-              <select :value="view.quality" :disabled="busy || closing || offline || view.state !== 'ready'" @change="configure({ jpeg_quality: Number(($event.target as HTMLSelectElement).value) })">
-                <option v-for="q in [...new Set([0.4, 0.65, 0.85, view.quality])].sort()" :key="q" :value="q">{{ Math.round(q * 100) }}%</option>
-              </select>
-            </label>
-            <Button class="ml-auto" variant="outline" size="sm" :disabled="busy || closing || offline" @click="configure({ paused: view.state === 'ready' })">
-              <Pause v-if="view.state === 'ready'" :size="14" /><Play v-else :size="14" />{{ t(view.state === 'ready' ? '暂停' : '继续') }}
-            </Button>
-          </div>
-        </template>
       </template>
 
       <template v-else>
-        <div v-if="lastAttempt && ['emergency_stopped', 'scope_invalidated'].includes(lastAttempt.state)" role="status" class="flex items-center gap-2">
-          <Square :size="14" />{{ t(labels[lastAttempt.state]) }}
-          <span v-if="lastAttempt.released" class="hint">{{ [...lastAttempt.released.keys, ...lastAttempt.released.buttons].join('、') }}</span>
+        <div v-if="lastAttempt && ['emergency_stopped', 'scope_invalidated'].includes(lastAttempt.state)" role="status" class="status-bar">
+          <span class="status-main">
+            <Square :size="13" />
+            <span>{{ t(labels[lastAttempt.state]) }}</span>
+          </span>
+          <span v-if="lastAttempt.released && (lastAttempt.released.keys.length || lastAttempt.released.buttons.length)" class="hint">
+            {{ [...lastAttempt.released.keys, ...lastAttempt.released.buttons].join('、') }}
+          </span>
         </div>
-        <p>{{ t('AI 会自动选择任务窗口，手动预览仅用于检查画面。') }}</p>
-        <Button size="sm" variant="outline" :disabled="busy || closing || offline" @click="command({ operation: 'revoke' })">
-          <Square :size="12" />{{ t('撤销电脑控制授权') }}
-        </Button>
-        <Disclosure class="text-muted-foreground" :title="t('高级 · 手动预览')">
-          <div v-if="targets.length" class="flex items-center gap-2">
-            <select v-model="scope" class="min-w-0 flex-1" :aria-label="t('选择窗口或显示器')" :disabled="busy">
-              <option disabled value="">{{ t('选择窗口或显示器') }}</option>
-              <option v-for="item in targets" :key="item.scope" :value="item.scope" :title="item.scope">{{ targetName(item) }}</option>
-            </select>
-            <Button size="icon" variant="ghost" :disabled="busy" :title="t('刷新')" :aria-label="t('刷新')" @click="discover">
-              <RefreshCw :size="15" />
-            </Button>
-            <Button size="sm" :disabled="!scope || busy || closing || offline" @click="start()"><Play :size="14" />{{ t('预览') }}</Button>
-          </div>
-          <div v-else class="flex items-center gap-2">
-            <Button size="sm" variant="outline" :disabled="busy || closing" @click="discover">
-              <Monitor :size="15" />{{ t(busy ? '加载中' : '选择窗口或显示器') }}
-            </Button>
-            <Button v-if="retryTarget" size="sm" class="min-w-0" :disabled="busy || closing || offline" :title="targetName(retryTarget)" @click="start(retryTarget.scope)">
-              <RefreshCw :size="14" /><span class="truncate">{{ t('重试') }} · {{ targetName(retryTarget) }}</span>
-            </Button>
-          </div>
-          <p v-if="scope.startsWith('display:')">{{ t('整屏包含其他窗口和通知') }}</p>
-        </Disclosure>
+        <footer v-else class="status-bar">
+          <span class="empty-text">{{ t('当前暂无 AI 实时画面') }}</span>
+          <span class="hint">{{ t('双按 Esc 急停') }}</span>
+        </footer>
       </template>
+
       <div v-if="offline || failure" role="alert" class="notice" :class="{ privacy: protectedContent && !offline }">
         <LockKeyhole v-if="protectedContent && !offline" :size="15" /><CircleAlert v-else :size="15" />
         {{ offline ? t('无法读取实时流状态') : streamMessage(failure) }}
@@ -314,19 +554,45 @@ function confirm(allow: boolean) {
 <style scoped>
 .stream-panel:not([hidden]) {
   position: fixed; top: 62px; right: var(--qc-gutter); z-index: 80;
-  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
-  width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 80px); overflow: auto;
-  padding: 8px 14px 14px; background: oklch(var(--background)); border: 1px solid oklch(var(--border));
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;
+  width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 80px); overflow: auto;
+  padding: 8px 12px 12px; background: oklch(var(--background)); border: 1px solid oklch(var(--border));
   border-radius: 14px; box-shadow: 0 10px 36px #0002; font-size: 13px; overflow-wrap: anywhere;
+  will-change: transform;
 }
-.hint { margin-inline-start: auto; font-size: 12px; font-weight: 400; color: oklch(var(--muted-foreground)); }
+.stream-panel.dragging { user-select: none; }
+.panel-header {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  cursor: grab; touch-action: none; user-select: none;
+}
+.stream-panel.dragging .panel-header { cursor: grabbing; }
+.drag-grip { flex-shrink: 0; color: oklch(var(--muted-foreground)); opacity: 0.65; }
+.target-label { min-width: 0; font-size: 12px; color: oklch(var(--muted-foreground)); }
+.screen {
+  position: relative; display: grid; place-items: center;
+  background: #141417; color: #aaa; min-height: 140px; border-radius: 8px; overflow: hidden;
+}
+.screen.interactive { cursor: pointer; }
+.screen-canvas {
+  display: block; max-width: 100%; max-height: 44vh; width: auto; height: auto;
+  object-fit: contain; transition: opacity 120ms ease;
+}
+.screen.paused .screen-canvas { opacity: 0.55; }
+.pause-badge {
+  position: absolute; display: grid; place-items: center; width: 42px; height: 42px;
+  border-radius: 999px; background: rgb(0 0 0 / 0.55); color: #fff; pointer-events: none;
+}
+.status-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+  font-size: 12px; line-height: 18px;
+}
+.status-main { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-weight: 500; }
+.empty-text { font-size: 12px; color: oklch(var(--muted-foreground)); }
+.hint { flex-shrink: 0; font-size: 11px; font-weight: 400; color: oklch(var(--muted-foreground)); }
 .notice { display: flex; align-items: center; gap: 6px; font-size: 12px; color: oklch(var(--destructive)); }
 .privacy { color: var(--warning); }
 p { margin: 0; font-size: 12px; color: oklch(var(--muted-foreground)); }
-select { padding: 5px; background: var(--qc-field); border: none; border-radius: 6px; font-size: 12px; }
-.screen { display: grid; place-items: center; background: #141417; color: #aaa; min-height: 140px; border-radius: 8px; overflow: hidden; }
-.screen img { display: block; width: 100%; max-height: 38vh; object-fit: contain; }
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
+.dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
 .ready { background: var(--success); }
 .active { color: var(--success); }
 .confirmation { background: var(--qc-warning-bg); border-radius: 8px; padding: 12px; display: grid; gap: 8px; }

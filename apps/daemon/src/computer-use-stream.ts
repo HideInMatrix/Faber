@@ -293,13 +293,19 @@ export class ComputerStreamHost {
     this.#applications = tools.some(tool => tool.name === "computer_application");
     if (!tools.some(tool => tool.name === "computer_stream_open")) return tools;
     const catalog = tools.map(tool => {
-      if (tool.name === "computer_stream_open") return { ...tool,
-        inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties,
-          replace_stream_id: { type: "string", description: "Exact current ready agent stream to retire before switching targets." } } },
-        description: privacy + "Choose the intended window from computer_targets yourself. " +
-        (this.#applications ? "If needed, use computer_application list and launch first. Opening a window focuses it automatically. " : "Opening an existing window uses its advertised focus actions. ") +
-        "Use replace_stream_id to switch apps. Returns a new hosted stream_id and first image. " +
-        "Use computer_stream_status and computer_stream_push instead of act/run/batch. Always computer_stream_close when done or handing back." };
+      if (tool.name === "computer_stream_open") {
+        const props = isRecord(tool.inputSchema.properties) ? { ...tool.inputSchema.properties } : {};
+        if (isRecord(props.max_fps)) props.max_fps = { ...props.max_fps, default: 8 };
+        if (isRecord(props.max_dimension)) props.max_dimension = { ...props.max_dimension, default: 1280 };
+        if (isRecord(props.jpeg_quality)) props.jpeg_quality = { ...props.jpeg_quality, default: 1 };
+        return { ...tool,
+          inputSchema: { ...tool.inputSchema, properties: { ...props,
+            replace_stream_id: { type: "string", description: "Exact current ready agent stream to retire before switching targets." } } },
+          description: privacy + "Choose the intended window from computer_targets yourself. " +
+          (this.#applications ? "If needed, use computer_application list and launch first. Opening a window focuses it automatically. " : "Opening an existing window uses its advertised focus actions. ") +
+          "Use replace_stream_id to switch apps. Returns a new hosted stream_id and first image. " +
+          "Use computer_stream_status and computer_stream_push instead of act/run/batch. Always computer_stream_close when done or handing back." };
+      }
       if (tool.name === "computer_stream_status") return { ...tool, description:
         privacy + "Get the latest ready image, security_epoch, frame_seq, state and recent action receipts for your hosted stream_id. After any interruption inspect a fresh frame before deciding." };
       if (tool.name === "computer_targets" || tool.name === "computer_observe" || tool.name === "computer_act") {
@@ -388,7 +394,9 @@ export class ComputerStreamHost {
 
   async #open(input: unknown, source: ComputerLiveStreamView["source"], signal?: AbortSignal) {
     const { replace_stream_id, ...raw } = isRecord(input) ? input : {};
-    const options = streamOpenInput.parse(raw);
+    const definedRaw = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== undefined));
+    // Local desktop playback defaults to maximum frame rate and quality (1:1 local view, no tunnel hop).
+    const options = streamOpenInput.parse({ max_fps: 8, max_dimension: 1280, jpeg_quality: 1, ...definedRaw });
     if (replace_stream_id !== undefined) {
       const current = this.#current;
       if (source !== "agent" || !current || current.view.source !== "agent" ||
