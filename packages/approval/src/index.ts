@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 export type ApprovalMode = "safe" | "trusted" | "dangerous";
-export type ComputerPermission = "computer_control" | `computer_display:${string}` | "computer_review";
+export type ComputerPermission = "computer_control";
 export type ApprovalDecision = "deny" | "once" | "session";
 
 export interface ToolExecutionContext {
@@ -101,7 +101,6 @@ export class ApprovalPolicy implements ToolExecutionGate {
     }
     if (decision === "session") {
       const {permission, context} = pending.request;
-      if (permission === "computer_review") return false;
       const grants = permission.startsWith("computer_") ? this.#computerAllowed : this.#sessionAllowed;
       const key = this.#sessionKey(context, permission);
       grants.add(key);
@@ -182,9 +181,7 @@ export class ApprovalPolicy implements ToolExecutionGate {
   }
 
   #reason(permission: ToolApprovalRequest["permission"]): string {
-    if (permission === "computer_control") return "会话授权允许 AI 发现、启动、切换并操作应用窗口。整屏共享需另行授权。";
-    if (permission.startsWith("computer_display:")) return "允许 AI 查看并操作此显示器，画面可能包含其他应用和通知。";
-    if (permission === "computer_review") return "此操作需要单独确认，仅对本次调用生效。";
+    if (permission === "computer_control") return "会话授权允许 AI 发现、启动、切换并操作应用窗口及屏幕。授权后本次会话自动运行，移动鼠标可随时接管，双按 Esc 急停。";
     if (permission === "shell_execute") return "模型请求执行本地 shell 命令。";
     if (permission === "workspace_write") return "模型请求修改 Workspace 文件。";
     return "模型请求执行可访问外部环境的操作。";
@@ -199,7 +196,6 @@ export class ApprovalPolicy implements ToolExecutionGate {
 
   #allowed(permission: ToolApprovalRequest["permission"], context: ToolExecutionContext): boolean {
     if (this.#mode === "dangerous") return true;
-    if (permission === "computer_review") return false;
     if (permission.startsWith("computer_")) return this.#computerAllowed.has(this.#sessionKey(context, permission));
     if (this.#sessionAllowed.has(this.#sessionKey(context, permission))) return true;
     return this.#mode === "trusted" && permission === "workspace_write";

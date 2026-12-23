@@ -105,7 +105,7 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
       <footer class="mt-4 flex justify-end gap-2">
         <Button variant="outline" size="sm" :disabled="permissionResponding" @click="respondPermission('deny')" :aria-label="t('拒绝')"><X :size="15" aria-hidden="true" />{{ t('拒绝') }}</Button>
         <Button variant="outline" size="sm" :disabled="permissionResponding" @click="respondPermission('once')" :aria-label="t('仅允许本次')"><Check :size="15" aria-hidden="true" />{{ t('单次') }}</Button>
-        <Button v-if="activePermissionRequest.permission !== 'computer_review'" size="sm" :disabled="permissionResponding" @click="respondPermission('session')" :aria-label="t('本次客户端会话允许')"><ShieldCheck :size="15" aria-hidden="true" />{{ t('会话') }}</Button>
+        <Button size="sm" :disabled="permissionResponding" @click="respondPermission('session')" :aria-label="t('本次客户端会话允许')"><ShieldCheck :size="15" aria-hidden="true" />{{ t('会话') }}</Button>
       </footer>
     </section>
   </div>
