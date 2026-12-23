@@ -25,12 +25,13 @@ export interface ComputerLiveStreamView extends ComputerPreview {
 
 export interface ComputerObservationView extends ComputerPreview {
   source: "observation";
-  state: "observing" | "observed" | "no_image";
+  state: "observing" | "observed" | "no_image" | "active";
 }
 
 export type ComputerStreamView = ComputerLiveStreamView | ComputerObservationView;
 
 export type ComputerStreamCommand =
+  | { operation: "stop" }
   | { operation: "revoke" }
   | { operation: "open"; scope: string }
   | { operation: "close"; id: string }

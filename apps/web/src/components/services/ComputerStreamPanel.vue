@@ -9,7 +9,7 @@ import { t } from '@/composables/useLocale'
 import { streamMessage, streamPrivacyActive, targetName } from '@/lib/computer-stream'
 
 const labels: Record<ComputerStreamView['state'], string> = {
-  observing: 'AI 操作中', observed: '最新观察画面', no_image: '本次操作未返回画面',
+  observing: 'AI 操作中', observed: '最新观察画面', no_image: '本次操作未返回画面', active: '桌面操控中',
   connecting: '连接中', ready: '实时画面', paused: '已暂停', awaiting_frame: '等待画面',
   takeover_paused: '已接管', redacted_suspended: '已暂停，等待安全输入结束或桌面解锁', confirm_required: '待确认',
   emergency_stopped: '已急停', scope_invalidated: '目标窗口或显示器已失效', closed: '已停止',
@@ -45,8 +45,10 @@ const canTogglePlayback = computed(() =>
   live.value
   && view.value?.state !== 'redacted_suspended'
   && view.value?.state !== 'no_image'
+  && view.value?.state !== 'active'
   && (hasFrame.value || view.value?.state === 'paused'),
 )
+const stopLabel = computed(() => t(view.value?.source === 'local' ? '停止预览' : '退出操控'))
 const footerHint = computed(() => {
   if (!live.value || !view.value) return ''
   if (view.value.state === 'takeover_paused') return t('松开 1.5 秒后继续 · 双按 Esc 急停')
@@ -353,13 +355,23 @@ async function run(work: () => Promise<unknown>) {
 }
 
 function command(input: ComputerStreamCommand) {
-  if (input.operation === 'close' || input.operation === 'revoke') {
+  if (input.operation === 'close' || input.operation === 'revoke' || input.operation === 'stop') {
     playbackPaused.value = false
     clearPreview()
   }
   void run(async () => {
     await desktopApi.controlComputerStream(input)
   })
+}
+
+function stopControl() {
+  const current = view.value
+  if (!current || !live.value || offline.value || busy.value) return
+  if (current.source === 'local') {
+    command({ operation: 'close', id: current.id })
+    return
+  }
+  command({ operation: 'stop' })
 }
 
 function togglePlayback() {
@@ -390,15 +402,17 @@ function onKeyDown(event: KeyboardEvent) {
     escapeReleased = false
     const current = view.value
     if (!current) return
-    if (current.source === 'observation') {
-      command({ operation: 'revoke' })
+    if (current.source === 'local') {
+      command({ operation: 'close', id: current.id })
+    } else if (current.source === 'observation') {
+      command({ operation: 'stop' })
     } else {
       // Native CoDriveGate handles global double-Esc emergency_stop; fallback only if still live.
       const streamId = current.id
       window.clearTimeout(escapeFallbackTimer)
       escapeFallbackTimer = window.setTimeout(() => {
         if (!disposed && view.value?.id === streamId && isLiveView(view.value)) {
-          command({ operation: 'revoke' })
+          command({ operation: 'stop' })
         }
       }, 350)
     }
@@ -476,39 +490,51 @@ onBeforeUnmount(() => {
         <MonitorPlay :size="15" :class="{ active: live }" class="shrink-0" aria-hidden="true" />
         <strong class="shrink-0">{{ t('实时流') }}</strong>
         <span v-if="live && view?.target.scope" class="target-label truncate" :title="view.target.scope">{{ targetName(view.target) }}</span>
-        <CollapsibleTrigger as-child>
-          <Button size="icon" variant="ghost" class="ml-auto shrink-0" :aria-label="t('收起实时流')"><ChevronUp :size="16" /></Button>
-        </CollapsibleTrigger>
+        <div class="ml-auto flex shrink-0 items-center gap-1">
+          <Button
+            v-if="live"
+            size="sm"
+            variant="outline"
+            class="h-7 gap-1 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+            :disabled="busy || offline"
+            :aria-label="stopLabel"
+            @click="stopControl"
+          >
+            <Square :size="11" aria-hidden="true" />
+            <span>{{ stopLabel }}</span>
+          </Button>
+          <CollapsibleTrigger as-child>
+            <Button size="icon" variant="ghost" class="shrink-0" :aria-label="t('收起实时流')"><ChevronUp :size="16" /></Button>
+          </CollapsibleTrigger>
+        </div>
       </header>
 
-      <template v-if="view && live">
-        <div
-          v-if="view.state !== 'no_image'"
-          class="screen"
-          :class="{ interactive: canTogglePlayback, paused: isPaused }"
-          :role="canTogglePlayback ? 'button' : undefined"
-          :tabindex="canTogglePlayback ? 0 : undefined"
-          :aria-label="canTogglePlayback ? t(isPaused ? '点击画面继续播放' : '点击画面暂停播放') : undefined"
-          @click="togglePlayback"
-          @keydown.enter.prevent="togglePlayback"
-          @keydown.space.prevent="togglePlayback"
-        >
-          <canvas
-            ref="canvasEl"
-            v-show="hasFrame && view.state !== 'redacted_suspended'"
-            class="screen-canvas"
-          />
-          <div v-if="isPaused && hasFrame && view.state !== 'redacted_suspended'" class="pause-badge" aria-hidden="true">
-            <Play :size="20" />
-          </div>
-          <ShieldCheck v-else-if="view.state === 'redacted_suspended'" :size="28" aria-hidden="true" />
-          <Play v-else-if="isPaused" :size="28" aria-hidden="true" />
-          <MonitorPlay v-else-if="!hasFrame" :size="28" aria-hidden="true" />
+      <div
+        class="screen"
+        :class="{ interactive: canTogglePlayback, paused: isPaused }"
+        :role="canTogglePlayback ? 'button' : undefined"
+        :tabindex="canTogglePlayback ? 0 : undefined"
+        :aria-label="canTogglePlayback ? t(isPaused ? '点击画面继续播放' : '点击画面暂停播放') : undefined"
+        @click="togglePlayback"
+        @keydown.enter.prevent="togglePlayback"
+        @keydown.space.prevent="togglePlayback"
+      >
+        <canvas
+          ref="canvasEl"
+          v-show="live && hasFrame && view?.state !== 'redacted_suspended'"
+          class="screen-canvas"
+        />
+        <div v-if="live && isPaused && hasFrame && view?.state !== 'redacted_suspended'" class="pause-badge" aria-hidden="true">
+          <Play :size="20" />
         </div>
+        <ShieldCheck v-else-if="live && view?.state === 'redacted_suspended'" :size="28" aria-hidden="true" />
+        <Play v-else-if="live && isPaused" :size="28" aria-hidden="true" />
+      </div>
 
+      <template v-if="view && live">
         <footer role="status" class="status-bar">
           <span class="status-main">
-            <span class="dot" :class="{ ready: !isPaused && (view.state === 'ready' || view.state === 'observed') }" />
+            <span class="dot" :class="{ ready: !isPaused && (view.state === 'ready' || view.state === 'observed' || view.state === 'active') }" />
             <span class="truncate">{{ title }}</span>
           </span>
           <span v-if="footerHint" class="hint">{{ footerHint }}</span>
@@ -570,7 +596,7 @@ onBeforeUnmount(() => {
 .target-label { min-width: 0; font-size: 12px; color: oklch(var(--muted-foreground)); }
 .screen {
   position: relative; display: grid; place-items: center;
-  background: #141417; color: #aaa; min-height: 140px; border-radius: 8px; overflow: hidden;
+  background: #000; color: #aaa; min-height: 160px; border-radius: 8px; overflow: hidden;
 }
 .screen.interactive { cursor: pointer; }
 .screen-canvas {

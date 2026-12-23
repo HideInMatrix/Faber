@@ -71,7 +71,7 @@ async function request<T>(method: string, args: unknown[], signal?: AbortSignal)
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(request),
-      keepalive: method === 'control_computer_stream' && (args[0] as ComputerStreamCommand)?.operation === 'close',
+      keepalive: method === 'control_computer_stream' && ['close', 'stop'].includes((args[0] as ComputerStreamCommand)?.operation),
       signal: requestSignal,
     })
     if (!response.ok) {

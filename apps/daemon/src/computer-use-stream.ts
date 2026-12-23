@@ -72,7 +72,7 @@ class LiveStream {
 
   constructor(readonly upstream: Call, options: OpenOptions, source: ComputerLiveStreamView["source"],
     discover: (scope: string, signal: AbortSignal) => Promise<ComputerStreamTarget>,
-    readonly revoke: () => void) {
+    readonly onEnd: (reason: "emergency_stopped" | "scope_invalidated" | "closed") => void) {
     this.view = { id: randomUUID(), target: { scope: options.scope, label: "" }, source,
       state: "connecting", fps: options.max_fps, quality: options.jpeg_quality };
     this.#opening = this.#connect(options, discover);
@@ -144,13 +144,13 @@ class LiveStream {
       this.view.released = { keys: event.unwound_keys, buttons: event.unwound_buttons };
     }
     if (event.type === "emergency_stopped" || event.type === "scope_invalidated") {
-      if (event.type === "emergency_stopped") this.revoke();
+      this.onEnd(event.type);
       this.view.state = event.type;
       void this.close();
       return;
     }
     if (event.type === "closed") {
-      this.revoke();
+      this.onEnd("closed");
       // Socket errors can contain the local path. Keep protocol diagnostics only.
       const reason = event.error?.message;
       const safe = ["Stream authentication timeout", "Stream backpressure", "Invalid stream data"];
@@ -222,6 +222,7 @@ class LiveStream {
 export class ComputerStreamHost {
   #current?: LiveStream;
   #preview: ComputerObservationView | undefined;
+  #desktopControl: { id: string; target: ComputerStreamTarget } | undefined;
   #expiry: NodeJS.Timeout | undefined;
   #operations = 0;
   #disposed = false;
@@ -229,11 +230,27 @@ export class ComputerStreamHost {
   #lifetime = new AbortController();
   constructor(readonly upstream: Call, readonly enabled: () => boolean, readonly onRevoke: () => void = () => {}) {}
 
-  #revoke() {
+  #abortInFlight() {
     this.#clearPreview();
     this.#lifetime.abort();
     this.#lifetime = new AbortController();
+  }
+
+  #revoke() {
+    this.#abortInFlight();
     this.onRevoke();
+  }
+
+  async #endDesktopSession(strict = false): Promise<void> {
+    const hadControl = !!this.#desktopControl;
+    this.#desktopControl = undefined;
+    if (!strict && !hadControl) return;
+    try {
+      const response = await this.upstream("computer_session", { operation: "end" }, AbortSignal.timeout(2500));
+      if (strict) output(response);
+    } catch (error) {
+      if (strict) throw error;
+    }
   }
 
   // Unified session-level computer control grant owned exclusively by Faber.
@@ -254,6 +271,16 @@ export class ComputerStreamHost {
     return this.#preview = { id, frame, source: "observation", state: "observing", target: { scope: "", label: "" } };
   }
 
+  #trackDesktopControl(args: Record<string, unknown>, observation: unknown, meta: unknown, previewId?: string) {
+    if (args.adapter === "browser" || !isRecord(meta)) return;
+    if (meta.adapter === "browser" || typeof meta.control_session_id !== "string" || !meta.control_session_id) return;
+    if (typeof meta.target !== "string" || !/^(pid:\d+(\/window:\d+)?|display:\d+)$/.test(meta.target)) return;
+    const appState = isRecord(observation) && isRecord(observation.app_state) ? observation.app_state : undefined;
+    const label = typeof appState?.name === "string" ? appState.name.slice(0, 180) : "";
+    const id = previewId ?? this.#desktopControl?.id ?? randomUUID();
+    this.#desktopControl = { id, target: { scope: meta.target, label } };
+  }
+
   // Mirror only the last picture already returned to the agent. A second
   // observation would invalidate the agent's current observation ID.
   #showPreview(view: ComputerObservationView, response: CallToolResult, meta: unknown) {
@@ -265,7 +292,19 @@ export class ComputerStreamHost {
       view.jpeg = image.data;
       view.state = "observed";
     } else view.state = "no_image";
-    this.#expiry = setTimeout(() => this.#clearPreview(), 30_000).unref();
+    this.#expiry = setTimeout(() => {
+      if (this.#desktopControl && this.#preview === view) {
+        this.#preview = {
+          id: view.id,
+          frame: (view.frame ?? 0) + 1,
+          source: "observation",
+          state: "active",
+          target: this.#desktopControl.target,
+        };
+      } else {
+        this.#clearPreview();
+      }
+    }, 30_000).unref();
   }
 
   async #forward(name: string, args: Record<string, unknown>, signal: AbortSignal) {
@@ -276,8 +315,12 @@ export class ComputerStreamHost {
       signal.throwIfAborted();
       if (response.isError) return response;
       const data = response.structuredContent?.result;
+      if (name === "computer_session" && args.operation === "status" && !args.adapter && isRecord(data) && data.active === false) {
+        this.#desktopControl = undefined;
+      }
       const observation = isRecord(data) && name !== "computer_observe" ? data.observation : data;
       const meta = isRecord(observation) ? observation.meta : undefined;
+      this.#trackDesktopControl(args, observation, meta, view?.id);
       // A newer call, stream switch or revocation invalidates the pending view.
       if (view && view === this.#preview) {
         const pictures = name === "computer_run" && isRecord(data) ? data.image_observations : undefined;
@@ -341,6 +384,10 @@ export class ComputerStreamHost {
     if (this.#preview) {
       const { jpeg, ...view } = this.#preview;
       return preview && jpeg && after !== `${view.id}:${view.frame}` ? { ...view, jpeg } : view;
+    }
+    if (this.#current?.active) return this.#current.snapshot(preview, after);
+    if (this.#desktopControl) {
+      return { id: this.#desktopControl.id, source: "observation" as const, state: "active" as const, target: this.#desktopControl.target };
     }
     return this.#current?.snapshot(preview, after) ?? null;
   }
@@ -431,18 +478,34 @@ export class ComputerStreamHost {
           throw new Error("WINDOW_FOCUS_REQUIRED");
       }
       return target;
-    }, () => this.#revoke());
+    }, reason => {
+      if (source !== "agent") return;
+      if (reason === "emergency_stopped" || reason === "closed") this.#abortInFlight();
+      void this.#endDesktopSession();
+    });
     await stream.ready(signal);
+    if (source === "agent") {
+      this.#desktopControl = { id: stream.view.id, target: stream.view.target };
+    }
     return stream;
   }
 
   async command(input: unknown) {
     if (!isRecord(input)) throw new Error("Invalid stream command");
+    if (input.operation === "stop") {
+      this.#abortInFlight();
+      const stream = this.#current;
+      const wasLocalActive = stream?.view.source === "local" && stream.active;
+      if (stream?.active) await stream.close();
+      if (wasLocalActive) return;
+      await this.#endDesktopSession(true);
+      return;
+    }
     if (input.operation === "revoke" || (input.operation === "close" && this.#preview && input.id === this.#preview.id)) {
       this.#revoke();
       if (this.#current?.view.source === "local" && this.#current.active) return;
       await this.#current?.close();
-      output(await this.upstream("computer_session", {operation:"end"}));
+      await this.#endDesktopSession(true);
       return;
     }
     if (input.operation === "open") {
@@ -452,8 +515,10 @@ export class ComputerStreamHost {
     const stream = this.#current;
     if (this.#preview || !stream || stream.view.id !== input.id) throw new Error("Stream changed");
     if (input.operation === "close") {
-      if (stream.view.source === "agent") this.#revoke();
+      const wasAgent = stream.view.source === "agent";
+      if (wasAgent) this.#revoke();
       await stream.close();
+      if (wasAgent) await this.#endDesktopSession();
     }
     else stream.control(input);
   }
@@ -466,7 +531,10 @@ export class ComputerStreamHost {
     const stream = this.#current;
     if (name.startsWith("computer_stream_")) {
       if (!stream || stream.view.source !== "agent" || stream.view.id !== args.stream_id) throw new Error("Unknown hosted stream");
-      if (name === "computer_stream_close") await stream.close();
+      if (name === "computer_stream_close") {
+        await stream.close();
+        await this.#endDesktopSession();
+      }
       else if (name === "computer_stream_push") {
         if (!this.enabled() || !stream.active || !stream.session) throw new Error("Stream closed");
         const { stream_id, requires_confirm: _ignored, ...action } = args;
@@ -490,7 +558,10 @@ export class ComputerStreamHost {
         }
         await stream?.close();
         const ended = await this.upstream(name, args, signal);
-        if (!ended.isError) this.#revoke();
+        if (!ended.isError) {
+          this.#desktopControl = undefined;
+          this.#revoke();
+        }
         return ended;
       } finally { this.#operations--; }
     }
@@ -506,9 +577,10 @@ export class ComputerStreamHost {
     } finally { this.#operations--; }
   }
 
-  async disconnect() { this.#revoke(); await this.#current?.close("Computer Use disconnected"); }
+  async disconnect() { this.#desktopControl = undefined; this.#revoke(); await this.#current?.close("Computer Use disconnected"); }
   async dispose() {
     this.#disposed = true;
+    this.#desktopControl = undefined;
     this.#revoke();
     await this.#current?.close();
   }
