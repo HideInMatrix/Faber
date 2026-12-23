@@ -176,6 +176,9 @@ export const desktopApi = {
   async showPermissionPrompt(): Promise<void> {
     if (isTauri()) await invoke('show_permission_prompt')
   },
+  async clearPermissionPrompt(): Promise<void> {
+    if (isTauri()) await invoke('clear_permission_prompt')
+  },
   async chooseWorkspace(initial = ''): Promise<string> {
     if (!isTauri()) return call<string>('choose_workspace', initial)
     const selected = await open({ directory: true, multiple: false, ...(initial ? { defaultPath: initial } : {}) })

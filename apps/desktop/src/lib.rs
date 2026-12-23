@@ -36,10 +36,17 @@ fn desktop_service_error(state: tauri::State<'_, ServiceChild>) -> Option<String
 
 #[tauri::command]
 fn show_permission_prompt(window: tauri::WebviewWindow) -> Result<(), String> {
-  window.show().map_err(|error| error.to_string())?;
-  window.unminimize().map_err(|error| error.to_string())?;
-  window.request_user_attention(Some(tauri::UserAttentionType::Critical)).map_err(|error| error.to_string())?;
-  window.set_focus().map_err(|error| error.to_string())
+  let _ = window.show();
+  let _ = window.unminimize();
+  let _ = window.set_always_on_top(true);
+  let focus_result = window.set_focus();
+  let _ = window.request_user_attention(Some(tauri::UserAttentionType::Critical));
+  focus_result.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn clear_permission_prompt(window: tauri::WebviewWindow) -> Result<(), String> {
+  window.set_always_on_top(false).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -77,7 +84,7 @@ pub fn run() {
     .plugin(tauri_plugin_shell::init())
     .plugin(tauri_plugin_updater::Builder::new().build())
     .plugin(tauri_plugin_process::init())
-    .invoke_handler(tauri::generate_handler![desktop_service_error, show_permission_prompt, runtime_saved_secrets, open_authorization_url, open_computer_use_settings,
+    .invoke_handler(tauri::generate_handler![desktop_service_error, show_permission_prompt, clear_permission_prompt, runtime_saved_secrets, open_authorization_url, open_computer_use_settings,
       update_preferences::get_update_preferences, update_preferences::save_update_preferences, update_preferences::check_update_with_prefix])
     .setup(|app| {
       let service = Arc::new(Mutex::new(ServiceState::default()));

@@ -47,7 +47,12 @@ function createPermissionActions(state: ReturnType<typeof createPermissionState>
           toast.error(t("有工具请求等待批准，但窗口提醒失败；请在当前弹窗确认。"), { id: 'permission-attention' })
         }
       }
-      if (!requestId) notifiedRequestId = ''
+      if (!requestId) {
+        if (notifiedRequestId) {
+          notifiedRequestId = ''
+          void desktopApi.clearPermissionPrompt().catch(() => {})
+        }
+      }
     } catch (error) {
       failures += 1
       if (surfaceError || (wasReachable && failures === 3)) {
