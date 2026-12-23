@@ -90,9 +90,13 @@ function npmEntries(files, root) {
 /** Vite records modules actually used, not the npm dev/runtime flag. The
  * artifact carries notices too, so native jobs reuse the SAME frontend proof. */
 export function webDependencyNotices(root) {
-  return { name: 'micromatrix-web-notices', generateBundle() {
+  return { name: 'micromatrix-web-notices', generateBundle(options) {
     const modules = [...this.getModuleIds()].map(id => id.split('?')[0]).filter(id => path.isAbsolute(id) && existsSync(id))
-    this.emitFile({ type: 'asset', fileName: 'third-party-notices.json', source: JSON.stringify({ schema: 1, packages: npmEntries(modules, root) }, null, 2) + '\n' })
+    // authorize.js is a second build into the same dist: keep the app's entries.
+    const file = path.join(options.dir, 'third-party-notices.json')
+    const previous = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).packages : []
+    const packages = [...new Map([...previous, ...npmEntries(modules, root)].map(p => [`${p.name}@${p.version}`, p])).values()]
+    this.emitFile({ type: 'asset', fileName: 'third-party-notices.json', source: JSON.stringify({ schema: 1, packages }, null, 2) + '\n' })
   } }
 }
 /** Ship complete texts once. The manifest keeps provenance/hashes and exact

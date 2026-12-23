@@ -44,6 +44,7 @@ export interface LocalOAuthOptions {
   readonly tokenStore?: OAuthTokenStore;
   readonly onEvent?: (event: OAuthAuditEvent) => void;
   readonly publicOrigin?: string;
+  readonly pageScript?: string | undefined;
   readonly limits?: { readonly requestsPerMinute?: number; readonly loginAttemptsPerMinute?: number; readonly maxStateEntries?: number };
   readonly password: string | undefined;
   readonly staticBearerToken: string | undefined;

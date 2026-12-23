@@ -1,3 +1,4 @@
+import { authorizeScript } from "@micromatrix/web-assets";
 import {getBrowserExtensionStatus,prepareHostedBrowserExtension,extensionBrowser} from "./browser-extension.js";
 import { stat } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
@@ -1081,6 +1082,7 @@ export class RuntimeSupervisor implements RuntimeControl {
   #createService(config: DaemonConfig, registry: PluginRegistry): McpHttpService {
     const authorization = new LocalOAuthServer({
       password: config.oauthPassword,
+      pageScript: authorizeScript,
       staticBearerToken: config.authToken,
       registeredClients: this.#oauthClients,
       tokenStore: this.#oauthTokens,

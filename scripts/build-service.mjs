@@ -36,6 +36,7 @@ if (!prebuiltWeb) {
     cwd: root,
     stdio: 'inherit',
   })
+  execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--config', 'apps/web/vite.authorize.config.ts'], { cwd: root, stdio: 'inherit' })
 }
 
 const contentTypes = {
@@ -90,7 +91,7 @@ const result = await build({
       buildApi.onResolve({ filter: /^@micromatrix\/web-assets$/ }, () => ({ path: 'embedded-web-assets', namespace: 'micromatrix' }))
       buildApi.onLoad({ filter: /.*/, namespace: 'micromatrix' }, () => ({
         loader: 'js',
-        contents: `export const webAssets = ${JSON.stringify(assets)};`,
+        contents: `export const webAssets = ${JSON.stringify(assets)};\nexport const authorizeScript = ${JSON.stringify(Buffer.from(assets['/authorize.js'].bodyBase64, 'base64').toString('utf8'))};`,
       }))
     },
   }],

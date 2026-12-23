@@ -62,7 +62,7 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
     </main>
   </div>
 
-  <Toaster position="top-right" rich-colors close-button />
+  <Toaster position="top-center" :duration="4000" rich-colors close-button />
 
   <div
     v-if="activePermissionRequest"

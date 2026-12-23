@@ -233,7 +233,7 @@ export class LocalOAuthServer implements McpAuthorization {
   async #route(request: IncomingMessage, response: ServerResponse, url: URL): Promise<boolean> {
     if (!this.oauthEnabled) return false;
     const path = url.pathname;
-    const known = ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration", "/authorize", "/token", "/revoke", "/register"].includes(path);
+    const known = ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration", "/authorize", "/authorize/app.js", "/token", "/revoke", "/register"].includes(path);
     if (!known) return false;
     this.#prune();
     if (!this.#allowRequest(request, response, path === "/authorize" && request.method === "POST")) return true;
@@ -247,6 +247,12 @@ export class LocalOAuthServer implements McpAuthorization {
     }
     if (path === "/register" && request.method === "POST" && this.#protocols.canRegister) {
       await this.#register(request, response);
+      return true;
+    }
+    if (path === "/authorize/app.js" && request.method === "GET") {
+      const script = this.#options.pageScript;
+      response.writeHead(script ? 200 : 404, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+      response.end(script);
       return true;
     }
     if (path === "/authorize" && (request.method === "GET" || request.method === "POST")) {
@@ -336,7 +342,9 @@ export class LocalOAuthServer implements McpAuthorization {
     }
     if (request.method === "GET") {
       const targetResource = normalizeResource(params.get("resource") ?? `${issuer}/mcp`);
-      response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
+        // 不设 form-action：它会拦截授权后跳回客户端的重定向。
+        "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'" });
       response.end(renderAuthorizePage({
         action: `${url.pathname}${url.search}`,
         clientName: client.client_name ?? client.client_id,
