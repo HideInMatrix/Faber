@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Select } from '@/components/ui/select'
 import Disclosure from '@/components/ui/workbench/Disclosure.vue'
 import { t } from '../../composables/useLocale'
 
@@ -44,10 +45,6 @@ const singleNetworkSecret = computed(() => networkOptions.value.length === 1 && 
 
 function secretConfigured(key: string) {
   return draft.value.network.configured_secrets.includes(key)
-}
-
-function updateNetworkChoice(key: string, event: Event) {
-  draft.value.network.options[key] = (event.target as HTMLSelectElement).value
 }
 
 // Use the emitted new value: a forwarded native input listener can run before
@@ -153,17 +150,20 @@ function onProjectMemoryChange(event: Event) {
         <h2 class="qc-section-title qc-rule-head">{{ t('网络与认证') }}</h2>
         <FormGrid>
           <FormField :label="t('网络方案')" :span="transportOption ? '1' : '2'">
-            <select v-model="draft.network.provider" :disabled="locked">
-              <option v-for="provider in networkProviders" :key="provider.key" :value="provider.key">
-                {{ t(provider.label) }}
-              </option>
-            </select>
+            <Select
+              v-model="draft.network.provider"
+              :disabled="locked"
+              :options="networkProviders.map(item => ({ value: item.key, label: t(item.label) }))"
+            />
           </FormField>
 
           <FormField v-if="transportOption" :label="t(transportOption.label)">
-            <select :value="draft.network.options[transportOption.key] || transportOption.default_value" :disabled="locked" @change="updateNetworkChoice(transportOption.key, $event)">
-              <option v-for="choice in transportOption.choices" :key="choice.value" :value="choice.value">{{ t(choice.label) }}</option>
-            </select>
+            <Select
+              :model-value="draft.network.options[transportOption.key] || transportOption.default_value"
+              :disabled="locked"
+              @update:model-value="draft.network.options[transportOption.key] = $event"
+              :options="(transportOption.choices ?? []).map(item => ({ value: item.value, label: t(item.label) }))"
+            />
           </FormField>
           <FormField :label="t('公网域名')" span="2">
             <input
@@ -200,16 +200,12 @@ function onProjectMemoryChange(event: Event) {
                   ><RotateCcw v-if="draft.network.secret_actions[field.key] === 'clear'" :size="15" /><Trash2 v-else :size="15" /></InputGroupButton>
                 </InputGroup>
               </div>
-              <select
-                v-else-if="field.choices"
-                :value="draft.network.options[field.key] || field.default_value"
+              <Select
+                v-else-if="field.choices" :model-value="draft.network.options[field.key] || field.default_value"
                 :disabled="locked"
-                @change="updateNetworkChoice(field.key, $event)"
-              >
-                <option v-for="choice in field.choices" :key="choice.value" :value="choice.value">
-                  {{ t(choice.label) }}
-                </option>
-              </select>
+                @update:model-value="draft.network.options[field.key] = $event"
+                :options="field.choices.map(item => ({ value: item.value, label: t(item.label) }))"
+              />
               <input
                 v-else
                 v-model.trim="draft.network.options[field.key]"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Select } from '@/components/ui/select'
 import Disclosure from '@/components/ui/workbench/Disclosure.vue'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Copy, Ellipsis, Globe, LockKeyhole, Monitor, Package, Power, Puzzle, RefreshCw, Save, ShieldCheck } from '@lucide/vue'
@@ -204,18 +205,28 @@ defineExpose({ refresh: () => action(refresh) })
         <div class="browser-settings space-y-3">
           <div class="fields">
             <FormField :label="t('连接方式')">
-              <select v-model="browserMode" :disabled="locked" @change="changeBrowserMode">
-                <option value="extension">{{ t('当前浏览器（扩展）') }}</option>
-                <option value="managed">{{ t('独立窗口') }}</option>
-                <option value="attach">{{ t('连接 CDP') }}</option>
-              </select>
+              <Select
+                v-model="browserMode"
+                :disabled="locked"
+                @update:model-value="changeBrowserMode"
+                :options="[
+                  { value: 'extension', label: t('当前浏览器（扩展）') },
+                  { value: 'managed', label: t('独立窗口') },
+                  { value: 'attach', label: t('连接 CDP') },
+                ]"
+              />
             </FormField>
             <FormField v-if="browserMode !== 'attach'" :label="t('浏览器')">
-              <select v-model="browserChannel" :disabled="locked" @change="changeBrowserMode">
-                <option value="chrome">Google Chrome</option>
-                <option value="msedge">Microsoft Edge</option>
-                <option v-if="browserMode === 'managed'" value="chromium">{{ t('Chromium（需安装）') }}</option>
-              </select>
+              <Select
+                v-model="browserChannel"
+                :disabled="locked"
+                @update:model-value="changeBrowserMode"
+                :options="[
+                  { value: 'chrome', label: 'Google Chrome' },
+                  { value: 'msedge', label: 'Microsoft Edge' },
+                  ...(browserMode === 'managed' ? [{ value: 'chromium' as const, label: t('Chromium（需安装）') }] : []),
+                ]"
+              />
             </FormField>
             <FormField v-else :label="t('CDP 地址')">
               <input id="computer-browser-endpoint" v-model="browserEndpoint" :disabled="locked" placeholder="ws://127.0.0.1:9222/…" @input="browserDirty = true" />

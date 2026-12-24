@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Select } from '@/components/ui/select'
 import Disclosure from '@/components/ui/workbench/Disclosure.vue'
 import { Activity } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
@@ -155,14 +156,42 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
       <h3 class="mb-3 text-sm font-semibold">{{ t('基本信息') }}</h3>
       <FormGrid>
         <FormField :label="t('名称')" span="2"><input v-model="draft.name" :placeholder="t('文档服务')" type="text" /></FormField>
-        <FormField :label="t('启动方式')" span="2"><select v-model="draft.startup"><option value="on_demand">{{ t('按需启动') }}</option><option value="on_start">{{ t('随 Runtime 启动') }}</option></select><p class="mt-1 text-xs text-muted-foreground">{{ t('按需启动时，AI 先搜索能力，再连接所需服务；搜索本身不会启动服务。') }}</p></FormField>
+        <FormField :label="t('启动方式')" span="2">
+          <Select
+            v-model="draft.startup"
+            :options="[
+              { value: 'on_demand', label: t('按需启动') },
+              { value: 'on_start', label: t('随 Runtime 启动') },
+            ]"
+          />
+          <p class="mt-1 text-xs text-muted-foreground">{{ t('按需启动时，AI 先搜索能力，再连接所需服务；搜索本身不会启动服务。') }}</p>
+        </FormField>
         <FormField :label="t('用途说明（可选）')" span="2"><textarea v-model="draft.description" maxlength="2048" :placeholder="t('例如：读取 Figma 设计稿、导出图片。首次连接前也能按用途搜索到服务。')" class="min-h-16" /></FormField>
       </FormGrid>
       <h3 class="mb-3 mt-6 border-t border-border pt-4 text-sm font-semibold">{{ t('连接设置') }}</h3>
       <FormGrid>
-        <FormField :label="t('传输')" :span="remote ? '1' : '2'"><select v-model="draft.transport"><option value="http">Streamable HTTP</option><option value="sse">{{ t('HTTP + SSE（旧版）') }}</option><option value="stdio">{{ t('stdio · 本地子进程') }}</option></select></FormField>
+        <FormField :label="t('传输')" :span="remote ? '1' : '2'">
+          <Select
+            v-model="draft.transport"
+            :options="[
+              { value: 'http', label: 'Streamable HTTP' },
+              { value: 'sse', label: t('HTTP + SSE（旧版）') },
+              { value: 'stdio', label: t('stdio · 本地子进程') },
+            ]"
+          />
+        </FormField>
         <template v-if="remote">
-          <FormField :label="t('认证')"><select v-model="draft.auth"><option value="none">{{ t('无认证') }}</option><option value="bearer">Bearer Token</option><option value="api_key">API Key</option><option value="oauth">{{ t('OAuth 浏览器授权') }}</option></select></FormField>
+          <FormField :label="t('认证')">
+            <Select
+              v-model="draft.auth"
+              :options="[
+                { value: 'none', label: t('无认证') },
+                { value: 'bearer', label: 'Bearer Token' },
+                { value: 'api_key', label: 'API Key' },
+                { value: 'oauth', label: t('OAuth 浏览器授权') },
+              ]"
+            />
+          </FormField>
           <FormField :label="t('MCP 地址')" span="2"><input v-model="draft.url" type="text" placeholder="https://example.com/mcp" /></FormField>
           <FormField v-if="draft.auth === 'api_key'" :label="t('密钥 Header 名称')" span="2"><input v-model="draft.apiKeyHeader" type="text" placeholder="X-API-Key" /></FormField>
           <FormField v-if="draft.auth === 'bearer' || draft.auth === 'api_key'" :label="draft.auth === 'bearer' ? 'Token' : 'API Key'" span="2">
@@ -176,7 +205,17 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
                 <FormField :label="'Client Secret ' + t('（可选）')" span="2"><InputGroup><InputGroupInput v-model="clientSecret" type="text" autocomplete="off" @update:model-value="secretCleared = false" /><InputGroupButton :aria-label="t('清除')" @click="clientSecret = ''; secretCleared = true"><Trash2 :size="15" /></InputGroupButton></InputGroup></FormField>
                 <FormField :label="t('OAuth 回调地址（可选）')" span="2"><input v-model="draft.oauthRedirectUri" type="text" placeholder="http://127.0.0.1:18456/oauth/callback" /></FormField>
                 <FormField :label="t('授权范围（可选）')"><input v-model="draft.oauthScopes" type="text" placeholder="files:read" /></FormField>
-                <FormField :label="t('客户端认证方式')"><select v-model="draft.oauthTokenAuthMethod"><option value="auto">{{ t('自动选择') }}</option><option value="none">none</option><option value="client_secret_basic">client_secret_basic</option><option value="client_secret_post">client_secret_post</option></select></FormField>
+                <FormField :label="t('客户端认证方式')">
+                  <Select
+                    v-model="draft.oauthTokenAuthMethod"
+                    :options="[
+                      { value: 'auto', label: t('自动选择') },
+                      { value: 'none', label: 'none' },
+                      { value: 'client_secret_basic', label: 'client_secret_basic' },
+                      { value: 'client_secret_post', label: 'client_secret_post' },
+                    ]"
+                  />
+                </FormField>
                 <FormField :label="t('CIMD 文档 URL（可选）')" span="2"><input v-model="draft.clientMetadataUrl" type="text" placeholder="https://your-domain.example/oauth/client.json" /></FormField>
               </FormGrid>
             </Disclosure>

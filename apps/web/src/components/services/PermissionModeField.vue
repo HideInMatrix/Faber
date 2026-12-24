@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Select } from '@/components/ui/select'
 import { t } from '../../composables/useLocale'
 
 import { FormField } from '@/components/ui/form'
@@ -32,10 +33,10 @@ const options: Array<{
 
 <template>
   <FormField :label="t('权限模式')">
-    <select v-model="mode" :disabled="disabled">
-      <option v-for="option in options" :key="option.value" :value="option.value">
-        {{ t(option.label) }}
-      </option>
-    </select>
+    <Select
+      v-model="mode"
+      :disabled="disabled"
+      :options="options.map(item => ({ value: item.value, label: t(item.label) }))"
+    />
   </FormField>
 </template>
