@@ -12,7 +12,7 @@ import { DesktopProxy, desktopPlatform } from "@hideinmatrix/computer-use";
 import { parseComputerUseBrowser, computerUseBrowserDataDirectory } from "./computer-use-browser.js";
 import { computerPermissionSnapshot, computerPermissionFailure } from "./computer-use-permissions.js";
 import { ComputerStreamHost } from "./computer-use-stream.js";
-import { computerUseHelperPath } from "./computer-use-host.js";
+import { computerUseHelperPath, createDisplayCapture } from "./computer-use-host.js";
 import { McpHttpService } from "@micromatrix/mcp-server";
 import {
   NetworkHealthMonitor, PublicRouteError, probePublicService, waitForPublicService, normalizeBaseUrl,
@@ -124,7 +124,7 @@ export class RuntimeSupervisor implements RuntimeControl {
   #computerPermissionError = "";
   #stream: ComputerStreamHost | undefined;
   computerStreamStatus(preview: boolean, after?: string) {
-    return this.#stream?.snapshot(preview, after) ?? null;
+    return this.#stream?.nextFrame(preview, after) ?? null;
   }
   async computerStreamTargets() {
     if (!this.#stream) throw new Error("Start Runtime with Computer Use enabled");
@@ -190,6 +190,9 @@ export class RuntimeSupervisor implements RuntimeControl {
       const result = await desktop.permissions(request) as Record<string, unknown>;
       this.#computerPermission = computerPermissionSnapshot(result,status.platform as "macos" | "windows" | "linux",status.helperPath,"probe");
       this.#computerPermissionCheckedAt = Date.now(); this.#computerPermissionError = "";
+      if (this.#computerPermission.accessibility && this.#computerPermission.screenRecording) {
+        await this.#stream?.permissionsRestored();
+      }
       return this.computerUseStatus();
     } catch (error) {
       this.#computerPermission = null; this.#computerPermissionCheckedAt = Date.now();
@@ -475,7 +478,7 @@ export class RuntimeSupervisor implements RuntimeControl {
         if (!controller) throw new Error("Computer Use disconnected");
         return controller.call(name, args, callSignal);
       }, () => builtin.allowActions && this.#pluginsActive && this.#mcpHealth.get("computer_use")?.status === "connected",
-      () => this.approval.resetComputer(), builtin.mode);
+      () => this.approval.resetComputer(), builtin.mode, createDisplayCapture);
     }
     this.#skills = loadSkillCatalog(extensions.skills, this.#config.workspace);
     const connections = builtin.enabled ? [computerUseConnection(this.#config.workspace, true, builtin.mode, this.#config.computerUse)] : [];
@@ -503,7 +506,10 @@ export class RuntimeSupervisor implements RuntimeControl {
     signal.throwIfAborted();
     this.#projectMemoryTools = this.#registry.listPlugins().find((loaded) => loaded.plugin.id === PROJECT_MEMORY.owner)?.tools ?? [];
     if (!this.#projectMemoryRoot) this.#registry.replaceTools(PROJECT_MEMORY.owner, []);
-    this.#registry.subscribe(() => this.approval.resetSession());
+    this.#registry.subscribe(() => {
+      this.approval.resetSession();
+      void this.#stream?.stopVideo();
+    });
   }
 
   async start(): Promise<void> {
@@ -798,6 +804,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       saveConfig(candidate, candidate.rememberSecrets);
       this.#config = candidate;
       this.approval.setMode(mode);
+      await this.#stream?.stopVideo();
       this.#logger.log("info", "Permission mode updated", { permissionMode: mode, hot: this.#running });
     });
   }

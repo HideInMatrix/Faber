@@ -1,3 +1,4 @@
+import type { DisplayCapture } from "./computer-use-video.js";
 import type { ComputerUseMode } from "@micromatrix/control-plane";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -5,7 +6,7 @@ import { isSea } from "node:sea";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { computerUseBrowserDataDirectory } from "./computer-use-browser.js";
 import {
-  BrowserAdapter, ComputerUseRuntime, DesktopProxy, JsonDocumentAdapter,
+  BrowserAdapter, ComputerUseError, ComputerUseRuntime, DesktopProxy, JsonDocumentAdapter,
   RemoteDesktopAdapter, VisualDesktopAdapter, createComputerUseServer,
   desktopPlatform, type BrowserConfiguration,
 } from "@hideinmatrix/computer-use";
@@ -59,4 +60,28 @@ export async function startHostedComputerUseMcp(options: {
   process.stdin.once("end", exit);
   try { await server.connect(new StdioServerTransport()); }
   catch (error) { await stop(); throw error; }
+}
+
+// Keep the native capture session separate from the agent's observation IDs,
+// input lease and serialized tool queue. Only display reads leave this closure.
+export function createDisplayCapture(): DisplayCapture {
+  const desktop = new DesktopProxy(desktopPlatform(), computerUseHelperPath());
+  const display = new RemoteDesktopAdapter(desktop);
+  return {
+    async primary() {
+      const targets = await display.targets();
+      const primary = targets.find(item => item.primary) ?? targets[0];
+      if (!primary) throw new ComputerUseError("TARGETS_EMPTY", "No display available");
+      return primary.target;
+    },
+    async read(scope) {
+      const state = await display.observe(scope);
+      const image = display.image(state.revision);
+      if (!image) throw new ComputerUseError("CAPTURE_UNAVAILABLE", "Missing display frame");
+      return image.data;
+    },
+    async close() {
+      try { await desktop.close(); } finally { await display.close(); }
+    },
+  };
 }

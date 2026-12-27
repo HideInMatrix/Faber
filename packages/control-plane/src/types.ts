@@ -16,7 +16,7 @@ interface ComputerPreview {
 }
 
 export interface ComputerLiveStreamView extends ComputerPreview {
-  source: "local" | "agent";
+  source: "local" | "agent" | "monitor";
   state: "connecting" | "ready" | "paused" | "awaiting_frame" | "takeover_paused" | "redacted_suspended"
     | "confirm_required" | "emergency_stopped" | "scope_invalidated" | "closed";
   fps: number;
@@ -158,7 +158,7 @@ export interface RuntimeControl {
     diagnostics: readonly { path: string; message: string }[];
   }>;
   importSkills?(path: string, selectedPaths: readonly string[], replaceSourceId?: string): Promise<number>;
-  computerStreamStatus?(preview: boolean, after?: string): ComputerStreamView | null;
+  computerStreamStatus?(preview: boolean, after?: string): ComputerStreamView | null | Promise<ComputerStreamView | null>;
   computerStreamTargets?(): Promise<ComputerStreamTarget[]>;
   computerStreamCommand?(command: unknown): Promise<void>;
   computerUseStatus?(): BuiltinComputerUseStatus;

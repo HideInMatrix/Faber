@@ -181,7 +181,7 @@ export class ApprovalPolicy implements ToolExecutionGate {
   }
 
   #reason(permission: ToolApprovalRequest["permission"]): string {
-    if (permission === "computer_control") return "会话授权允许 AI 发现、启动、切换并操作应用窗口及屏幕。授权后本次会话自动运行，移动鼠标可随时接管，双按 Esc 急停。";
+    if (permission === "computer_control") return "会话授权允许 AI 发现、启动、切换并操作应用窗口及屏幕。完整控制模式下，Faber 会在本机实时预览主屏幕，直到操控结束。移动鼠标可接管，双按 Esc 急停。";
     if (permission === "shell_execute") return "模型请求执行本地 shell 命令。";
     if (permission === "workspace_write") return "模型请求修改 Workspace 文件。";
     return "模型请求执行可访问外部环境的操作。";

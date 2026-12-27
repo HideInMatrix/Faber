@@ -15,7 +15,7 @@ const labels: Record<ComputerStreamView['state'], string> = {
   emergency_stopped: '已急停', scope_invalidated: '目标窗口或显示器已失效', closed: '已停止',
 }
 
-function isLiveView(value: ComputerStreamView | null): value is ComputerStreamView {
+function isLiveView(value: ComputerStreamView | null): boolean {
   return !!value && !['closed', 'emergency_stopped', 'scope_invalidated'].includes(value.state)
 }
 
@@ -281,10 +281,16 @@ async function refresh(forceFrame = false) {
     if (controller.signal.aborted) return
     offline.value = false
     const nextIsLive = isLiveView(next)
+    // Never display a decoded frame under a different target/session. For
+    // successive calls on the same target leave the canvas and pause state alone.
+    if (next && previous && (next.id !== previous.id || next.target.scope !== previous.target.scope)) {
+      clearCanvas()
+      playbackPaused.value = false
+    }
     if (next && next.id !== previous?.id) {
       error.value = ''
       playbackPaused.value = false
-      if (nextIsLive) {
+      if (nextIsLive || (next.source === 'monitor' && next.error)) {
         collapsedId.value = ''
         expanded.value = true
       }
@@ -303,16 +309,17 @@ async function refresh(forceFrame = false) {
       delete next.jpeg
     }
     view.value = next
-    if (!next || !nextIsLive || next.state === 'redacted_suspended') {
+    if (!next || !nextIsLive || next.state === 'redacted_suspended' || next.state === 'takeover_paused'
+      || (next.source === 'monitor' && next.state === 'awaiting_frame')) {
       playbackPaused.value = false
       clearCanvas()
-      if ((!next && previous) || (next?.state === 'closed' && isLiveView(previous))) {
+      if ((!next && previous) || (next?.state === 'closed' && !next.error && isLiveView(previous))) {
         expanded.value = false
       }
     } else if (!playbackPaused.value && next.jpeg && expanded.value && !document.hidden) {
       const frameKey = `${next.id}:${next.frame ?? 0}`
       void nextTick(() => {
-        if (view.value?.id === next.id && view.value.jpeg && !playbackPaused.value) {
+        if (view.value === next && view.value.jpeg && !playbackPaused.value) {
           void renderFrame(view.value.jpeg, frameKey)
         }
       })
@@ -331,6 +338,8 @@ async function refresh(forceFrame = false) {
       let delay = 400
       if (live.value || busy.value) {
         if (playbackPaused.value) delay = 250
+        // The monitor request waits server-side for a new frame or a state change.
+        else if (view.value?.source === 'monitor' && view.value.jpeg) delay = 0
         else delay = view.value?.source === 'observation' ? 200 : 100
         if (!visible) delay = 400
         else if (!preview && !playbackPaused.value) delay = 0
@@ -404,7 +413,7 @@ function onKeyDown(event: KeyboardEvent) {
     if (!current) return
     if (current.source === 'local') {
       command({ operation: 'close', id: current.id })
-    } else if (current.source === 'observation') {
+    } else if (current.source === 'observation' || current.source === 'monitor') {
       command({ operation: 'stop' })
     } else {
       // Native CoDriveGate handles global double-Esc emergency_stop; fallback only if still live.
@@ -510,6 +519,7 @@ onBeforeUnmount(() => {
       </header>
 
       <div
+        v-show="live && (view?.source !== 'observation' || hasFrame)"
         class="screen"
         :class="{ interactive: canTogglePlayback, paused: isPaused }"
         :role="canTogglePlayback ? 'button' : undefined"

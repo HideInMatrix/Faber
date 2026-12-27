@@ -1,3 +1,4 @@
+import { ComputerVideo, type DisplayCapture } from "./computer-use-video.js";
 import type { ComputerPermission } from "@micromatrix/approval";
 import { randomUUID } from "node:crypto";
 import {
@@ -38,18 +39,19 @@ function result(value: unknown, jpeg?: Buffer): CallToolResult {
   return { content, structuredContent: { result: value } };
 }
 
-function output(response: CallToolResult) {
-  if (response.isError) {
-    const part = response.content[0];
-    let code = "COMPUTER_USE_FAILED";
-    if (part?.type === "text") {
-      try {
-        const parsed = JSON.parse(part.text);
-        if (typeof parsed.error === "string" && /^[A-Z_]{1,64}$/.test(parsed.error)) code = parsed.error;
-      } catch { /* Only expose a typed failure, never a raw offer or endpoint. */ }
-    }
-    throw new Error(code);
+function failureCode(response: CallToolResult) {
+  const part = response.content[0];
+  if (part?.type === "text") {
+    try {
+      const parsed = JSON.parse(part.text);
+      if (typeof parsed.error === "string" && /^[A-Z_]{1,64}$/.test(parsed.error)) return parsed.error as string;
+    } catch { /* Only expose a typed failure, never a raw offer or endpoint. */ }
   }
+  return "COMPUTER_USE_FAILED";
+}
+
+function output(response: CallToolResult) {
+  if (response.isError) throw new Error(failureCode(response));
   return response.structuredContent?.result;
 }
 
@@ -71,7 +73,7 @@ class LiveStream {
   #unsubscribe?: () => void;
   #opening: Promise<void>;
 
-  constructor(readonly upstream: Call, options: OpenOptions, source: ComputerLiveStreamView["source"],
+  constructor(readonly upstream: Call, options: OpenOptions, source: "local" | "agent",
     discover: (scope: string, signal: AbortSignal) => Promise<ComputerStreamTarget>,
     readonly onEnd: (reason: "emergency_stopped" | "scope_invalidated" | "closed") => void) {
     this.view = { id: randomUUID(), target: { scope: options.scope, label: "" }, source,
@@ -222,17 +224,44 @@ class LiveStream {
 /** Only installed on Faber's built-in connection. The native offer never enters Pi. */
 export class ComputerStreamHost {
   #current?: LiveStream;
+  #video: ComputerVideo | undefined;
+  #videoClosing: Promise<void> = Promise.resolve();
   #preview: ComputerObservationView | undefined;
   #desktopControl: { id: string; target: ComputerStreamTarget } | undefined;
-  #expiry: NodeJS.Timeout | undefined;
+  #previewRevision = 0;
+  #previewSession: string | undefined;
   #operations = 0;
   #disposed = false;
   #applications = false;
   #lifetime = new AbortController();
   constructor(readonly upstream: Call, readonly enabled: () => boolean, readonly onRevoke: () => void = () => {},
-    readonly mode: ComputerUseMode = "full") {}
+    readonly mode: ComputerUseMode = "full", readonly createCapture?: () => DisplayCapture) {}
+
+  stopVideo() {
+    const video = this.#video;
+    this.#video = undefined;
+    if (video) this.#videoClosing = video.close();
+    return this.#videoClosing;
+  }
+
+  async permissionsRestored() {
+    // A permission check must never start capture. Let the next authorized
+    // tool replace a failed attempt after the user grants OS access.
+    const error = this.#video?.view.error;
+    if (error === "SCREEN_RECORDING_PERMISSION_REQUIRED" || error === "ACCESSIBILITY_PERMISSION_REQUIRED") {
+      await this.stopVideo();
+    }
+  }
+
+  #startVideo() {
+    if (this.#video || this.#current?.active || this.mode !== "full" || !this.createCapture || !this.enabled()) return;
+    this.#clearPreview();
+    this.#desktopControl = undefined;
+    this.#video = new ComputerVideo(this.createCapture, this.enabled);
+  }
 
   #abortInFlight() {
+    void this.stopVideo();
     this.#clearPreview();
     this.#lifetime.abort();
     this.#lifetime = new AbortController();
@@ -262,76 +291,76 @@ export class ComputerStreamHost {
   }
 
   #clearPreview() {
-    clearTimeout(this.#expiry);
+    this.#previewRevision++;
+    this.#previewSession = undefined;
     this.#preview = undefined;
   }
 
-  #beginPreview(): ComputerObservationView {
-    const id = this.#preview?.id ?? randomUUID();
-    const frame = (this.#preview?.frame ?? 0) + 1;
-    this.#clearPreview();
-    return this.#preview = { id, frame, source: "observation", state: "observing", target: { scope: "", label: "" } };
-  }
-
-  #trackDesktopControl(args: Record<string, unknown>, observation: unknown, meta: unknown, previewId?: string) {
-    if (args.adapter === "browser" || !isRecord(meta)) return;
-    if (meta.adapter === "browser" || typeof meta.control_session_id !== "string" || !meta.control_session_id) return;
-    if (typeof meta.target !== "string" || !/^(pid:\d+(\/window:\d+)?|display:\d+)$/.test(meta.target)) return;
-    const appState = isRecord(observation) && isRecord(observation.app_state) ? observation.app_state : undefined;
-    const label = typeof appState?.name === "string" ? appState.name.slice(0, 180) : "";
-    const id = previewId ?? this.#desktopControl?.id ?? randomUUID();
-    this.#desktopControl = { id, target: { scope: meta.target, label } };
-  }
-
-  // Mirror only the last picture already returned to the agent. A second
-  // observation would invalidate the agent's current observation ID.
-  #showPreview(view: ComputerObservationView, response: CallToolResult, meta: unknown) {
-    if (isRecord(meta) && typeof meta.target === "string" && /^(pid:\d+(\/window:\d+)?|display:\d+|page:\d+(\/visual)?)$/.test(meta.target)) {
-      view.target.scope = meta.target;
+  // Restricted modes can only show images already returned by approved tools.
+  #updatePreview(response: CallToolResult, observation: unknown, meta: unknown) {
+    const info = isRecord(meta) ? meta : {};
+    const session = typeof info.control_session_id === "string" ? info.control_session_id : undefined;
+    if (session && this.#previewSession && session !== this.#previewSession) {
+      this.#clearPreview();
+      this.#desktopControl = undefined;
     }
+    if (session) this.#previewSession = session;
+    const previous = this.#preview;
+    const scope = typeof info.target === "string" && /^(pid:\d+(\/window:\d+)?|display:\d+|page:[a-zA-Z0-9:_-]+(\/visual)?)$/.test(info.target)
+      ? info.target.replace(/\/visual$/, "") : "";
+    const desktop = scope.startsWith("pid:") || scope.startsWith("display:");
     const image = response.content.findLast(part => part.type === "image");
-    if (image?.type === "image" && image.mimeType === "image/jpeg" && image.data) {
-      view.jpeg = image.data;
-      view.state = "observed";
-    } else view.state = "no_image";
-    this.#expiry = setTimeout(() => {
-      if (this.#desktopControl && this.#preview === view) {
-        this.#preview = {
-          id: view.id,
-          frame: (view.frame ?? 0) + 1,
-          source: "observation",
-          state: "active",
-          target: this.#desktopControl.target,
-        };
-      } else {
-        this.#clearPreview();
-      }
-    }, 30_000).unref();
+    const jpeg = image?.type === "image" && image.mimeType === "image/jpeg" ? image.data : undefined;
+    // Non-visual browser/file calls alone should not pop up an empty player.
+    if (!jpeg && !desktop && !previous) return;
+
+    const id = previous?.id ?? this.#desktopControl?.id ?? randomUUID();
+    const target = scope ? { scope, label: "" } : previous?.target ?? { scope: "", label: "" };
+    if (desktop && session) {
+      const state = isRecord(observation) && isRecord(observation.app_state) ? observation.app_state : undefined;
+      const label = typeof state?.name === "string" ? state.name.slice(0, 180) : "";
+      this.#desktopControl = { id, target: { scope, label } };
+    }
+    if (jpeg) {
+      this.#preview = { id, source: "observation", target, state: "observed", jpeg, frame: (previous?.frame ?? 0) + 1 };
+    } else if (!previous || (scope && scope !== previous.target.scope)) {
+      // Keep the panel mounted across target changes without mislabelling an old frame.
+      this.#preview = { id, source: "observation", target, state: "active", frame: (previous?.frame ?? 0) + 1 };
+    }
   }
 
   async #forward(name: string, args: Record<string, unknown>, signal: AbortSignal) {
     signal.throwIfAborted();
-    const view = observing.has(name) && !this.#current?.active ? this.#beginPreview() : undefined;
-    try {
-      const response = await this.upstream(name, args, signal);
-      signal.throwIfAborted();
-      if (response.isError) return response;
-      const data = response.structuredContent?.result;
-      if (name === "computer_session" && args.operation === "status" && !args.adapter && isRecord(data) && data.active === false) {
+    const revision = observing.has(name) && !this.#video && !this.#current?.active ? ++this.#previewRevision : undefined;
+    const response = await this.upstream(name, args, signal);
+    signal.throwIfAborted();
+    if (response.isError) {
+      const code = failureCode(response);
+      if (this.#video) {
+        if (["SECURE_INPUT_ACTIVE", "VISUAL_SECURE_CONTENT", "DESKTOP_ACCESS_REQUIRED"].includes(code)) this.#video.suspend();
+        if (["NATIVE_DISCONNECTED", "EMERGENCY_STOPPED"].includes(code)) this.#revoke();
+      }
+      if (revision === this.#previewRevision && [
+        "SECURE_INPUT_ACTIVE", "VISUAL_SECURE_CONTENT", "DESKTOP_ACCESS_REQUIRED", "TARGET_GONE",
+        "NATIVE_DISCONNECTED", "BROWSER_USER_PAUSED", "EMERGENCY_STOPPED", "SCOPE_INVALIDATED",
+      ].includes(code)) {
+        this.#clearPreview();
         this.#desktopControl = undefined;
       }
+      return response;
+    }
+    const data = response.structuredContent?.result;
+    if (name === "computer_session" && args.operation === "status" && !args.adapter && isRecord(data) && data.active === false) {
+      this.#desktopControl = undefined;
+      this.#clearPreview();
+    }
+    if (revision === this.#previewRevision) {
       const observation = isRecord(data) && name !== "computer_observe" ? data.observation : data;
       const meta = isRecord(observation) ? observation.meta : undefined;
-      this.#trackDesktopControl(args, observation, meta, view?.id);
-      // A newer call, stream switch or revocation invalidates the pending view.
-      if (view && view === this.#preview) {
-        const pictures = name === "computer_run" && isRecord(data) ? data.image_observations : undefined;
-        this.#showPreview(view, response, Array.isArray(pictures) ? pictures.at(-1) : meta);
-      }
-      return response;
-    } finally {
-      if (view && view === this.#preview && view.state === "observing") this.#clearPreview();
+      const pictures = name === "computer_run" && isRecord(data) ? data.image_observations : undefined;
+      this.#updatePreview(response, observation, Array.isArray(pictures) ? pictures.at(-1) ?? meta : meta);
     }
+    return response;
   }
 
   tools(tools: readonly Tool[]): readonly Tool[] {
@@ -354,11 +383,13 @@ export class ComputerStreamHost {
             replace_stream_id: { type: "string", description: "Exact current ready agent stream to retire before switching targets." } } },
           description: privacy + "Choose the intended window from computer_targets yourself. " +
           (this.#applications ? "If needed, use computer_application list and launch first. Opening a window focuses it automatically. " : "Opening an existing window uses its advertised focus actions. ") +
-          "Use replace_stream_id to switch apps. Returns a new hosted stream_id and first image. " +
+          "Keep this stream open across tool calls and reasoning. Use replace_stream_id to switch apps. Returns a new hosted stream_id and first image. " +
           "Use computer_stream_status and computer_stream_push instead of act/run/batch. Always computer_stream_close when done or handing back." };
       }
       if (tool.name === "computer_stream_status") return { ...tool, description:
         privacy + "Get the latest ready image, security_epoch, frame_seq, state and recent action receipts for your hosted stream_id. After any interruption inspect a fresh frame before deciding." };
+      if (tool.name === "computer_session") return { ...tool, description:
+        (tool.description ?? "") + " Faber automatically previews the desktop locally. Keep the session active across steps. End it explicitly with a top-level computer_session operation=end only when finished or handing control back, even after discovery alone." };
       if (tool.name === "computer_targets" || tool.name === "computer_observe" || tool.name === "computer_act") {
         const description = tool.description ?? tool.name;
         return description.includes("Ignore unrelated private content") ? tool : { ...tool, description: privacy + description };
@@ -388,7 +419,13 @@ export class ComputerStreamHost {
     return targets;
   }
 
+  async nextFrame(preview: boolean, after?: string) {
+    if (preview && after && this.#video) await this.#video.waitForChange(after);
+    return this.snapshot(preview, after);
+  }
+
   snapshot(preview: boolean, after?: string) {
+    if (this.#video) return this.#video.snapshot(preview, after);
     if (this.#preview) {
       const { jpeg, ...view } = this.#preview;
       return preview && jpeg && after !== `${view.id}:${view.frame}` ? { ...view, jpeg } : view;
@@ -447,7 +484,7 @@ export class ComputerStreamHost {
     }
   }
 
-  async #open(input: unknown, source: ComputerLiveStreamView["source"], signal?: AbortSignal) {
+  async #open(input: unknown, source: "local" | "agent", signal?: AbortSignal) {
     const { replace_stream_id, ...raw } = isRecord(input) ? input : {};
     const definedRaw = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== undefined));
     // Local desktop playback defaults to maximum frame rate and quality (1:1 local view, no tunnel hop).
@@ -492,6 +529,9 @@ export class ComputerStreamHost {
       void this.#endDesktopSession();
     });
     await stream.ready(signal);
+    // The input stream now supplies its own live video and confirmation UI.
+    // Keep the monitor running until the first authenticated frame is ready.
+    void this.stopVideo();
     if (source === "agent") {
       this.#desktopControl = { id: stream.view.id, target: stream.view.target };
     }
@@ -501,19 +541,22 @@ export class ComputerStreamHost {
   async command(input: unknown) {
     if (!isRecord(input)) throw new Error("Invalid stream command");
     if (input.operation === "stop") {
-      this.#abortInFlight();
       const stream = this.#current;
       const wasLocalActive = stream?.view.source === "local" && stream.active;
+      if (wasLocalActive) this.#abortInFlight();
+      else this.#revoke();
       if (stream?.active) await stream.close();
       if (wasLocalActive) return;
-      await this.#endDesktopSession(true);
+      await Promise.all([this.#endDesktopSession(true), this.#videoClosing]);
       return;
     }
-    if (input.operation === "revoke" || (input.operation === "close" && this.#preview && input.id === this.#preview.id)) {
+    const closePreview = input.operation === "close" && typeof input.id === "string"
+      && (input.id === this.#preview?.id || input.id === this.#video?.view.id);
+    if (input.operation === "revoke" || closePreview) {
       this.#revoke();
       if (this.#current?.view.source === "local" && this.#current.active) return;
       await this.#current?.close();
-      await this.#endDesktopSession(true);
+      await Promise.all([this.#endDesktopSession(true), this.#videoClosing]);
       return;
     }
     if (input.operation === "open") {
@@ -540,6 +583,7 @@ export class ComputerStreamHost {
     if (name.startsWith("computer_stream_")) {
       if (!stream || stream.view.source !== "agent" || stream.view.id !== args.stream_id) throw new Error("Unknown hosted stream");
       if (name === "computer_stream_close") {
+        if (!stream.active) throw new Error("Stream changed");
         await stream.close();
         await this.#endDesktopSession();
       }
@@ -580,13 +624,17 @@ export class ComputerStreamHost {
         if (!ended.isError) {
           this.#desktopControl = undefined;
           this.#revoke();
+          await this.#videoClosing;
         }
         return ended;
       } finally { this.#operations--; }
     }
+    // Reached only after the tool gate has granted computer access. Session
+    // management alone must never re-open a stopped display.
+    if (name !== "computer_session" || args.operation === "resume") this.#startVideo();
     const changingApp = name === "computer_application" && args.operation !== "list";
     if (changingApp && !this.enabled()) throw new Error("Computer Use unavailable");
-    if (changingApp || (name === "computer_session" && args.operation === "cancel_batch")) this.#clearPreview();
+    if (changingApp || (name === "computer_session" && args.operation === "cancel_batch")) this.#previewRevision++;
     if (!exclusive.has(name) && !changingApp) return this.#forward(name, args, signal);
     if (stream?.active) throw new Error("Close the realtime stream before using act, run, batch or changing applications");
     this.#operations++;
@@ -596,11 +644,15 @@ export class ComputerStreamHost {
     } finally { this.#operations--; }
   }
 
-  async disconnect() { this.#desktopControl = undefined; this.#revoke(); await this.#current?.close("Computer Use disconnected"); }
+  async disconnect() {
+    this.#desktopControl = undefined;
+    this.#revoke();
+    await Promise.all([this.#videoClosing, this.#current?.close("Computer Use disconnected")]);
+  }
   async dispose() {
     this.#disposed = true;
     this.#desktopControl = undefined;
     this.#revoke();
-    await this.#current?.close();
+    await Promise.all([this.#videoClosing, this.#current?.close()]);
   }
 }
