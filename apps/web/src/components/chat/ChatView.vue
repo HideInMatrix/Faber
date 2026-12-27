@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { ArrowUp, Copy, FolderOpen, History, Plus, RefreshCw, RotateCcw, Square, Trash2, Wrench } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ArrowUp, Copy, FolderOpen, History, Plug, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Square, Trash2, Wrench } from '@lucide/vue'
 import { toast } from 'vue-sonner'
+import type { ChatToolMode } from '@micromatrix/control-plane'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
-import { Switch } from '@/components/ui/switch'
 import SideDrawer from '@/components/ui/drawer/SideDrawer.vue'
 import { dateLocale, t } from '@/composables/useLocale'
 import { useChat } from '@/composables/useChat'
@@ -14,12 +14,29 @@ import { applyWorkspace, hotLocked } from '@/composables/useRuntimeManager'
 import { FormField } from '@/components/ui/form'
 import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import ChatMarkdown from './ChatMarkdown'
+import ChatProvidersDrawer from './ChatProvidersDrawer.vue'
 
-const { workspace, threads, thread, turns, draft, selected, options, model, readWorkspace,
-  busy, sending, stopping, refreshing, error, modelError, load, newThread, open, remove, refreshModels, send, stop } = useChat()
+const {
+  workspace, threads, thread, turns, draft, selected, options, model, toolMode,
+  pluginStatus, pluginActionBusy, busy, sending, stopping, refreshing, error, modelError,
+  load, newThread, open, remove, refreshModels, refreshPluginStatus, activatePlugins, deactivatePlugins, send, stop,
+} = useChat()
 const historyVisible = ref(false)
 const workspaceVisible = ref(false)
+const providersVisible = ref(false)
 const directory = ref('')
+const toolModeOptions = computed(() => [
+  { value: 'plugins' as ChatToolMode, label: t('使用插件') },
+  { value: 'readonly' as ChatToolMode, label: t('只读工作区') },
+  { value: 'off' as ChatToolMode, label: t('仅对话') },
+])
+const pluginStatusLabel = computed(() => {
+  const status = pluginStatus.value
+  if (!status) return ''
+  if (status.runtimeRunning) return t('Runtime 运行中 · {count} 个工具', { count: status.toolCount })
+  if (status.pluginsActive) return t('本地插件已启用 · {count} 个工具', { count: status.toolCount })
+  return t('Runtime 未启动 · 发送时自动启用')
+})
 async function browse() {
   try {
     const selectedPath = await desktopApi.chooseWorkspace(directory.value)
@@ -38,7 +55,11 @@ const viewport = ref<HTMLElement>()
 const editor = ref<HTMLTextAreaElement>()
 const last = computed(() => turns.value.at(-1))
 let follow = true
+let statusTimer = 0
 
+function onVisibility() {
+  if (document.visibilityState === 'visible') void refreshPluginStatus()
+}
 function trackScroll() {
   const el = viewport.value
   if (el) follow = el.scrollHeight - el.clientHeight - el.scrollTop < 80
@@ -71,7 +92,20 @@ async function copy(text: string) {
 watch(draft, resize, { flush: 'post' })
 watch(thread, () => { follow = true; void bottom() })
 watch(() => [last.value?.answer, last.value?.tools.length, turns.value.length, sending.value], bottom)
-onMounted(async () => { await load(); resize(); await bottom(); editor.value?.focus() })
+onMounted(async () => {
+  await load()
+  resize()
+  await bottom()
+  editor.value?.focus()
+  statusTimer = window.setInterval(() => void refreshPluginStatus(), 5000)
+  window.addEventListener('focus', onVisibility)
+  document.addEventListener('visibilitychange', onVisibility)
+})
+onBeforeUnmount(() => {
+  window.clearInterval(statusTimer)
+  window.removeEventListener('focus', onVisibility)
+  document.removeEventListener('visibilitychange', onVisibility)
+})
 </script>
 
 <template>
@@ -83,6 +117,9 @@ onMounted(async () => { await load(); resize(); await bottom(); editor.value?.fo
         <span v-else class="text-sm text-muted-foreground">{{ refreshing ? t('正在查找模型…') : t('暂无可用模型') }}</span>
         <Button variant="ghost" size="icon" :disabled="busy || refreshing" :title="t('刷新模型')" :aria-label="t('刷新模型')" @click="refreshModels">
           <RefreshCw :size="15" :class="{ 'animate-spin': refreshing }" />
+        </Button>
+        <Button variant="ghost" size="icon" :disabled="busy" :title="t('模型配置')" :aria-label="t('模型配置')" @click="providersVisible = true">
+          <SlidersHorizontal :size="15" />
         </Button>
       </div>
       <div class="flex items-center gap-2">
@@ -99,7 +136,7 @@ onMounted(async () => { await load(); resize(); await bottom(); editor.value?.fo
       <div v-if="!turns.length" class="welcome">
         <img src="/workbench-mark.svg" alt="" width="42" height="42" />
         <h2>{{ t('今天想聊点什么？') }}</h2>
-        <p>{{ t('使用本机模型，对话记录保存在这台电脑上。') }}</p>
+        <p>{{ t('支持本机与自定义模型，并可调用已配置的 Faber 插件；对话记录保存在本机。') }}</p>
       </div>
       <div v-else class="transcript">
         <article v-for="(turn, index) in turns" :key="turn.id || 'pending'">
@@ -131,16 +168,40 @@ onMounted(async () => { await load(); resize(); await bottom(); editor.value?.fo
 
     <footer class="chat-footer">
       <div v-if="error || modelError" class="mb-2 flex items-center gap-2 text-sm text-destructive" role="alert">
-        {{ t(error || modelError) }}
+        <span class="min-w-0 flex-1">{{ t(error || modelError) }}</span>
+        <Button v-if="modelError && !options.length" variant="outline" size="sm" :disabled="busy" @click="providersVisible = true">
+          {{ t('模型配置') }}
+        </Button>
         <Button variant="outline" size="sm" :disabled="busy" @click="load">{{ t('重试') }}</Button>
       </div>
       <div class="composer">
         <textarea ref="editor" v-model="draft" rows="2" maxlength="6000" :placeholder="t('输入消息，Shift + Enter 换行')"
           :aria-label="t('消息')" @keydown="keydown" />
-        <div class="flex items-center gap-2">
-          <Switch id="read-workspace" v-model="readWorkspace" :disabled="busy" :aria-label="t('只读工作区')" />
-          <label for="read-workspace" class="cursor-pointer text-xs">{{ t('只读工作区') }}</label>
-          <button type="button" class="flex min-w-0 cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+        <div class="flex flex-wrap items-center gap-2">
+          <Select v-model="toolMode" :options="toolModeOptions" :disabled="busy" :aria-label="t('工具模式')" class="h-8 w-auto min-w-[106px] text-xs" />
+          <div v-if="toolMode === 'plugins' && pluginStatus" class="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Plug :size="13" class="shrink-0" :class="pluginStatus.pluginsActive ? 'text-foreground' : ''" />
+            <span class="truncate">{{ pluginStatusLabel }}</span>
+            <button
+              v-if="pluginStatus.pluginsActive && !pluginStatus.runtimeRunning"
+              type="button"
+              class="cursor-pointer underline hover:text-foreground disabled:opacity-50"
+              :disabled="busy || pluginActionBusy"
+              @click="deactivatePlugins"
+            >
+              {{ t('停用') }}
+            </button>
+            <button
+              v-else-if="!pluginStatus.pluginsActive"
+              type="button"
+              class="cursor-pointer underline hover:text-foreground disabled:opacity-50"
+              :disabled="busy || pluginActionBusy"
+              @click="activatePlugins"
+            >
+              {{ t('立即启用') }}
+            </button>
+          </div>
+          <button type="button" class="flex min-w-0 max-w-full cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
             :aria-label="t('工作目录')" :disabled="busy || hotLocked" :title="workspace" @click="directory = workspace; workspaceVisible = true">
             <FolderOpen :size="14" class="shrink-0" /><span class="truncate">{{ workspace }}</span>
           </button>
@@ -154,6 +215,7 @@ onMounted(async () => { await load(); resize(); await bottom(); editor.value?.fo
       </div>
     </footer>
 
+    <ChatProvidersDrawer v-if="providersVisible" @close="providersVisible = false" />
     <SideDrawer v-if="workspaceVisible" :title="t('工作目录')" :busy="hotLocked" @close="workspaceVisible = false">
       <FormField :label="t('工作目录')">
         <InputGroup>

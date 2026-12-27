@@ -1,4 +1,14 @@
-import type { ChatEvent, ChatInput, ChatModel, ChatThread, ChatTurn } from '@micromatrix/control-plane'
+import type {
+  ChatEvent,
+  ChatInput,
+  ChatModel,
+  ChatPluginStatus,
+  ChatProviderSaveInput,
+  ChatProviderTestResult,
+  ChatProviderView,
+  ChatThread,
+  ChatTurn,
+} from '@micromatrix/control-plane'
 import type { ComputerStreamCommand, ComputerStreamTarget, ComputerStreamView } from '@micromatrix/control-plane'
 import { t } from '../composables/useLocale'
 import { getVersion } from '@tauri-apps/api/app'
@@ -193,6 +203,13 @@ export const chatApi = {
   history: (id: string) => call<ChatTurn[]>('chat_history', id),
   remove: (id: string) => call<void>('chat_delete', id),
   stop: (id: string) => call<void>('chat_stop', id),
+  listProviders: () => call<ChatProviderView[]>('chat_list_providers'),
+  saveProvider: (input: ChatProviderSaveInput) => call<ChatProviderView>('chat_save_provider', input),
+  removeProvider: (id: string) => call<boolean>('chat_remove_provider', id),
+  testProvider: (input: ChatProviderSaveInput) => call<ChatProviderTestResult>('chat_test_provider', input),
+  pluginStatus: () => call<ChatPluginStatus>('chat_plugin_status'),
+  activatePlugins: () => call<ChatPluginStatus>('chat_activate_plugins'),
+  deactivatePlugins: () => call<ChatPluginStatus>('chat_deactivate_plugins'),
   async stream(input: ChatInput, onEvent: (event: ChatEvent) => void) {
     await waitForDesktopControl()
     const response = await fetch(`${controlUrl}/api/desktop`, {

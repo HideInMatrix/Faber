@@ -8,6 +8,38 @@ export interface PiModelBinding {
 
 export interface ChatProvider {
   readonly id: string;
+  readonly name?: string;
   models(signal: AbortSignal): Promise<string[]>;
   resolve(name: string, withTools: boolean, signal: AbortSignal): Promise<PiModelBinding>;
+}
+
+export function normalizeBaseUrl(raw: string, label = "接口地址"): string {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 512) throw new Error(`${label}格式无效`);
+  let url: URL;
+  try { url = new URL(trimmed); }
+  catch { throw new Error(`${label}格式无效`); }
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(`${label}仅支持 http 或 https`);
+  if (url.username || url.password) throw new Error(`${label}不能包含用户名或密码`);
+  url.search = "";
+  url.hash = "";
+  return url.toString().replace(/\/+$/, "");
+}
+
+export function uniqueStrings(items: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of items) {
+    const value = item.trim();
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    out.push(value);
+  }
+  return out;
+}
+
+export function sanitizeSecret(text: string, secret?: string): string {
+  let output = text;
+  if (secret && secret.length >= 4) output = output.replaceAll(secret, "[REDACTED]");
+  return output.slice(0, 300);
 }

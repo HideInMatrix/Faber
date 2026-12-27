@@ -1,7 +1,18 @@
 import { randomUUID } from "node:crypto";
-import type { ChatControl, ChatEvent, ChatInput, ChatTurn } from "@micromatrix/control-plane";
+import type {
+  ChatControl,
+  ChatEvent,
+  ChatInput,
+  ChatPluginStatus,
+  ChatProviderTestResult,
+  ChatProviderView,
+  ChatToolMode,
+  ChatTurn,
+} from "@micromatrix/control-plane";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { CapabilityEntry } from "../capabilities.js";
 import type { ChatProvider } from "./provider.js";
+import type { ChatProviderManager } from "./providers.js";
 import type { ChatStore } from "./store.js";
 import { runAgent } from "./agent.js";
 
@@ -10,14 +21,91 @@ function threadId(value: unknown): string {
   return value;
 }
 
+function resolveToolMode(data: ChatInput): ChatToolMode {
+  if (data.toolMode === "off" || data.toolMode === "readonly" || data.toolMode === "plugins") {
+    return data.toolMode;
+  }
+  if (typeof data.readWorkspace === "boolean") {
+    return data.readWorkspace ? "readonly" : "off";
+  }
+  throw new Error("Invalid chat request");
+}
+
+export interface ChatPluginHooks {
+  pluginTools?: (workspace: string, thread: string) => Promise<{ tools: AgentTool[]; capabilities: readonly CapabilityEntry[] }>;
+  pluginStatus?: () => ChatPluginStatus;
+  activatePlugins?: () => Promise<ChatPluginStatus>;
+  deactivatePlugins?: () => Promise<ChatPluginStatus>;
+}
+
 export class ChatService implements ChatControl {
   readonly #active = new Map<string, AbortController>();
-  constructor(private readonly providers: ChatProvider[], private readonly store: ChatStore,
-    private readonly workspace: () => string, private readonly tools: (workspace: string, thread: string) => AgentTool[]) {}
+  readonly #providerManager: ChatProviderManager | undefined;
+  readonly #staticProviders: ChatProvider[] | undefined;
+
+  constructor(
+    providers: ChatProvider[] | ChatProviderManager,
+    private readonly store: ChatStore,
+    private readonly workspace: () => string,
+    private readonly tools: (workspace: string, thread: string) => AgentTool[],
+    private readonly plugins: ChatPluginHooks = {},
+  ) {
+    if (Array.isArray(providers)) this.#staticProviders = providers;
+    else this.#providerManager = providers;
+  }
+
+  #enabledProviders(): ChatProvider[] {
+    return this.#providerManager ? this.#providerManager.enabledProviders() : (this.#staticProviders ?? []);
+  }
+
+  #findProvider(id: string): ChatProvider | undefined {
+    return this.#providerManager
+      ? this.#providerManager.findProvider(id)
+      : this.#staticProviders?.find(provider => provider.id === id);
+  }
+
+  listProviders(): ChatProviderView[] {
+    return this.#providerManager ? this.#providerManager.listViews() : [];
+  }
+
+  saveProvider(input: unknown): ChatProviderView {
+    if (!this.#providerManager) throw new Error("模型配置不可用");
+    return this.#providerManager.save(input);
+  }
+
+  removeProvider(id: unknown): void {
+    if (!this.#providerManager) throw new Error("模型配置不可用");
+    this.#providerManager.remove(id);
+  }
+
+  async testProvider(input: unknown): Promise<ChatProviderTestResult> {
+    if (!this.#providerManager) throw new Error("模型测试不可用");
+    return this.#providerManager.test(input);
+  }
+
+  pluginStatus(): ChatPluginStatus {
+    if (!this.plugins.pluginStatus) throw new Error("插件状态不可用");
+    return this.plugins.pluginStatus();
+  }
+
+  async activatePlugins(): Promise<ChatPluginStatus> {
+    if (!this.plugins.activatePlugins) throw new Error("本地插件启用不可用");
+    return this.plugins.activatePlugins();
+  }
+
+  async deactivatePlugins(): Promise<ChatPluginStatus> {
+    if (!this.plugins.deactivatePlugins) throw new Error("本地插件停用不可用");
+    return this.plugins.deactivatePlugins();
+  }
 
   async models() {
-    const results = await Promise.allSettled(this.providers.map(async provider =>
-      (await provider.models(AbortSignal.timeout(5000))).map(model => ({ provider: provider.id, model }))));
+    const enabled = this.#enabledProviders();
+    const results = await Promise.allSettled(enabled.map(async provider =>
+      (await provider.models(AbortSignal.timeout(8000))).map(model => ({
+        provider: provider.id,
+        providerName: provider.name ?? provider.id,
+        model,
+      }))));
     if (results.length && results.every(r => r.status === "rejected")) throw results[0]!.reason;
     return results.flatMap(r => r.status === "fulfilled" ? r.value : []);
   }
@@ -40,11 +128,12 @@ export class ChatService implements ChatControl {
     const data = input as ChatInput;
     const thread = threadId(data?.thread);
     const workspace = this.workspace();
-    const provider = this.providers.find(p => p.id === data.provider);
-    if (!provider || typeof data.model !== "string" || typeof data.prompt !== "string" || !data.prompt.trim()
-      || data.prompt.length > 6000 || typeof data.readWorkspace !== "boolean" || typeof data.retry !== "boolean") {
+    const provider = this.#findProvider(data.provider);
+    if (!provider || typeof data.model !== "string" || !data.model.trim() || typeof data.prompt !== "string" || !data.prompt.trim()
+      || data.prompt.length > 6000 || typeof data.retry !== "boolean") {
       throw new Error("Invalid chat request");
     }
+    const toolMode = resolveToolMode(data);
     if (this.#active.has(thread)) throw new Error("请先停止生成");
     const history = this.store.history(workspace, thread, 64);
     const last = history.at(-1);
@@ -59,11 +148,22 @@ export class ChatService implements ChatControl {
     this.#active.set(thread, stop);
     try {
       await emit({ type: "start", id: turn.id });
-      const models = await provider.models(AbortSignal.any([signal, AbortSignal.timeout(5000)]));
+      const models = await provider.models(AbortSignal.any([signal, AbortSignal.timeout(8000)]));
       if (!models.includes(data.model)) throw new Error("模型不可用，请刷新模型列表。");
-      const binding = await provider.resolve(data.model, data.readWorkspace, signal);
+      const binding = await provider.resolve(data.model, toolMode !== "off", signal);
       signal.throwIfAborted();
-      await runAgent(binding, turn, history, data.readWorkspace ? this.tools(workspace, thread) : [], signal, emit);
+      let tools: AgentTool[] = [];
+      let capabilities: readonly CapabilityEntry[] = [];
+      if (toolMode === "readonly") {
+        tools = this.tools(workspace, thread);
+      } else if (toolMode === "plugins") {
+        if (!this.plugins.pluginTools) throw new Error("插件模式不可用");
+        const loaded = await this.plugins.pluginTools(workspace, thread);
+        tools = loaded.tools;
+        capabilities = loaded.capabilities;
+      }
+      signal.throwIfAborted();
+      await runAgent(binding, turn, history, tools, signal, emit, { toolMode, workspace, capabilities });
     } catch (error) {
       if (!disconnected.aborted && !stop.signal.aborted) {
         turn.status = "error";

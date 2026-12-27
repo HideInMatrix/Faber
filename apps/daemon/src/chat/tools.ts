@@ -1,10 +1,44 @@
-import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import type { ToolExecutionGate } from "@micromatrix/approval";
-import type { PluginRegistry } from "@micromatrix/plugin-kit";
+import { ExternalMcpError, resolveMcpInvocation, type PluginRegistry } from "@micromatrix/plugin-kit";
 import { WorkspaceBoundary } from "@micromatrix/plugin-workspace";
 import { realpathSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { isAbsolute, parse, relative, resolve } from "node:path";
+
+const MAX_TOOL_TEXT_CHARS = 24_000;
+const MAX_TOOL_IMAGES = 2;
+
+function normalizeContent(parts: readonly (TextContent | ImageContent)[]): (TextContent | ImageContent)[] {
+  const out: (TextContent | ImageContent)[] = [];
+  let textChars = 0;
+  let truncated = false;
+  let images = 0;
+  for (const part of parts) {
+    if (part.type === "text") {
+      if (textChars >= MAX_TOOL_TEXT_CHARS) {
+        truncated = true;
+        continue;
+      }
+      const room = MAX_TOOL_TEXT_CHARS - textChars;
+      if (part.text.length > room) {
+        out.push({ type: "text", text: part.text.slice(0, room) });
+        textChars = MAX_TOOL_TEXT_CHARS;
+        truncated = true;
+      } else {
+        out.push({ type: "text", text: part.text });
+        textChars += part.text.length;
+      }
+    } else if (part.type === "image" && images < MAX_TOOL_IMAGES) {
+      out.push({ type: "image", data: part.data, mimeType: part.mimeType });
+      images += 1;
+    }
+  }
+  if (truncated) out.push({ type: "text", text: "\n...(truncated)" });
+  if (!out.length) out.push({ type: "text", text: "(no output)" });
+  return out;
+}
 
 // Project the existing Pi tools into the local read-only scope. Keep the registered
 // execute function so validation, extension hooks and cancellation remain intact.
@@ -39,6 +73,51 @@ export function chatWorkspaceTools(workspace: string, thread: string, registry: 
         return { content: [{ type: "text" as const, text }], details: {} };
       } catch {
         throw new Error("工作区路径不可用");
+      }
+    },
+  }));
+}
+
+// Project all registered Faber tools into local Chat mode, reusing the exact
+// approval policy, computer-use classification, and mcp_call gateway checks.
+export function chatPluginTools(_workspace: string, thread: string, registry: PluginRegistry,
+  gate: ToolExecutionGate, isCurrent: () => boolean): AgentTool[] {
+  const context = {
+    authentication: "anonymous" as const,
+    subjectId: "faber-local",
+    sessionId: thread,
+    clientName: "Faber Chat",
+  };
+  return registry.listTools().map(tool => ({
+    ...tool,
+    async execute(id, raw, signal, update): Promise<AgentToolResult> {
+      signal?.throwIfAborted();
+      if (!isCurrent() || registry.getTool(tool.name) !== tool) throw new Error("对话已变更，请重新打开。");
+      const isMcpGateway = tool.name === "mcp_call" && registry.ownerOf("mcp_call") === "mcp-management";
+      const gateway = isMcpGateway ? resolveMcpInvocation(registry, raw) : undefined;
+      const target = gateway?.tool ?? tool;
+      const targetName = gateway?.name ?? tool.name;
+      const args = gateway?.arguments
+        ?? (raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {});
+      await gate.authorize(targetName, args, context, signal);
+      signal?.throwIfAborted();
+      if (!isCurrent() || registry.getTool(tool.name) !== tool) throw new Error("对话已变更，请重新打开。");
+      gateway?.assertCurrent();
+      try {
+        const result = await target.execute(id, args, signal, update);
+        return { content: normalizeContent(result.content), details: {} };
+      } catch (error) {
+        if (error instanceof ExternalMcpError) {
+          const content = Array.isArray(error.result.content) ? error.result.content : [];
+          const text = content
+            .map(part => part && typeof part === "object" && Reflect.get(part, "type") === "text" && typeof Reflect.get(part, "text") === "string"
+              ? String(Reflect.get(part, "text")) : "")
+            .filter(Boolean)
+            .join("\n")
+            .slice(0, MAX_TOOL_TEXT_CHARS);
+          throw new Error(text || "外部 MCP 工具调用失败");
+        }
+        throw error;
       }
     },
   }));

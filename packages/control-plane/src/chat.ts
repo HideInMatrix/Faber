@@ -1,6 +1,53 @@
+import type { SecretUpdate } from "./types.js";
+
+export type ChatProviderKind = "ollama" | "openai-compatible";
+export type ChatToolMode = "off" | "readonly" | "plugins";
+
 export interface ChatModel {
   provider: string;
+  providerName?: string;
   model: string;
+}
+
+export interface ChatProviderView {
+  id: string;
+  name: string;
+  kind: ChatProviderKind;
+  baseUrl: string;
+  hasApiKey: boolean;
+  models: string[];
+  discoverModels: boolean;
+  enabled: boolean;
+  vision: boolean;
+  builtin?: boolean;
+}
+
+export interface ChatProviderSaveInput {
+  id?: string;
+  name: string;
+  kind: ChatProviderKind;
+  baseUrl: string;
+  apiKey?: SecretUpdate;
+  models: string[];
+  discoverModels: boolean;
+  enabled: boolean;
+  vision?: boolean;
+}
+
+export interface ChatProviderTestResult {
+  models: string[];
+}
+
+export interface ChatPluginStatus {
+  runtimeRunning: boolean;
+  pluginsActive: boolean;
+  permissionMode: "safe" | "trusted" | "dangerous";
+  toolCount: number;
+  shellEnabled: boolean;
+  computerUseEnabled: boolean;
+  computerUseConnected: boolean;
+  mcpEnabledCount: number;
+  skillCount: number;
 }
 
 export interface ChatThread extends ChatModel {
@@ -24,7 +71,8 @@ export interface ChatInput extends ChatModel {
   previous: string | null;
   retry: boolean;
   prompt: string;
-  readWorkspace: boolean;
+  readWorkspace?: boolean;
+  toolMode?: ChatToolMode;
 }
 
 export type ChatEvent =
@@ -39,4 +87,11 @@ export interface ChatControl {
   remove(thread: unknown): void;
   stop(thread: unknown): void;
   stream(input: unknown, signal: AbortSignal, emit: (event: ChatEvent) => Promise<void>): Promise<void>;
+  listProviders?(): ChatProviderView[];
+  saveProvider?(input: unknown): ChatProviderView;
+  removeProvider?(id: unknown): void;
+  testProvider?(input: unknown): Promise<ChatProviderTestResult>;
+  pluginStatus?(): ChatPluginStatus;
+  activatePlugins?(): Promise<ChatPluginStatus>;
+  deactivatePlugins?(): Promise<ChatPluginStatus>;
 }

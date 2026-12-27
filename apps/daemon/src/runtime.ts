@@ -6,8 +6,8 @@ import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { ApprovalPolicy, type ApprovalMode } from "@micromatrix/approval";
-import type { RuntimeConfigurationUpdate, RuntimeControl, RuntimeSnapshot, SecretUpdate, ComputerUseMode, BuiltinComputerUseStatus, ComputerUsePermissionStatus } from "@micromatrix/control-plane";
+import { ApprovalPolicy, type ApprovalMode, type ToolExecutionContext } from "@micromatrix/approval";
+import type { ChatPluginStatus, RuntimeConfigurationUpdate, RuntimeControl, RuntimeSnapshot, SecretUpdate, ComputerUseMode, BuiltinComputerUseStatus, ComputerUsePermissionStatus } from "@micromatrix/control-plane";
 import { DesktopProxy, desktopPlatform } from "@hideinmatrix/computer-use";
 import { parseComputerUseBrowser, computerUseBrowserDataDirectory } from "./computer-use-browser.js";
 import { computerPermissionSnapshot, computerPermissionFailure } from "./computer-use-permissions.js";
@@ -144,7 +144,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     return { enabled: this.#config.computerUse?.enabled ?? false, mode, allowActions: mode === "full",
       supported: supported && Boolean(helperPath), available: Boolean(helperPath && existsSync(helperPath)),
       platform: supported ? desktopPlatform().name : process.platform, helperPath,
-      running: this.#running, connected: this.#running && this.#mcpHealth.get("computer_use")?.status === "connected",
+      running: this.#running, connected: this.#pluginsActive && this.#mcpHealth.get("computer_use")?.status === "connected",
       permission: this.#computerPermission, checkedAt: this.#computerPermissionCheckedAt,
       error: this.#computerPermissionError, conflict, ...(this.#config.computerUse?.browser ? {browser: this.#config.computerUse.browser} : {}) };
   }
@@ -156,6 +156,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       if (enabled && (!status.supported || !status.available)) throw new Error("Computer Use native helper unavailable; install a complete macOS, Windows or Linux X11 desktop build");
       if (enabled && status.conflict) throw new Error("Rename the custom MCP ID computer_use before enabling the built-in plugin");
       const mode = requestedMode ?? status.mode;
+      if (!this.#running && this.#localPluginsActive) await this.#unloadHost();
       // Saving a builtin must not validate/start an unfinished Tunnel configuration.
       await this.#saveExtensions(parseExtensions(this.#config.extensions), { ...this.#config.computerUse, enabled, mode, allowActions: mode === "full" });
       this.#computerPermission = null; this.#computerPermissionCheckedAt = 0; this.#computerPermissionError = "";
@@ -168,6 +169,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       const browser = value === null ? undefined : parseComputerUseBrowser(value);
       if (browser?.mode === "managed" || browser?.mode === "extension") computerUseBrowserDataDirectory(this.#config.workspace);
       const { browser: _previous, ...configuration } = this.#config.computerUse ?? {enabled: false, allowActions: true};
+      if (!this.#running && this.#localPluginsActive) await this.#unloadHost();
       // Parse and persist only: no browser connection, profile discovery,
       // download, permission prompt or Runtime/Tunnel startup on Save.
       await this.#saveExtensions(parseExtensions(this.#config.extensions), {...configuration, ...(browser ? {browser} : {})});
@@ -205,7 +207,12 @@ export class RuntimeSupervisor implements RuntimeControl {
   #network: NetworkProviderResult | undefined;
   #networkHealth: NetworkHealthMonitor | undefined;
   #running = false;
+  #localPluginsActive = false;
   #stopGeneration = 0;
+
+  get #pluginsActive(): boolean {
+    return Boolean(this.#host && !this.#stopping && (this.#running || this.#localPluginsActive));
+  }
   #stopping: Promise<void> | undefined;
   #startingAbort: AbortController | undefined;
   #testingMcp: McpConnection | undefined;
@@ -276,7 +283,103 @@ export class RuntimeSupervisor implements RuntimeControl {
     const registry = this.#registry;
     const isCurrent = () => !this.#stopping && this.#registry === registry && workspace === this.workspace;
     if (!isCurrent()) throw new Error("对话已变更，请重新打开。");
-    return { registry, gate: this.approval, isCurrent };
+    return {
+      registry,
+      gate: {
+        authorize: (name: string, args: Readonly<Record<string, unknown>>, context?: ToolExecutionContext, signal?: AbortSignal) =>
+          this.authorizeTool(registry, name, args, context, signal),
+      },
+      isCurrent,
+      capabilities: () => this.#capabilityCatalog(),
+      pluginsActive: this.#pluginsActive,
+    };
+  }
+
+  chatPluginStatus(): ChatPluginStatus {
+    const extensions = parseExtensions(this.#config.extensions);
+    const active = this.#pluginsActive;
+    return {
+      runtimeRunning: this.#running,
+      pluginsActive: active,
+      permissionMode: this.#config.permissionMode,
+      toolCount: this.#registry.listTools().length,
+      shellEnabled: this.#config.plugins.shell,
+      computerUseEnabled: this.#config.computerUse?.enabled ?? false,
+      computerUseConnected: active && this.#mcpHealth.get("computer_use")?.status === "connected",
+      mcpEnabledCount: extensions.mcp.filter(item => item.enabled).length,
+      skillCount: active
+        ? this.#skills.filter(skill => !skill.disableModelInvocation).length
+        : extensions.skills.filter(item => item.enabled).length,
+    };
+  }
+
+  capabilitySummary(): readonly CapabilityEntry[] {
+    return this.#capabilityCatalog();
+  }
+
+  async authorizeTool(
+    registry: PluginRegistry,
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    context?: ToolExecutionContext,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (registry.ownerOf(name) === PROJECT_MEMORY.owner
+      && (name === PROJECT_MEMORY.search || name === PROJECT_MEMORY.record || name === PROJECT_MEMORY.save)) {
+      signal?.throwIfAborted();
+      if (context?.subjectId === "faber-local") {
+        if (!this.#pluginsActive) throw new Error("Project memory is unavailable while plugins are inactive");
+        return;
+      }
+      if (!context || context.authentication === "anonymous") throw new Error("Project memory requires an authenticated MCP session");
+      if (!this.#running || this.#stopping) throw new Error("Project memory is unavailable while Runtime is stopped");
+      return;
+    }
+    if (registry.ownerOf(name) === "mcp:computer_use") {
+      if (!this.#stream) throw new Error("Computer Use unavailable");
+      await this.approval.authorize(name, args, context, signal, this.#stream.permission(name, args));
+      return;
+    }
+    await this.approval.authorize(name, args, context, signal);
+  }
+
+  async ensureLocalPlugins(): Promise<void> {
+    const generation = this.#stopGeneration;
+    return this.#exclusive(async () => {
+      if (this.#stopping || generation !== this.#stopGeneration) throw new Error("Runtime 正在停止，请稍候再试。");
+      if (this.#failureCleanup) await this.#failureCleanup;
+      if (this.#stopping || generation !== this.#stopGeneration) throw new Error("Runtime 正在停止，请稍候再试。");
+      if (this.#running || this.#localPluginsActive) return;
+      const startup = new AbortController();
+      this.#startingAbort = startup;
+      try {
+        const workspace = await stat(this.#config.workspace).catch(() => undefined);
+        if (!workspace?.isDirectory()) throw new Error(`Workspace is not a directory: ${this.#config.workspace}`);
+        const projectData = await prepareProjectData(this.#config.workspace);
+        startup.signal.throwIfAborted();
+        await this.#loadHost(projectData, startup.signal);
+        startup.signal.throwIfAborted();
+        this.#localPluginsActive = true;
+        this.#logger.log("info", "Local plugin host ready", {
+          workspace: this.#config.workspace,
+          toolCount: this.#registry.listTools().length,
+        });
+      } catch (error) {
+        await this.#unloadHost();
+        throw error;
+      } finally {
+        if (this.#startingAbort === startup) this.#startingAbort = undefined;
+      }
+    });
+  }
+
+  async stopLocalPlugins(): Promise<void> {
+    return this.#exclusive(async () => {
+      if (this.#running) return;
+      if (!this.#localPluginsActive && !this.#host) return;
+      await this.#unloadHost();
+      this.#logger.log("info", "Local plugin host stopped");
+    });
   }
 
   snapshot(): RuntimeSnapshot {
@@ -307,7 +410,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       mcpStatus: Object.fromEntries(parseExtensions(this.#config.extensions).mcp.map(connection => {
         const authentication = (this.#mcpDraftAuth.get(connection.id) ?? this.#mcpAuth).summary(connection);
         const health = this.#mcpHealth.get(connection.id) ?? { status: "stopped", message: "", discoveredAt: 0 };
-        return [connection.id, { ...authentication, ...health, toolCount: this.#running ? this.#registry.serviceTools(connection.id).length : health.toolCount ?? 0, message: authentication.message || health.message }];
+        return [connection.id, { ...authentication, ...health, toolCount: this.#pluginsActive ? this.#registry.serviceTools(connection.id).length : health.toolCount ?? 0, message: authentication.message || health.message }];
       })),
       tools: this.#registry.listTools().map((tool) => ({
         name: tool.name,
@@ -326,16 +429,17 @@ export class RuntimeSupervisor implements RuntimeControl {
   }
   #capabilityCatalog(): readonly CapabilityEntry[] {
     const liveTools=this.#registry.listTools();
+    const active=this.#pluginsActive;
     const entries: CapabilityEntry[]=[];
     const addMcp=(id: string,name: string,enabled: boolean,cached: {tools:readonly CapabilityTool[];discoveredAt:number}|undefined,identity: string,oauth = "not_required",fallback = "",startup: "on_start"|"on_demand" = "on_start") => {
       const health=this.#mcpHealth.get(id);
       const status=!enabled ? "disabled" : oauth === "pending" ? "authorizing" : !["not_required","authorized"].includes(oauth) ? "requires_auth"
-        : !this.#running || this.#stopping ? "stopped" : this.#pausedMcp.has(id) ? "paused" : health?.status ?? (startup === "on_demand" ? "idle" : "stopped");
-      const available=enabled && this.#running && !this.#stopping && status === "connected";
+        : !active ? "stopped" : this.#pausedMcp.has(id) ? "paused" : health?.status ?? (startup === "on_demand" ? "idle" : "stopped");
+      const available=enabled && active && status === "connected";
       const current=(id==="computer_use" ? liveTools.filter(tool=>this.#registry.ownerOf(tool.name)==="mcp:computer_use") : this.#registry.serviceTools(id)).map(tool=>({name:tool.name,description:tool.description.slice(0,1024),
         schema_revision:createHash("sha256").update(JSON.stringify(tool.parameters)).digest("hex")}));
       const tools=available ? current : cached?.tools ?? [];
-      entries.push({id:`mcp:${id}`,kind:"mcp",name,source_id:id,status,available,identity_revision:identity,startup,can_connect:enabled && this.#running && !this.#stopping && !this.#pausedMcp.has(id) && id!=="computer_use" && ["not_required","authorized"].includes(oauth),
+      entries.push({id:`mcp:${id}`,kind:"mcp",name,source_id:id,status,available,identity_revision:identity,startup,can_connect:enabled && active && !this.#pausedMcp.has(id) && id!=="computer_use" && ["not_required","authorized"].includes(oauth),
         description:fallback || tools.map(tool=>tool.description).filter(Boolean).slice(0,2).join("; ").slice(0,1024) || "Configured MCP service; no tool descriptions discovered yet.",
         metadata_source:available ? "live" : cached ? "cached" : "configuration",tools,discovered_at:health?.discoveredAt || cached?.discoveredAt || 0});
     };
@@ -350,13 +454,57 @@ export class RuntimeSupervisor implements RuntimeControl {
     }
     for (const skill of this.#skills) {
       if (skill.disableModelInvocation) continue;
-      const available=this.#running && !this.#stopping && Boolean(this.#registry.getTool("skills_read"));
+      const available=active && Boolean(this.#registry.getTool("skills_read"));
       entries.push({id:`skill:${encodeURIComponent(skill.id)}`,kind:"skill",name:skill.name,description:skill.description.slice(0,1024),
         source_id:skill.id,identity_revision:createHash("sha256").update(skill.filePath).digest("hex"),status:available ? "available" : "stopped",available,metadata_source:"loaded",tools:[],discovered_at:0});
     }
     return entries;
   }
   searchCapabilities(value: unknown = {}) { return searchCapabilityEntries(this.#capabilityCatalog(),value); }
+
+  async #loadHost(projectData: Awaited<ReturnType<typeof prepareProjectData>>, signal: AbortSignal): Promise<void> {
+    const context = { workspace: this.#config.workspace, logger: this.#logger };
+    const extensions = parseExtensions(this.#config.extensions);
+    const builtin = this.computerUseStatus();
+    if (builtin.enabled && builtin.conflict) throw new Error("Custom MCP ID computer_use conflicts with the built-in plugin");
+    if (builtin.enabled && builtin.mode !== "browser-only") await this.#checkComputerUsePermissions(false); // Never prompt on Start.
+    signal.throwIfAborted();
+    if (builtin.enabled) {
+      this.#stream = new ComputerStreamHost((name, args, callSignal) => {
+        const controller = this.#mcpControllers.get("computer_use");
+        if (!controller) throw new Error("Computer Use disconnected");
+        return controller.call(name, args, callSignal);
+      }, () => builtin.allowActions && this.#pluginsActive && this.#mcpHealth.get("computer_use")?.status === "connected",
+      () => this.approval.resetComputer(), builtin.mode);
+    }
+    this.#skills = loadSkillCatalog(extensions.skills, this.#config.workspace);
+    const connections = builtin.enabled ? [computerUseConnection(this.#config.workspace, true, builtin.mode, this.#config.computerUse)] : [];
+    this.#projectMemoryRoot = this.#projectMemoryEnabled() ? projectData.root : undefined;
+    const plugins = [createWorkspacePlugin(() => this.#config.workspace), createCapabilitiesPlugin(() => this.#capabilityCatalog(), () =>
+      this.#pluginsActive && this.#registry.ownerOf(PROJECT_MEMORY.search) === PROJECT_MEMORY.owner
+      && this.#registry.ownerOf(PROJECT_MEMORY.record) === PROJECT_MEMORY.owner
+      && this.#registry.ownerOf(PROJECT_MEMORY.save) === PROJECT_MEMORY.owner), this.#managementPlugin(),
+      createProjectMemoryPlugin(() => this.#projectMemoryRoot),
+      ...(this.#config.plugins.shell ? [createShellPlugin(() => this.#config.workspace)] : [])];
+    this.#host = await PiBodyHost.create(context, projectData.pi, [
+      ...plugins.map((plugin) => ({ name: plugin.id, factory: createPiBodyExtension([plugin], context) })),
+      ...connections.filter((connection) => connection.enabled).map((connection) => ({
+        name: `mcp:${connection.id}`, factory: createMcpExtension(connection, this.#mcpOptions(connection), names => {
+          this.#mcpCatalogs.set(connection.id, names);
+          this.#host?.refreshTools(`mcp:${connection.id}`, names);
+        }, controller => this.#mcpControllers.set(connection.id, controller)),
+      })),
+      { name: "skills", factory: createSkillsExtension(() => this.#skills) },
+    ]);
+    for (const [id, names] of this.#mcpCatalogs) this.#host.refreshTools(`mcp:${id}`, names);
+    await this.#registry.dispose();
+    this.#registry = this.#host.registry;
+    await Promise.all(extensions.mcp.filter(config => config.enabled).map(config => this.#reloadMcp(config.id, config)));
+    signal.throwIfAborted();
+    this.#projectMemoryTools = this.#registry.listPlugins().find((loaded) => loaded.plugin.id === PROJECT_MEMORY.owner)?.tools ?? [];
+    if (!this.#projectMemoryRoot) this.#registry.replaceTools(PROJECT_MEMORY.owner, []);
+    this.#registry.subscribe(() => this.approval.resetSession());
+  }
 
   async start(): Promise<void> {
     const generation = this.#stopGeneration;
@@ -365,6 +513,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       if (this.#failureCleanup) await this.#failureCleanup;
       if (generation !== this.#stopGeneration) throw new DOMException("Runtime start cancelled", "AbortError");
       if (this.#running) return;
+      if (this.#localPluginsActive || this.#host) await this.#unloadHost();
       this.#exitReason = "";
       this.#networkWarning = "";
       const startup = new AbortController(); this.#startingAbort = startup;
@@ -388,48 +537,8 @@ export class RuntimeSupervisor implements RuntimeControl {
         this.#provider = provider;
         await provider.preflight?.();
         startup.signal.throwIfAborted();
-        const context = { workspace: this.#config.workspace, logger: this.#logger };
         startupStage = "加载 MCP 工具";
-        const extensions = parseExtensions(this.#config.extensions);
-        const builtin = this.computerUseStatus();
-        if (builtin.enabled && builtin.conflict) throw new Error("Custom MCP ID computer_use conflicts with the built-in plugin");
-        if (builtin.enabled && builtin.mode !== "browser-only") await this.#checkComputerUsePermissions(false); // Never prompt on Start.
-        startup.signal.throwIfAborted();
-        if (builtin.enabled) {
-          this.#stream = new ComputerStreamHost((name, args, signal) => {
-            const controller = this.#mcpControllers.get("computer_use");
-            if (!controller) throw new Error("Computer Use disconnected");
-            return controller.call(name, args, signal);
-          }, () => builtin.allowActions && this.#running && !this.#stopping && this.#mcpHealth.get("computer_use")?.status === "connected",
-          () => this.approval.resetComputer(), builtin.mode);
-        }
-        this.#skills = loadSkillCatalog(extensions.skills, this.#config.workspace);
-        const connections = builtin.enabled ? [computerUseConnection(this.#config.workspace, true, builtin.mode, this.#config.computerUse)] : [];
-        this.#projectMemoryRoot = this.#projectMemoryEnabled() ? projectData.root : undefined;
-        const plugins = [createWorkspacePlugin(() => this.#config.workspace), createCapabilitiesPlugin(() => this.#capabilityCatalog(), () =>
-          this.#running && !this.#stopping && this.#registry.ownerOf(PROJECT_MEMORY.search) === PROJECT_MEMORY.owner
-          && this.#registry.ownerOf(PROJECT_MEMORY.record) === PROJECT_MEMORY.owner
-          && this.#registry.ownerOf(PROJECT_MEMORY.save) === PROJECT_MEMORY.owner), this.#managementPlugin(),
-          createProjectMemoryPlugin(() => this.#projectMemoryRoot),
-          ...(this.#config.plugins.shell ? [createShellPlugin(() => this.#config.workspace)] : [])];
-        this.#host = await PiBodyHost.create(context, projectData.pi, [
-          ...plugins.map((plugin) => ({ name: plugin.id, factory: createPiBodyExtension([plugin], context) })),
-          ...connections.filter((connection) => connection.enabled).map((connection) => ({
-            name: `mcp:${connection.id}`, factory: createMcpExtension(connection, this.#mcpOptions(connection), names => {
-              this.#mcpCatalogs.set(connection.id, names);
-              this.#host?.refreshTools(`mcp:${connection.id}`, names);
-            }, controller => this.#mcpControllers.set(connection.id, controller)),
-          })),
-          { name: "skills", factory: createSkillsExtension(() => this.#skills) },
-        ]);
-        for (const [id, names] of this.#mcpCatalogs) this.#host.refreshTools(`mcp:${id}`, names);
-        await this.#registry.dispose();
-        this.#registry = this.#host.registry;
-        await Promise.all(extensions.mcp.filter(config => config.enabled).map(config => this.#reloadMcp(config.id, config)));
-        startup.signal.throwIfAborted();
-        this.#projectMemoryTools = this.#registry.listPlugins().find((loaded) => loaded.plugin.id === PROJECT_MEMORY.owner)?.tools ?? [];
-        if (!this.#projectMemoryRoot) this.#registry.replaceTools(PROJECT_MEMORY.owner, []);
-        this.#registry.subscribe(() => this.approval.resetSession());
+        await this.#loadHost(projectData, startup.signal);
         const service = this.#createService(this.#config, this.#registry);
         this.#service = service;
         startup.signal.throwIfAborted();
@@ -561,6 +670,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       for (const store of this.#mcpDraftAuth.values()) store.cancelPending();
       this.#exitReason = "";
       if (!this.#running) {
+        if (this.#localPluginsActive || this.#host) await this.#traceStop("extension_host", this.#unloadHost());
         this.approval.resetSession();
         return;
       }
@@ -584,6 +694,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     return this.#exclusive(async () => {
       if (this.#running) throw new Error("Stop the runtime before changing its configuration");
       if (this.#failureCleanup) await this.#failureCleanup;
+      if (this.#localPluginsActive || this.#host) await this.#unloadHost();
       const workspace = await stat(update.workspace).catch(() => undefined);
       if (!workspace?.isDirectory()) throw new Error(`Workspace is not a directory: ${update.workspace}`);
       if (!Number.isInteger(update.port) || update.port < 1 || update.port > 65_535) throw new Error(`Invalid MCP port: ${update.port}`);
@@ -635,6 +746,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       }
       if (this.#running) throw new Error("Stop the runtime before changing plugins");
       if (this.#failureCleanup) await this.#failureCleanup;
+      if (this.#localPluginsActive || this.#host) await this.#unloadHost();
       await this.#commitConfiguration({ ...this.#config, plugins: { ...this.#config.plugins, shell: enabled } });
     });
   }
@@ -645,7 +757,7 @@ export class RuntimeSupervisor implements RuntimeControl {
   }
 
   #syncProjectMemoryTools(): void {
-    if (!this.#running || !this.#projectMemoryTools.length) return;
+    if (!this.#pluginsActive || !this.#projectMemoryTools.length) return;
     this.#registry.replaceTools(PROJECT_MEMORY.owner, this.#projectMemoryRoot ? this.#projectMemoryTools : []);
   }
 
@@ -659,9 +771,9 @@ export class RuntimeSupervisor implements RuntimeControl {
       const info = await stat(resolved).catch(() => undefined);
       if (!info?.isDirectory()) throw new Error(`Workspace is not a directory: ${resolved}`);
       if (resolved === this.#config.workspace) return;
-      const projectData = this.#running ? await prepareProjectData(resolved) : undefined;
+      const projectData = this.#pluginsActive ? await prepareProjectData(resolved) : undefined;
       const candidate: DaemonConfig = { ...this.#config, workspace: resolved };
-      if (!this.#running) {
+      if (!this.#pluginsActive) {
         await this.#commitConfiguration(candidate);
       } else {
         saveConfig(candidate, candidate.rememberSecrets);
@@ -673,7 +785,7 @@ export class RuntimeSupervisor implements RuntimeControl {
         const local = parseExtensions(candidate.extensions).mcp.filter(item => item.enabled && item.transport === "stdio");
         await Promise.all(local.map(item => this.#reloadMcp(item.id, item)));
       }
-      this.#logger.log("info", "Workspace updated", { workspace: resolved, hot: this.#running });
+      this.#logger.log("info", "Workspace updated", { workspace: resolved, hot: this.#pluginsActive });
     });
   }
 
@@ -700,10 +812,10 @@ export class RuntimeSupervisor implements RuntimeControl {
       if (enabled) disabled.delete(key);
       else disabled.add(key);
       const candidate = { ...this.#config, disabledProjectMemory: [...disabled] };
-      const projectData = this.#running && enabled ? await prepareProjectData(workspace) : undefined;
+      const projectData = this.#pluginsActive && enabled ? await prepareProjectData(workspace) : undefined;
       saveConfig(candidate, candidate.rememberSecrets);
       this.#config = candidate;
-      if (this.#running) {
+      if (this.#pluginsActive) {
         this.#projectMemoryRoot = enabled ? projectData?.root : undefined;
         this.#syncProjectMemoryTools();
       }
@@ -773,15 +885,15 @@ export class RuntimeSupervisor implements RuntimeControl {
       const store=this.#mcpDraftAuth.get(config.id) ?? this.#mcpAuth;
       if (config.auth === "oauth" && store.summary(config).oauth === "pending") throw new Error("Complete or cancel OAuth login before testing");
       const connection = new McpConnection(config, { ...this.#mcpOptions(config), values: store.temporaryValues(config, updates),
-        ...(this.#running ? { onStatus: () => {}, onTools: () => {} } : {}),
+        ...(this.#pluginsActive ? { onStatus: () => {}, onTools: () => {} } : {}),
         ...(config.auth === "oauth" ? {authProvider:store.provider(config,undefined,store.temporaryValues(config,updates))} : {}) });
       this.#testingMcp = connection;
       try {
         const tools = (await connection.connect(this.#config.workspace)).map(tool => tool.name);
-        if (!this.#running) this.#mcpHealth.set(config.id, { status: "tested", message: `连接成功，发现 ${tools.length} 个工具；测试连接已关闭。`, discoveredAt: Date.now(), toolCount: tools.length });
+        if (!this.#pluginsActive) this.#mcpHealth.set(config.id, { status: "tested", message: `连接成功，发现 ${tools.length} 个工具；测试连接已关闭。`, discoveredAt: Date.now(), toolCount: tools.length });
         return { tools };
       } catch (error) {
-        if (!this.#running) this.#mcpHealth.set(config.id, { status: "test_failed", message: error instanceof Error ? error.message : "Connection test failed", discoveredAt: 0 });
+        if (!this.#pluginsActive) this.#mcpHealth.set(config.id, { status: "test_failed", message: error instanceof Error ? error.message : "Connection test failed", discoveredAt: 0 });
         throw error;
       } finally { await connection.close(); if (this.#testingMcp === connection) this.#testingMcp = undefined; }
     });
@@ -826,7 +938,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       this.#assertExtensionsEditable();
       const config = this.#connection(id);
       this.#mcpAuth.update(config, updates);
-      if (this.#running) await this.#reloadMcp(id, config);
+      if (this.#pluginsActive) await this.#reloadMcp(id, config);
     });
   }
   readMcpCredentials(id: string): Readonly<Record<string,string>> { return this.#mcpAuth.readValues(this.#connection(id)); }
@@ -873,7 +985,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       this.#mcpDraftAuth.get(id)?.close(); this.#mcpDraftAuth.delete(id);
       const config = this.#connection(id);
       this.#mcpAuth.logout(config);
-      if (this.#running) await this.#reloadMcp(id, config);
+      if (this.#pluginsActive) await this.#reloadMcp(id, config);
     });
   }
   #managementPlugin() {
@@ -887,7 +999,7 @@ export class RuntimeSupervisor implements RuntimeControl {
   /** Local UI may resume a pause; AI connection requests may not. */
   async connectMcp(id:string):Promise<unknown> {return this.#connectMcp(id,true);}
   async #connectMcp(id:string,resume:boolean):Promise<unknown> {
-    if(!this.#running || this.#stopping)throw new Error("Start Runtime before connecting MCP services");
+    if(!this.#pluginsActive)throw new Error("Start Runtime or enable Chat plugins before connecting MCP services");
     const config=this.#connection(id);
     if(!config.enabled)throw new Error("MCP service is disabled; enable it in Faber first");
     if(this.#pausedMcp.has(id) && !resume)throw new Error("MCP service is paused by the user; resume it in Faber before connecting");
@@ -897,13 +1009,13 @@ export class RuntimeSupervisor implements RuntimeControl {
     if(resume)this.#pausedMcp.delete(id);
     const generation=this.#stopGeneration;
     await controller.start();
-    if(!this.#running || this.#stopping || generation!==this.#stopGeneration || this.#mcpControllers.get(id)!==controller || this.#pausedMcp.has(id))throw new Error("MCP connection cancelled by pause or Runtime stop");
+    if(!this.#pluginsActive || generation!==this.#stopGeneration || this.#mcpControllers.get(id)!==controller || this.#pausedMcp.has(id))throw new Error("MCP connection cancelled by pause or Runtime stop");
     const tools=this.#registry.serviceTools(id).map(tool=>({name:tool.name,description:tool.description,inputSchema:tool.parameters,
       schema_revision:createHash("sha256").update(JSON.stringify(tool.parameters)).digest("hex")}));
     return {id:`mcp:${id}`,status:"connected",available:true,revision:this.searchCapabilities({}).revision,tools};
   }
   async pauseMcp(id:string):Promise<unknown> {
-    if(!this.#running || this.#stopping)throw new Error("Start Runtime before pausing MCP services");
+    if(!this.#pluginsActive)throw new Error("Start Runtime or enable Chat plugins before pausing MCP services");
     this.#connection(id);
     const controller=this.#mcpControllers.get(id);if(!controller)throw new Error("MCP is not enabled");
     this.#pausedMcp.add(id);
@@ -912,7 +1024,7 @@ export class RuntimeSupervisor implements RuntimeControl {
   }
   async refreshMcpTools(id: string): Promise<void> {
     return this.#exclusive(async () => {
-      if (!this.#running || this.#stopping) throw new Error("Start Runtime before refreshing MCP tools");
+      if (!this.#pluginsActive) throw new Error("Start Runtime or enable Chat plugins before refreshing MCP tools");
       if(this.#pausedMcp.has(id))throw new Error("Resume this MCP service in Faber before refreshing tools");
       const controller = this.#mcpControllers.get(id); if (!controller) throw new Error("MCP is not enabled");
       await controller.refresh();
@@ -932,7 +1044,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       this.#assertExtensionsEditable();
       const sources = parseExtensions(this.#config.extensions).skills;
       await editSkillDocument(sources, this.#config.workspace, id, document, revision);
-      if (this.#running) this.#skills = loadSkillCatalog(sources, this.#config.workspace);
+      if (this.#pluginsActive) this.#skills = loadSkillCatalog(sources, this.#config.workspace);
     });
   }
 
@@ -981,14 +1093,14 @@ export class RuntimeSupervisor implements RuntimeControl {
   async #saveExtensions(extensions: ExtensionConfiguration, computerUse = this.#config.computerUse ?? { enabled: false, allowActions: true }, refreshId?: string): Promise<void> {
     const previous = parseExtensions(this.#config.extensions);
     const candidate = { ...this.#config, extensions, computerUse };
-    const skills = this.#running && JSON.stringify(previous.skills) !== JSON.stringify(extensions.skills)
+    const skills = this.#pluginsActive && JSON.stringify(previous.skills) !== JSON.stringify(extensions.skills)
       ? loadSkillCatalog(extensions.skills, candidate.workspace) : this.#skills;
     saveConfig(candidate, candidate.rememberSecrets);
     try { this.#mcpAuth.prune(extensions.mcp); }
     catch (error) { saveConfig(this.#config, this.#config.rememberSecrets); throw error; }
     this.#config = candidate;
     this.#pruneMcpCatalog();
-    if (!this.#running) return;
+    if (!this.#pluginsActive) return;
     this.#skills = skills;
     const before = new Map(previous.mcp.map(config => [config.id, config]));
     const after = new Map(extensions.mcp.map(config => [config.id, config]));
@@ -1010,6 +1122,7 @@ export class RuntimeSupervisor implements RuntimeControl {
   async #unloadHost(): Promise<void> {
     const host = this.#host;
     this.#host = undefined;
+    this.#localPluginsActive = false;
     host?.cancel();
     // Close owned transports concurrently before Pi's sequential shutdown hooks.
     await this.#closeMcpConnections();
@@ -1119,21 +1232,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       registry,
       logger: this.#logger,
       executionGate: {
-        authorize: async (name, args, context, signal) => {
-          if (registry.ownerOf(name) === PROJECT_MEMORY.owner
-            && (name === PROJECT_MEMORY.search || name === PROJECT_MEMORY.record || name === PROJECT_MEMORY.save)) {
-            signal?.throwIfAborted();
-            if (!context || context.authentication === "anonymous") throw new Error("Project memory requires an authenticated MCP session");
-            if (!this.#running || this.#stopping) throw new Error("Project memory is unavailable while Runtime is stopped");
-            return;
-          }
-          if (registry.ownerOf(name) === "mcp:computer_use") {
-            if (!this.#stream) throw new Error("Computer Use unavailable");
-            await this.approval.authorize(name, args, context, signal, this.#stream.permission(name, args));
-            return;
-          }
-          await this.approval.authorize(name, args, context, signal);
-        },
+        authorize: (name, args, context, signal) => this.authorizeTool(registry, name, args, context, signal),
       },
       serverInfo: { name: "Faber", version: APP_VERSION },
     });

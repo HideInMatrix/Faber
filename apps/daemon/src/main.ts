@@ -1,6 +1,6 @@
-import { chatWorkspaceTools } from "./chat/tools.js";
+import { chatPluginTools, chatWorkspaceTools } from "./chat/tools.js";
 import { ChatService } from "./chat/service.js";
-import { OllamaProvider } from "./chat/ollama.js";
+import { ChatProviderRegistry } from "./chat/providers.js";
 import { SqliteChatStore } from "./chat/store.js";
 import { parseComputerUseMode } from "./builtin-computer-use.js";
 import { BufferedPluginLogger, ControlPlaneHttpService } from "@micromatrix/control-plane";
@@ -18,12 +18,36 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const logger = new BufferedPluginLogger();
   const runtime = new RuntimeSupervisor(config, logger);
-  const chat = new ChatService([new OllamaProvider()],
-    new SqliteChatStore(path.join(path.dirname(config.configFile), "chat")), () => runtime.workspace,
+  const chatDir = path.join(path.dirname(config.configFile), "chat");
+  const providerRegistry = new ChatProviderRegistry(path.join(chatDir, "providers.json"));
+  const chat = new ChatService(
+    providerRegistry,
+    new SqliteChatStore(chatDir),
+    () => runtime.workspace,
     (workspace, thread) => {
       const { registry, gate, isCurrent } = runtime.piToolScope(workspace);
       return chatWorkspaceTools(workspace, thread, registry, gate, isCurrent);
-    });
+    },
+    {
+      pluginTools: async (workspace, thread) => {
+        await runtime.ensureLocalPlugins();
+        const { registry, gate, isCurrent, capabilities } = runtime.piToolScope(workspace);
+        return {
+          tools: chatPluginTools(workspace, thread, registry, gate, isCurrent),
+          capabilities: capabilities(),
+        };
+      },
+      pluginStatus: () => runtime.chatPluginStatus(),
+      activatePlugins: async () => {
+        await runtime.ensureLocalPlugins();
+        return runtime.chatPluginStatus();
+      },
+      deactivatePlugins: async () => {
+        await runtime.stopLocalPlugins();
+        return runtime.chatPluginStatus();
+      },
+    },
+  );
   const control = new ControlPlaneHttpService({
     chat,
     appName: "Faber",

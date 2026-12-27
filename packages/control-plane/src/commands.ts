@@ -153,6 +153,26 @@ export class DesktopCommandRouter {
         case "chat_history": return chat.history(request.args[0]);
         case "chat_delete": return chat.remove(request.args[0]);
         case "chat_stop": return chat.stop(request.args[0]);
+        case "chat_list_providers": return chat.listProviders?.() ?? [];
+        case "chat_save_provider":
+          if (!chat.saveProvider) throw new Error("模型配置不可用");
+          return chat.saveProvider(request.args[0]);
+        case "chat_remove_provider":
+          if (!chat.removeProvider) throw new Error("模型配置不可用");
+          chat.removeProvider(request.args[0]);
+          return true;
+        case "chat_test_provider":
+          if (!chat.testProvider) throw new Error("模型测试不可用");
+          return chat.testProvider(request.args[0]);
+        case "chat_plugin_status":
+          if (!chat.pluginStatus) throw new Error("插件状态不可用");
+          return chat.pluginStatus();
+        case "chat_activate_plugins":
+          if (!chat.activatePlugins) throw new Error("本地插件启用不可用");
+          return chat.activatePlugins();
+        case "chat_deactivate_plugins":
+          if (!chat.deactivatePlugins) throw new Error("本地插件停用不可用");
+          return chat.deactivatePlugins();
       }
     }
     const runtime = this.#options.runtime.snapshot();
