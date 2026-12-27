@@ -1,3 +1,4 @@
+import { parseComputerUseMode } from "./builtin-computer-use.js";
 import { BufferedPluginLogger, ControlPlaneHttpService } from "@micromatrix/control-plane";
 import { webAssets } from "@micromatrix/web-assets";
 import { parseComputerUseBrowser } from "./computer-use-browser.js";
@@ -51,12 +52,14 @@ async function entry(): Promise<void> {
   if (!process.argv.includes("--computer-use-mcp")) return main();
   const index = process.argv.indexOf("--workspace");
   if (index >= 0 && (!process.argv[index+1] || process.argv[index+1]!.startsWith("--"))) throw new Error("--workspace requires a directory");
-  const registryIndex = process.argv.indexOf("--asil-registry"), asilRegistry = registryIndex < 0 ? undefined : process.argv[registryIndex + 1];
-  if (registryIndex >= 0 && (!asilRegistry || !path.isAbsolute(asilRegistry))) throw new Error("--asil-registry requires an absolute registry file path");
+  const modeIndex = process.argv.indexOf("--mode");
+  const allow = process.argv.includes("--allow-actions");
+  if (modeIndex >= 0 && allow) throw new Error("Choose either --mode or --allow-actions");
+  const mode = parseComputerUseMode(modeIndex >= 0 ? process.argv[modeIndex + 1] : allow ? "full" : "read-only");
   const browserIndex=process.argv.indexOf("--browser-configuration");
   const browser=browserIndex<0?undefined:parseComputerUseBrowser(JSON.parse(process.argv[browserIndex+1]??"null"));
   await startHostedComputerUseMcp({ workspace: path.resolve(index >= 0 ? process.argv[index+1]! : process.cwd()),
-    allowActions: process.argv.includes("--allow-actions"), version: APP_VERSION, ...(asilRegistry ? {asilRegistry} : {}), ...(browser?{browser}:{}) });
+    mode, version: APP_VERSION, ...(browser?{browser}:{}) });
 }
 void entry().catch((error) => {
   console.error(error);

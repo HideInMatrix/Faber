@@ -1,10 +1,10 @@
 import type { ComputerPermission } from "@micromatrix/approval";
 import { randomUUID } from "node:crypto";
 import {
-  DesktopStreamSession, actionConfirm, sessionInput, streamConfig, streamOffer, streamOpenInput,
+  DesktopStreamSession, actionConfirm, streamAction, sessionInput, streamConfig, streamOffer, streamOpenInput,
   type StreamSessionEvent, type ActionReceipt, type StreamAction,
 } from "@hideinmatrix/computer-use";
-import type { ComputerLiveStreamView, ComputerObservationView, ComputerStreamTarget } from "@micromatrix/control-plane";
+import type { ComputerUseMode, ComputerLiveStreamView, ComputerObservationView, ComputerStreamTarget } from "@micromatrix/control-plane";
 import type { McpExtensionController } from "@micromatrix/plugin-mcp";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 
@@ -19,13 +19,14 @@ const pushTool: Tool = {
   name: "computer_stream_push",
   description: privacy + "Submit one action using the latest ready computer_stream_status image and security_epoch. Coordinates are image pixels. " +
     "Use a unique action_id and batch_id. Params: move/click {x,y}, drag {x,y,to_x,to_y}, scroll {x,y,delta}, key {key,modifiers?}, type_text {text}. " +
-    "Accepted means queued only. Check status for receipts and fresh evidence. Never replay interrupted actions.",
+    "Set wait_for_frame=true to wait for dispatch and a new image, then verify the outcome. Otherwise accepted means queued only. Check status before continuing. Never replay interrupted actions.",
   inputSchema: { type: "object", additionalProperties: false,
     required: ["stream_id", "action_id", "batch_id", "security_epoch", "op", "params"],
     properties: {
       stream_id: { type: "string" }, action_id: { type: "string" }, batch_id: { type: "string" },
       security_epoch: { type: "integer", minimum: 0 },
       op: { type: "string", enum: ["move", "click", "drag", "scroll", "key", "type_text"] },
+      wait_for_frame: { type: "boolean", default: false },
       params: { type: "object" }, expect_window_change: { type: "boolean" },
     },
   },
@@ -175,9 +176,9 @@ class LiveStream {
     return { ...this.view, ...(preview && changed && this.#jpeg ? { jpeg: this.#jpeg.toString("base64") } : {}) };
   }
 
-  status() {
+  status(evidence?: { accepted: true; action_id: string; post_frame_seq: number; verified: false }) {
     const { id: stream_id, state, target, error } = this.view;
-    return result({ stream_id, scope: target.scope, state, error, can_push: state === "ready",
+    return result({ ...evidence, stream_id, scope: target.scope, state, error, can_push: state === "ready",
       security_epoch: this.session?.securityEpoch, frame_seq: this.view.frame,
       block_reason: this.active ? this.session?.snapshot().block_reason : state, receipts: this.receipts },
       state === "ready" ? this.#jpeg : undefined);
@@ -228,7 +229,8 @@ export class ComputerStreamHost {
   #disposed = false;
   #applications = false;
   #lifetime = new AbortController();
-  constructor(readonly upstream: Call, readonly enabled: () => boolean, readonly onRevoke: () => void = () => {}) {}
+  constructor(readonly upstream: Call, readonly enabled: () => boolean, readonly onRevoke: () => void = () => {},
+    readonly mode: ComputerUseMode = "full") {}
 
   #abortInFlight() {
     this.#clearPreview();
@@ -333,6 +335,12 @@ export class ComputerStreamHost {
   }
 
   tools(tools: readonly Tool[]): readonly Tool[] {
+    if (this.mode !== "full") {
+      const unavailable = this.mode === "browser-only"
+        ? ["computer_application", "computer_permissions"] : ["computer_act"];
+      return tools.filter(({ name }) => !name.startsWith("computer_stream_") && name !== "computer_run"
+        && name !== "computer_batch" && !unavailable.includes(name));
+    }
     this.#applications = tools.some(tool => tool.name === "computer_application");
     if (!tools.some(tool => tool.name === "computer_stream_open")) return tools;
     const catalog = tools.map(tool => {
@@ -537,7 +545,18 @@ export class ComputerStreamHost {
       }
       else if (name === "computer_stream_push") {
         if (!this.enabled() || !stream.active || !stream.session) throw new Error("Stream closed");
-        const { stream_id, requires_confirm: _ignored, ...action } = args;
+        const { stream_id, requires_confirm: _ignored, wait_for_frame, ...action } = args;
+        if (wait_for_frame !== undefined && typeof wait_for_frame !== "boolean") throw new Error("Invalid wait_for_frame");
+        if (wait_for_frame) {
+          const parsed = streamAction.parse(action);
+          const turn = stream.session.beginTurn();
+          try {
+            const evidence = await turn.pushAndWait(parsed);
+            return stream.status({ accepted: true, action_id: parsed.action_id, post_frame_seq: evidence.frame.frame_seq, verified: false });
+          } catch {
+            throw new Error("No confirmed post-action frame. Inspect stream status before continuing. Do not replay the action.");
+          }
+        }
         const sent = stream.session.pushAction(action);
         return result(sent.accepted ? { accepted: true, action_id: sent.action.action_id } : sent);
       } else if (name !== "computer_stream_status") throw new Error("Unsupported stream tool");

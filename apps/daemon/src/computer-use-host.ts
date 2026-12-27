@@ -1,3 +1,4 @@
+import type { ComputerUseMode } from "@micromatrix/control-plane";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isSea } from "node:sea";
@@ -6,7 +7,7 @@ import { computerUseBrowserDataDirectory } from "./computer-use-browser.js";
 import {
   BrowserAdapter, ComputerUseRuntime, DesktopProxy, JsonDocumentAdapter,
   RemoteDesktopAdapter, VisualDesktopAdapter, createComputerUseServer,
-  desktopPlatform, loadDeclarativeProviders, type BrowserConfiguration,
+  desktopPlatform, type BrowserConfiguration,
 } from "@hideinmatrix/computer-use";
 
 /** Host-owned installation paths; never supplied by the model or saved config.
@@ -35,25 +36,16 @@ export function computerUseHelperPath(): string {
 
 /** Compose the package's public APIs with the host's explicit helper path. */
 export async function startHostedComputerUseMcp(options: {
-  workspace: string; allowActions: boolean; version: string;
-  asilRegistry?: string; browser?: BrowserConfiguration;
+  workspace: string; mode: ComputerUseMode; version: string;
+  browser?: BrowserConfiguration;
 }): Promise<void> {
-  const installed = options.asilRegistry
-    ? await loadDeclarativeProviders(options.asilRegistry, process.env, [options.workspace]) : [];
-  let desktop: DesktopProxy;
-  let runtime: ComputerUseRuntime;
-  try {
-    desktop = new DesktopProxy(desktopPlatform(), computerUseHelperPath());
-    runtime = new ComputerUseRuntime([
-      desktop, new RemoteDesktopAdapter(desktop), new VisualDesktopAdapter(desktop),
-      new JsonDocumentAdapter(options.workspace),
-      ...(options.browser ? [new BrowserAdapter(options.browser, options.browser.mode === "managed"
-        ? { dataDirectory: computerUseBrowserDataDirectory(options.workspace) } : options.browser.mode === "extension" ? { extensionDirectory: computerUseBrowserDataDirectory(options.workspace) } : {})] : []), ...installed,
-    ], options.allowActions);
-  } catch (error) {
-    await Promise.all(installed.map(provider => provider.close()));
-    throw error;
-  }
+  const desktop = new DesktopProxy(desktopPlatform(), computerUseHelperPath());
+  const runtime = new ComputerUseRuntime([
+    desktop, new RemoteDesktopAdapter(desktop), new VisualDesktopAdapter(desktop),
+    new JsonDocumentAdapter(options.workspace),
+    ...(options.browser ? [new BrowserAdapter(options.browser, options.browser.mode === "managed"
+      ? { dataDirectory: computerUseBrowserDataDirectory(options.workspace) } : options.browser.mode === "extension" ? { extensionDirectory: computerUseBrowserDataDirectory(options.workspace) } : {})] : []),
+  ], options.mode === "full", options.mode === "browser-only" ? { capabilities: { browser: "write" } } : {});
   const server = createComputerUseServer(runtime, desktop, options.version);
   let stopping = false;
   const stop = async () => {

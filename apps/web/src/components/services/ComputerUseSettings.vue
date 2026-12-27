@@ -74,15 +74,15 @@ async function action(work: () => Promise<void>, browser = false) {
   }
   finally { busy.value = false }
 }
-async function toggle(enabled: boolean) {
+async function toggle(enabled: boolean, mode = status.value?.mode ?? 'read-only') {
   if (locked.value) return
   await action(async () => {
-    status.value = await desktopApi.setComputerUseEnabled(enabled)
+    status.value = await desktopApi.setComputerUseEnabled(enabled, mode)
     emit('changed')
     window.removeEventListener('focus', recheckAfterSetup)
-    if (!enabled) return
+    if (!enabled || mode === 'browser-only') return
     await check()
-    if (needsMacAccess.value) {
+    if (mode === 'full' && needsMacAccess.value) {
       expanded.value = true
       if (isTauri()) await openPermissionSetup()
     }
@@ -160,8 +160,8 @@ defineExpose({ refresh: () => action(refresh) })
         <div class="qc-tile"><Monitor :size="16" aria-hidden="true" /></div>
         <div class="min-w-0">
           <strong class="font-semibold">Computer Use</strong>
-          <div class="text-xs text-muted-foreground">{{ status?.enabled ? permissionLabel : !status ? loadingError || t('正在读取配置…') : '' }}</div>
-          <div v-if="status?.enabled && !status.allowActions" class="text-xs text-muted-foreground">{{ t('只读') }}</div>
+          <div class="text-xs text-muted-foreground">{{ status?.enabled ? status.mode === 'browser-only' ? t('仅浏览器') : permissionLabel : !status ? loadingError || t('正在读取配置…') : '' }}</div>
+          <div v-if="status?.enabled && status.mode === 'read-only'" class="text-xs text-muted-foreground">{{ t('只读') }}</div>
         </div>
       </div></td>
       <td><span class="qc-badge" :data-tone="status?.enabled ? 'success' : undefined">{{ t(!status ? loadingError ? '异常' : '加载中' : status.enabled ? '已启用' : '已停用') }}</span></td>
@@ -177,7 +177,20 @@ defineExpose({ refresh: () => action(refresh) })
       <section id="computer-use-settings" class="pb-3" :aria-label="t('内置 Computer Use')">
       <p v-if="!status" class="mt-3 text-xs text-muted-foreground">{{ loadingError || t("正在读取配置…") }}</p>
       <p v-else-if="!status.supported || !status.available || status.conflict" role="alert" class="mt-3 text-xs text-destructive">{{ status.conflict ? t("computer_use ID 已被占用，请先为外部 MCP 改名。") : t("原生 helper 缺失或系统不支持，请安装完整的桌面包。") }}</p>
-      <div v-else-if="status.enabled" class="mt-3 space-y-3">
+      <div v-else class="mt-3 space-y-3">
+        <FormField :label="t('权限范围')">
+          <Select :model-value="status.mode" :disabled="locked"
+            :options="[
+              { value: 'read-only', label: t('只读') },
+              { value: 'browser-only', label: t('仅浏览器') },
+              { value: 'full', label: t('完全控制') },
+            ]"
+            @update:model-value="mode => toggle(!!status?.enabled, mode)" />
+        </FormField>
+        <p v-if="status.mode === 'browser-only'" class="text-xs text-muted-foreground">
+          {{ t('仅允许读写网页，请在下方配置浏览器连接。') }}
+        </p>
+        <template v-if="status.enabled && status.mode !== 'browser-only'">
         <div class="settings-row">
           <ShieldCheck :size="16" aria-hidden="true" />
           <strong>{{ t('系统权限') }}</strong>
@@ -186,13 +199,11 @@ defineExpose({ refresh: () => action(refresh) })
             <span class="qc-badge" :data-tone="status.permission?.screenRecording ? 'success' : 'warning'">{{ t('屏幕录制') }} · {{ t(status.permission?.screenRecording ? '已授权' : '待授权') }}</span>
             <Button v-if="needsMacAccess && status.allowActions" size="sm" :disabled="busy || updateInstallationLocked" @click="action(openPermissionSetup)">{{ t('授权') }}</Button>
           </template>
-          <Button v-if="!status.allowActions" size="sm" variant="outline" :disabled="locked" @click="toggle(true)">
-            <Power :size="14" />{{ t('启用操作') }}
-          </Button>
           <Button size="sm" variant="outline" class="ml-auto" :disabled="busy || updateInstallationLocked" @click="action(() => check(false))">
             <RefreshCw :size="14" />{{ t('重新检测') }}
           </Button>
         </div>
+        </template>
         <p v-if="loadingError || status.error" role="alert" class="whitespace-pre-wrap text-xs text-destructive">{{ loadingError || status.error }}</p>
       </div>
 

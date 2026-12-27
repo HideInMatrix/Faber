@@ -142,7 +142,7 @@ export const desktopApi = {
   computerStreamTargets: () => call<ComputerStreamTarget[]>('list_computer_stream_targets'),
   controlComputerStream: (command: ComputerStreamCommand) => call<boolean>('control_computer_stream', command),
   computerUseStatus: () => call<ComputerUseStatusDto>('get_computer_use_status'),
-  setComputerUseEnabled: (enabled: boolean) => call<ComputerUseStatusDto>('set_computer_use_enabled', enabled),
+  setComputerUseEnabled: (enabled: boolean, mode: ComputerUseStatusDto['mode']) => call<ComputerUseStatusDto>('set_computer_use_enabled', enabled, mode),
   checkComputerUsePermissions: (request = false) => call<ComputerUseStatusDto>('check_computer_use_permissions', request),
   async openComputerUseSettings(): Promise<void> {
     if (!isTauri()) throw new Error(t("请在桌面客户端打开系统权限设置，或手动前往系统设置 → 隐私与安全性 → 辅助功能。"))

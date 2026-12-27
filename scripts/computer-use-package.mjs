@@ -12,7 +12,7 @@ if (realpathSync(computerUsePackageRoot) !== path.resolve(computerUsePackageRoot
 }
 export const computerUseRequire = createRequire(path.join(computerUsePackageRoot, 'package.json'))
 const computerUsePackage = JSON.parse(readFileSync(path.join(computerUsePackageRoot, 'package.json'), 'utf8'))
-if (computerUsePackage.name !== '@hideinmatrix/computer-use' || computerUsePackage.version !== '0.13.4'
+if (computerUsePackage.name !== '@hideinmatrix/computer-use' || computerUsePackage.version !== '0.14.0'
   || computerUsePackage.repository?.url !== 'git+https://github.com/HideInMatrix/computer-use.git') {
   throw new Error('Unexpected Computer Use package; review native/API/resource contracts before upgrading')
 }
@@ -47,14 +47,16 @@ export function computerUseNativeResource(target) {
 export const computerUseNoticeSources = [
   ['LICENSE', 'COMPUTER_USE_LICENSE.txt'],
   ['THIRD_PARTY_NOTICES.md', 'COMPUTER_USE_NOTICES.md'],
-  ['third_party/asil/LICENSE', 'ASIL_LICENSE.txt'],
-  ['third_party/asil/DATA_LICENSE', 'ASIL_DATA_LICENSE.txt'],
-  ['third_party/asil/NOTICE', 'ASIL_NOTICE.txt'],
-  ['third_party/automation/QUICKJS_LICENSE', 'QUICKJS_LICENSE.txt'],
-  ['third_party/automation/PLAYWRIGHT_LICENSE', 'PLAYWRIGHT_LICENSE.txt'],
   ['third_party/capitaine/COPYING', 'CAPITAINE_COPYING.txt'],
   ['third_party/capitaine/GPL-3.0', 'CAPITAINE_GPL_3_0.txt'],
   ['third_party/capitaine/NOTICE', 'CAPITAINE_NOTICE.txt'],
   ['third_party/capitaine/default.svg', 'CAPITAINE_DEFAULT.svg'],
   ...(existsSync(path.join(computerUsePackageRoot,computerUseRdpFile)) ? computerUseRdpNotices.map((source,index)=>[source,['FREERDP_LICENSE.txt','OPENSSL_LICENSE.txt','ZLIB_LICENSE.txt'][index]]) : []),
 ].map(([source, name]) => [path.join(computerUsePackageRoot, source), name])
+
+// These licenses now ship with the runtime dependencies themselves.
+for (const [dependency, name] of [['quickjs-emscripten', 'QUICKJS_LICENSE.txt'], ['playwright-core', 'PLAYWRIGHT_LICENSE.txt']]) {
+  const license = path.join(path.dirname(computerUseRequire.resolve(dependency + '/package.json')), 'LICENSE')
+  if (!readFileSync(license, 'utf8').trim()) throw new Error('Missing license for ' + dependency)
+  computerUseNoticeSources.push([license, name])
+}

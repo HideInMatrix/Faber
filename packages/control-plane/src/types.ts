@@ -60,7 +60,10 @@ export type ComputerUseBrowserConfiguration =
   | { readonly mode?: "attach" | undefined; readonly endpoint: string; readonly restrictOrigins?: boolean | undefined; readonly allowedOrigins?: readonly string[] | undefined }
   | { readonly mode: "managed"; readonly channel?: "chromium" | "chrome" | "msedge" | undefined; readonly profile?: string | undefined; readonly restrictOrigins?: boolean | undefined; readonly allowedOrigins?: readonly string[] | undefined; readonly startUrl?: string | undefined };
 
+export type ComputerUseMode = "read-only" | "browser-only" | "full";
+
 export interface BuiltinComputerUseStatus {
+  readonly mode: ComputerUseMode;
   readonly browser?: ComputerUseBrowserConfiguration;
   readonly enabled: boolean;
   readonly allowActions: boolean;
@@ -162,7 +165,7 @@ export interface RuntimeControl {
   configureComputerUseBrowser?(value: unknown): Promise<void>;
   computerUseBrowserExtensionStatus?(browser: unknown):Promise<BrowserExtensionStatus>;
   prepareComputerUseBrowserExtension?(browser: unknown):Promise<BrowserExtensionStatus>;
-  setComputerUseEnabled?(enabled: boolean): Promise<void>;
+  setComputerUseEnabled?(enabled: boolean, mode?: ComputerUseMode): Promise<void>;
   checkComputerUsePermissions?(request: boolean): Promise<BuiltinComputerUseStatus>;
   computerUseConnection?(): McpConnectionConfig;
   snapshot(): RuntimeSnapshot;

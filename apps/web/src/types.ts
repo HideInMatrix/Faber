@@ -186,6 +186,7 @@ export type ComputerUseBrowserConfigurationDto =
 export interface ComputerUseStatusDto {
   readonly browser?: ComputerUseBrowserConfigurationDto;
   enabled: boolean
+  mode: import("@micromatrix/control-plane").ComputerUseMode
   allowActions: boolean
   supported: boolean
   available: boolean

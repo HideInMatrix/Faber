@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { ApprovalPolicy, type ApprovalMode } from "@micromatrix/approval";
-import type { RuntimeConfigurationUpdate, RuntimeControl, RuntimeSnapshot, SecretUpdate, BuiltinComputerUseStatus, ComputerUsePermissionStatus } from "@micromatrix/control-plane";
+import type { RuntimeConfigurationUpdate, RuntimeControl, RuntimeSnapshot, SecretUpdate, ComputerUseMode, BuiltinComputerUseStatus, ComputerUsePermissionStatus } from "@micromatrix/control-plane";
 import { DesktopProxy, desktopPlatform } from "@hideinmatrix/computer-use";
 import { parseComputerUseBrowser, computerUseBrowserDataDirectory } from "./computer-use-browser.js";
 import { computerPermissionSnapshot, computerPermissionFailure } from "./computer-use-permissions.js";
@@ -117,7 +117,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     return this.#exclusive(async()=>{this.#assertBuiltinEditable();if(this.#failureCleanup)await this.#failureCleanup;return prepareHostedBrowserExtension(this.#config.workspace,extensionBrowser(browser));});
   }
   computerUseConnection(): McpConnectionConfig {
-    return computerUseConnection(this.#config.workspace, true, false, this.#config.computerUse);
+    return computerUseConnection(this.#config.workspace, true, "read-only", this.#config.computerUse);
   }
   #computerPermission: ComputerUsePermissionStatus | null = null;
   #computerPermissionCheckedAt = 0;
@@ -140,23 +140,24 @@ export class RuntimeSupervisor implements RuntimeControl {
     let helperPath = "";
     try { if (supported) helperPath = computerUseHelperPath(); } catch { /* Unsupported CPU. */ }
     const conflict = parseExtensions(this.#config.extensions).mcp.some(connection => connection.id === "computer_use");
-    return { enabled: this.#config.computerUse?.enabled ?? false, allowActions: this.#config.computerUse?.allowActions ?? true,
+    const mode = this.#config.computerUse?.mode ?? (this.#config.computerUse?.allowActions === false ? "read-only" : "full");
+    return { enabled: this.#config.computerUse?.enabled ?? false, mode, allowActions: mode === "full",
       supported: supported && Boolean(helperPath), available: Boolean(helperPath && existsSync(helperPath)),
       platform: supported ? desktopPlatform().name : process.platform, helperPath,
       running: this.#running, connected: this.#running && this.#mcpHealth.get("computer_use")?.status === "connected",
       permission: this.#computerPermission, checkedAt: this.#computerPermissionCheckedAt,
       error: this.#computerPermissionError, conflict, ...(this.#config.computerUse?.browser ? {browser: this.#config.computerUse.browser} : {}) };
   }
-  async setComputerUseEnabled(enabled: boolean): Promise<void> {
+  async setComputerUseEnabled(enabled: boolean, requestedMode?: ComputerUseMode): Promise<void> {
     return this.#exclusive(async () => {
       this.#assertBuiltinEditable();
       if (this.#failureCleanup) await this.#failureCleanup;
       const status = this.computerUseStatus();
       if (enabled && (!status.supported || !status.available)) throw new Error("Computer Use native helper unavailable; install a complete macOS, Windows or Linux X11 desktop build");
       if (enabled && status.conflict) throw new Error("Rename the custom MCP ID computer_use before enabling the built-in plugin");
-      // A user's enable action opts into control, still guarded by existing approvals/TCC.
+      const mode = requestedMode ?? status.mode;
       // Saving a builtin must not validate/start an unfinished Tunnel configuration.
-      await this.#saveExtensions(parseExtensions(this.#config.extensions), { ...this.#config.computerUse, enabled, allowActions: enabled || status.allowActions });
+      await this.#saveExtensions(parseExtensions(this.#config.extensions), { ...this.#config.computerUse, enabled, mode, allowActions: mode === "full" });
       this.#computerPermission = null; this.#computerPermissionCheckedAt = 0; this.#computerPermissionError = "";
     });
   }
@@ -177,6 +178,7 @@ export class RuntimeSupervisor implements RuntimeControl {
   }
   async #checkComputerUsePermissions(request: boolean): Promise<BuiltinComputerUseStatus> {
     const status = this.computerUseStatus();
+    if (status.mode === "browser-only") throw new Error("Desktop access disabled in browser-only mode");
     if (!status.enabled) throw new Error("Enable Computer Use before checking its system permission");
     if (!status.supported || !status.available) throw new Error("Computer Use native helper unavailable");
     if (request && (!status.allowActions || status.platform !== "macos")) throw new Error("Explicit Accessibility requests require enabled macOS control");
@@ -381,7 +383,7 @@ export class RuntimeSupervisor implements RuntimeControl {
         const extensions = parseExtensions(this.#config.extensions);
         const builtin = this.computerUseStatus();
         if (builtin.enabled && builtin.conflict) throw new Error("Custom MCP ID computer_use conflicts with the built-in plugin");
-        if (builtin.enabled) await this.#checkComputerUsePermissions(false); // Never prompt on Start.
+        if (builtin.enabled && builtin.mode !== "browser-only") await this.#checkComputerUsePermissions(false); // Never prompt on Start.
         startup.signal.throwIfAborted();
         if (builtin.enabled) {
           this.#stream = new ComputerStreamHost((name, args, signal) => {
@@ -389,10 +391,10 @@ export class RuntimeSupervisor implements RuntimeControl {
             if (!controller) throw new Error("Computer Use disconnected");
             return controller.call(name, args, signal);
           }, () => builtin.allowActions && this.#running && !this.#stopping && this.#mcpHealth.get("computer_use")?.status === "connected",
-          () => this.approval.resetComputer());
+          () => this.approval.resetComputer(), builtin.mode);
         }
         this.#skills = loadSkillCatalog(extensions.skills, this.#config.workspace);
-        const connections = builtin.enabled ? [computerUseConnection(this.#config.workspace, true, builtin.allowActions, this.#config.computerUse)] : [];
+        const connections = builtin.enabled ? [computerUseConnection(this.#config.workspace, true, builtin.mode, this.#config.computerUse)] : [];
         this.#projectMemoryRoot = this.#projectMemoryEnabled() ? projectData.root : undefined;
         const plugins = [createWorkspacePlugin(() => this.#config.workspace), createCapabilitiesPlugin(() => this.#capabilityCatalog(), () =>
           this.#running && !this.#stopping && this.#registry.ownerOf(PROJECT_MEMORY.search) === PROJECT_MEMORY.owner

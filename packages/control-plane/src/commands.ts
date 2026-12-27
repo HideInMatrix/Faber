@@ -256,7 +256,9 @@ export class DesktopCommandRouter {
       case "set_computer_use_enabled":
         if (!this.#options.runtime.setComputerUseEnabled) throw new Error("Built-in Computer Use unavailable");
         if (typeof request.args[0] !== "boolean") throw new Error("Computer Use enabled must be a boolean");
-        await this.#options.runtime.setComputerUseEnabled(request.args[0]);
+        if (request.args[1] !== undefined && request.args[1] !== "full" && request.args[1] !== "browser-only" && request.args[1] !== "read-only")
+          throw new Error("Invalid Computer Use mode");
+        await this.#options.runtime.setComputerUseEnabled(request.args[0], request.args[1]);
         return this.#options.runtime.computerUseStatus?.();
       case "get_computer_use_browser_extension_status":
         if(!this.#options.runtime.computerUseBrowserExtensionStatus)throw new Error("Browser extension unavailable");
