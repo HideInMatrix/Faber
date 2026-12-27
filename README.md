@@ -2,9 +2,9 @@
 
 [English](README.en.md) · 简体中文
 
-**网页 AI 负责思考，本地工具负责执行。**
+**在本机与 AI 对话，也可以把本地工具接入网页 AI。**
 
-Faber（取自拉丁文“工匠”）通过 MCP 将网页 AI 连接到你的本机环境，让 AI 不止于对话，而是直接完成实际工作。本软件不运行本地模型。
+Faber（取自拉丁文“工匠”）可以连接本机 Ollama 进行多轮对话，也可以通过 MCP 让网页 AI 使用本机工具。
 
 [使用教程](docs/user-guide.zh-CN.md) · [ngrok 教程](docs/ngrok-guide.zh-CN.md) · [下载最新版本](https://github.com/HideInMatrix/Faber/releases/latest) · [构建与发行](docs/packaging.md)
 
@@ -35,7 +35,11 @@ Faber（取自拉丁文“工匠”）通过 MCP 将网页 AI 连接到你的本
 > - macOS 安装包使用自签名证书（未公证），Windows 安装包未签名；首次启动若被系统拦截，请确认来源后按提示允许运行。
 > - Linux 仅提供 Ubuntu / Debian amd64 安装包；Computer Use 需要本机 X11 桌面会话，暂不支持 Wayland。
 
-## 快速开始
+## 本机对话
+
+启动 Ollama，下载一个本地模型（例如 `ollama pull qwen3:1.7b`）。在侧栏顶部选择「对话」模式，选择模型即可发送消息。切换到「Runtime」可管理网页 AI 连接，两种模式共用工作目录。无需启动 Runtime 或公网隧道。需要查看项目文件时，可开启「只读工作区」。[对话使用说明](docs/user-guide.zh-CN.md#本机对话)
+
+## 连接网页 AI
 
 1. **配置并启动**：打开 Faber，设置工作目录、OAuth 密码与网络方案，保存后点击「启动」。
 2. **连接网页 AI**：复制显示的 MCP 地址，添加到支持 OAuth（CIMD / DCR）的网页客户端（如 ChatGPT、Claude 等）并完成授权。

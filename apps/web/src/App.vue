@@ -16,7 +16,7 @@ import { usePermissionRequests } from './composables/usePermissionRequests'
 
 const route = useRoute()
 const workBody = ref<HTMLElement | null>(null)
-const pageName = computed(() => ({ runtime: 'Runtime', plugins: t('插件'), logs: t('运行日志'), about: t('关于') })[String(route.name) as 'runtime' | 'plugins' | 'logs' | 'about'] ?? 'Runtime')
+const pageName = computed(() => ({ chat: t('对话'), runtime: 'Runtime', plugins: t('插件'), logs: t('运行日志'), about: t('关于') })[String(route.name) as 'chat' | 'runtime' | 'plugins' | 'logs' | 'about'] ?? 'Runtime')
 watch(() => route.name, () => { if (workBody.value) workBody.value.scrollTop = 0 })
 
 const updater = useAppUpdater()
@@ -57,7 +57,7 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
         </div>
       </header>
       <div ref="workBody" class="qc-work-body">
-        <div class="qc-page"><RouterView /></div>
+        <div :class="route.name === 'chat' ? 'h-full' : 'qc-page'"><RouterView /></div>
       </div>
     </main>
   </div>

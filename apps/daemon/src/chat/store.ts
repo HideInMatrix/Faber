@@ -1,0 +1,66 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { ChatThread, ChatTurn } from "@micromatrix/control-plane";
+
+export interface ChatStore {
+  list(workspace: string): ChatThread[];
+  history(workspace: string, thread: string, limit?: number): ChatTurn[];
+  save(workspace: string, thread: string, turn: ChatTurn, replace: string | null): void;
+  remove(workspace: string, thread: string): void;
+}
+
+// Open lazily so a read-only configuration directory never blocks MCP startup.
+export class SqliteChatStore implements ChatStore {
+  #db?: DatabaseSync;
+  constructor(private readonly directory: string) {}
+
+  private get db() {
+    if (!this.#db) {
+      mkdirSync(this.directory, { recursive: true, mode: 0o700 });
+      const db = new DatabaseSync(join(this.directory, "history.sqlite"));
+      db.exec(`
+        PRAGMA busy_timeout=2000;
+        PRAGMA secure_delete=ON;
+        CREATE TABLE IF NOT EXISTS turns (
+          id TEXT PRIMARY KEY, workspace TEXT NOT NULL, thread TEXT NOT NULL,
+          updated INTEGER NOT NULL, title TEXT NOT NULL, payload TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS by_thread ON turns(workspace, thread);
+      `);
+      this.#db = db;
+    }
+    return this.#db;
+  }
+
+  list(workspace: string): ChatThread[] {
+    return this.db.prepare(`
+      SELECT thread AS id, title, updated, json_extract(payload, '$.model') AS model,
+             json_extract(payload, '$.provider') AS provider
+      FROM turns WHERE rowid IN (SELECT max(rowid) FROM turns WHERE workspace=? GROUP BY thread)
+      ORDER BY updated DESC, rowid DESC
+    `).all(workspace) as unknown as ChatThread[];
+  }
+
+  history(workspace: string, thread: string, limit = -1): ChatTurn[] {
+    return this.db.prepare("SELECT payload FROM turns WHERE workspace=? AND thread=? ORDER BY rowid DESC LIMIT ?")
+      .all(workspace, thread, limit).reverse().map(row => JSON.parse(String(row.payload)) as ChatTurn);
+  }
+
+  save(workspace: string, thread: string, turn: ChatTurn, replace: string | null) {
+    const db = this.db;
+    if (replace) {
+      const result = db.prepare("UPDATE turns SET id=?, updated=?, payload=? WHERE workspace=? AND thread=? AND id=?")
+        .run(turn.id, Date.now(), JSON.stringify(turn), workspace, thread, replace);
+      if (!result.changes) throw new Error("对话已变更，请重新打开。");
+    } else {
+      db.prepare(`INSERT INTO turns (id,workspace,thread,updated,title,payload)
+        VALUES (?,?,?,?,coalesce((SELECT title FROM turns WHERE workspace=? AND thread=? LIMIT 1),?),?)`)
+        .run(turn.id, workspace, thread, Date.now(), workspace, thread, turn.prompt.replace(/\s+/g, " ").slice(0, 42), JSON.stringify(turn));
+    }
+  }
+
+  remove(workspace: string, thread: string) {
+    this.db.prepare("DELETE FROM turns WHERE workspace=? AND thread=?").run(workspace, thread);
+  }
+}

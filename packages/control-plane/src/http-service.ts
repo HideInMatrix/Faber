@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { once } from "node:events";
 import { isIP } from "node:net";
 
 import { DesktopCommandRouter, UnsupportedDesktopCommandError } from "./commands.js";
@@ -120,8 +121,25 @@ export class ControlPlaneHttpService {
       writeJson(response, 415, { error: "json_same_site_required" }); return;
     }
     try {
-      writeJson(response, 200, await this.#router.dispatch(await readRequest(request)));
+      const command = await readRequest(request);
+      if (command.method === "chat_stream" && this.#options.chat) {
+        const abort = new AbortController();
+        response.once("close", () => abort.abort());
+        if (response.destroyed) return;
+        response.setHeader("content-type", "application/x-ndjson; charset=utf-8");
+        await this.#options.chat.stream(command.args[0], abort.signal, async event => {
+          if (response.destroyed) return;
+          if (!response.write(JSON.stringify(event) + "\n")) {
+            await once(response, "drain", { signal: abort.signal });
+          }
+        });
+        response.end();
+        return;
+      }
+      writeJson(response, 200, await this.#router.dispatch(command));
     } catch (error) {
+      if (response.destroyed) return;
+      if (response.headersSent) { response.destroy(); return; }
       const status = error instanceof UnsupportedDesktopCommandError ? 501 : 400;
       writeJson(response, status, {
         error: error instanceof Error ? error.message : String(error),

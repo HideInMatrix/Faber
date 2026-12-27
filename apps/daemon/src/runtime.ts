@@ -269,6 +269,16 @@ export class RuntimeSupervisor implements RuntimeControl {
     });
   }
 
+  get workspace(): string { return this.#config.workspace; }
+
+  /** Pin tool resolution to one workspace and registry across asynchronous approvals. */
+  piToolScope(workspace: string) {
+    const registry = this.#registry;
+    const isCurrent = () => !this.#stopping && this.#registry === registry && workspace === this.workspace;
+    if (!isCurrent()) throw new Error("对话已变更，请重新打开。");
+    return { registry, gate: this.approval, isCurrent };
+  }
+
   snapshot(): RuntimeSnapshot {
     return {
       runtimeId: "default",

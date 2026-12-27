@@ -227,6 +227,7 @@ export interface CloudflaredStatus {
 }
 
 export interface ControlPlaneOptions {
+  readonly chat?: import("./chat.js").ChatControl;
   readonly appName: string;
   readonly version: string;
   readonly host: string;

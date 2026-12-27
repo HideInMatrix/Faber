@@ -10,6 +10,8 @@
     }
   },
   "dependencies": {
+    "@earendil-works/pi-agent-core": "0.87.1",
+    "@earendil-works/pi-ai": "0.87.1",
     "@hideinmatrix/computer-use": "0.14.0",
     "@micromatrix/approval": "0.1.0",
     "@micromatrix/control-plane": "0.1.0",

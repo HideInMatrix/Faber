@@ -1,3 +1,7 @@
+import { chatWorkspaceTools } from "./chat/tools.js";
+import { ChatService } from "./chat/service.js";
+import { OllamaProvider } from "./chat/ollama.js";
+import { SqliteChatStore } from "./chat/store.js";
 import { parseComputerUseMode } from "./builtin-computer-use.js";
 import { BufferedPluginLogger, ControlPlaneHttpService } from "@micromatrix/control-plane";
 import { webAssets } from "@micromatrix/web-assets";
@@ -14,7 +18,14 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const logger = new BufferedPluginLogger();
   const runtime = new RuntimeSupervisor(config, logger);
+  const chat = new ChatService([new OllamaProvider()],
+    new SqliteChatStore(path.join(path.dirname(config.configFile), "chat")), () => runtime.workspace,
+    (workspace, thread) => {
+      const { registry, gate, isCurrent } = runtime.piToolScope(workspace);
+      return chatWorkspaceTools(workspace, thread, registry, gate, isCurrent);
+    });
   const control = new ControlPlaneHttpService({
+    chat,
     appName: "Faber",
     version: APP_VERSION,
     host: config.controlHost,
@@ -29,6 +40,7 @@ async function main(): Promise<void> {
   async function stop(): Promise<void> {
     if (stopping) return;
     stopping = true;
+    chat.shutdown();
     await runtime.dispose().catch((error) => logger.log("warn", "Runtime stop failed", { error: String(error) }));
     await control.stop().catch((error) => logger.log("warn", "Control plane stop failed", { error: String(error) }));
   }

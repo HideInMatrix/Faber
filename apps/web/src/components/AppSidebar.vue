@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { Select } from '@/components/ui/select'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { Boxes, Info, Languages, PanelLeftClose, PanelLeftOpen, ScrollText, Server } from '@lucide/vue'
+import { Boxes, Info, MessageSquare, Languages, PanelLeftClose, PanelLeftOpen, ScrollText, Server } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
+import { workbenchMode } from '../router'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { locale, setLocale, t } from '../composables/useLocale'
@@ -13,8 +14,11 @@ const narrow = ref(narrowViewport.matches)
 const manual = ref<boolean>()
 const collapsed = computed(() => manual.value ?? narrow.value)
 const updater = useAppUpdater()
-const navigation = [
+const modes = [
   { name: 'runtime', label: 'Runtime', icon: Server },
+  { name: 'chat', label: '对话', icon: MessageSquare },
+] as const
+const navigation = [
   { name: 'plugins', label: '插件', icon: Boxes },
   { name: 'logs', label: '运行日志', icon: ScrollText },
 ] as const
@@ -60,6 +64,13 @@ const linkClass = computed(() => [
         </Button>
       </CollapsibleTrigger>
     </div>
+    <nav class="mode-switch" :aria-label="t('工作模式')">
+      <RouterLink v-for="mode in modes" :key="mode.name" :to="{ name: mode.name }"
+        :class="{ selected: workbenchMode === mode.name }" :aria-label="t(mode.label)" :title="collapsed ? t(mode.label) : undefined">
+        <component :is="mode.icon" :size="15" aria-hidden="true" />
+        <span v-if="!collapsed">{{ t(mode.label) }}</span>
+      </RouterLink>
+    </nav>
     <nav id="app-sidebar-navigation" class="grid gap-1" :aria-label="t('主导航')">
       <span v-if="!collapsed" class="mb-1 px-2 text-xs text-muted-foreground">{{ t('工作台') }}</span>
       <RouterLink v-for="item in navigation" :key="item.name" :to="{ name: item.name }" :class="linkClass" :aria-label="t(item.label)" :title="collapsed ? t(item.label) : undefined">
@@ -87,3 +98,11 @@ const linkClass = computed(() => [
     </div>
   </Collapsible>
 </template>
+
+<style scoped>
+.mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 10px; background: oklch(var(--sidebar-accent)); }
+.qc-sidebar[data-state=closed] .mode-switch { grid-template-columns: 1fr; }
+.mode-switch a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; color: oklch(var(--muted-foreground)); text-decoration: none; font-size: 13px; border-radius: 7px; }
+.mode-switch a:hover { color: oklch(var(--foreground)); }
+.qc-sidebar .mode-switch a.selected { background: oklch(var(--background)); box-shadow: 0 1px 4px #0001; color: oklch(var(--foreground)); }
+</style>

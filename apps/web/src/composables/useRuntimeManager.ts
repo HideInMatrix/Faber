@@ -31,9 +31,32 @@ let pollTimer = 0
 let initializePromise: Promise<void> | null = null
 let initializationErrorShown = false
 
+export const hotLocked = computed(() => runtime.value?.stopping === true || lifecycleBusy.value || busy.value || updateInstallationLocked.value)
+
+export async function applyWorkspace(target?: string) {
+  if (hotLocked.value) return
+  const next = (target ?? draft.value.workspace).trim()
+  if (!next) {
+    toast.error(t("Runtime 必须选择工作目录。"))
+    return
+  }
+  if (runtime.value && next === runtime.value.workspace) return runtime.value.workspace
+  busy.value = true
+  try {
+    const saved = await desktopApi.setWorkspace(next)
+    runtime.value = saved
+    draft.value.workspace = saved.workspace
+    toast.success(t("工作目录已切换。"))
+    return saved.workspace
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error))
+  } finally {
+    busy.value = false
+  }
+}
+
 export function useRuntimeManager() {
   const running = computed(() => Boolean(runtime.value?.running))
-  const hotLocked = computed(() => runtime.value?.stopping === true || lifecycleBusy.value || busy.value || updateInstallationLocked.value)
   const locked = computed(() => running.value || hotLocked.value)
   const projectMemoryEditable = computed(() => Boolean(runtime.value && draft.value.workspace.trim() === runtime.value.workspace))
 
@@ -63,27 +86,6 @@ export function useRuntimeManager() {
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
-    }
-  }
-
-  async function applyWorkspace(target?: string) {
-    if (hotLocked.value) return
-    const next = (target ?? draft.value.workspace).trim()
-    if (!next) {
-      toast.error(t("Runtime 必须选择工作目录。"))
-      return
-    }
-    if (runtime.value && next === runtime.value.workspace) return
-    busy.value = true
-    try {
-      const saved = await desktopApi.setWorkspace(next)
-      runtime.value = saved
-      draft.value.workspace = saved.workspace
-      toast.success(t("工作目录已切换。"))
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error))
-    } finally {
-      busy.value = false
     }
   }
 

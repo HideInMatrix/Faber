@@ -6,7 +6,11 @@ Faber, Latin for “craftsman,” helps AI move beyond conversation and get real
 
 ## What it does
 
-Connect a web-based AI to local tools through MCP: **the web AI handles reasoning, while Pi Agent executes locally.** Faber does not run a local model.
+Chat with a local model through Ollama or connect a web-based AI to local tools through MCP.
+
+For local chat, start Ollama and download a model with `ollama pull qwen3:1.7b`. Choose **Chat** at the top of the sidebar and select a model. **Chat** and **Runtime** share a working directory. Switching modes leaves running services alone. You can stop or regenerate a reply and reopen conversations from **Chat history**. History is stored on this computer by workspace. **Read workspace** optionally lets a tool-capable model list folders and read small project files. Local chat works with Runtime and the tunnel stopped.
+
+For web-based AI clients, Faber offers these features.
 
 - **Files and commands**: read and write files in your working directory and run shell commands according to your approval settings.
 - **Extensions**: add MCP services and Skills through the Pi plugin system.

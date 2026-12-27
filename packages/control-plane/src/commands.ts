@@ -145,6 +145,16 @@ export class DesktopCommandRouter {
   }
 
   async dispatch(request: DesktopApiRequest): Promise<unknown> {
+    const chat = this.#options.chat;
+    if (chat) {
+      switch (request.method) {
+        case "chat_models": return chat.models();
+        case "chat_list": return chat.list();
+        case "chat_history": return chat.history(request.args[0]);
+        case "chat_delete": return chat.remove(request.args[0]);
+        case "chat_stop": return chat.stop(request.args[0]);
+      }
+    }
     const runtime = this.#options.runtime.snapshot();
     const runtimeView = runtimeDto(runtime);
     switch (request.method) {

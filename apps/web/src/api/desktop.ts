@@ -1,3 +1,4 @@
+import type { ChatEvent, ChatInput, ChatModel, ChatThread, ChatTurn } from '@micromatrix/control-plane'
 import type { ComputerStreamCommand, ComputerStreamTarget, ComputerStreamView } from '@micromatrix/control-plane'
 import { t } from '../composables/useLocale'
 import { getVersion } from '@tauri-apps/api/app'
@@ -183,5 +184,42 @@ export const desktopApi = {
     if (!isTauri()) return call<string>('choose_workspace', initial)
     const selected = await open({ directory: true, multiple: false, ...(initial ? { defaultPath: initial } : {}) })
     return typeof selected === 'string' ? selected : ''
+  },
+}
+
+export const chatApi = {
+  models: () => call<ChatModel[]>('chat_models'),
+  list: () => call<{ workspace: string; threads: ChatThread[] }>('chat_list'),
+  history: (id: string) => call<ChatTurn[]>('chat_history', id),
+  remove: (id: string) => call<void>('chat_delete', id),
+  stop: (id: string) => call<void>('chat_stop', id),
+  async stream(input: ChatInput, onEvent: (event: ChatEvent) => void) {
+    await waitForDesktopControl()
+    const response = await fetch(`${controlUrl}/api/desktop`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ method: 'chat_stream', args: [input] }),
+      signal: AbortSignal.timeout(310000),
+    })
+    if (!response.ok) throw new Error((await response.json()).error)
+    if (!response.body) throw new Error('模型响应中断')
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) throw new Error('模型响应中断')
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop()!
+        for (const line of lines) {
+          const event = JSON.parse(line) as ChatEvent
+          onEvent(event)
+          if (event.type === 'finish') return
+        }
+      }
+    } finally {
+      await reader.cancel().catch(() => {})
+    }
   },
 }
