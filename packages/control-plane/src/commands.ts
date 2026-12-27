@@ -164,6 +164,18 @@ export class DesktopCommandRouter {
         case "chat_test_provider":
           if (!chat.testProvider) throw new Error("模型测试不可用");
           return chat.testProvider(request.args[0]);
+        case "chat_set_workspace": {
+          const [workspace] = request.args;
+          if (!chat.setWorkspace || typeof workspace !== "string" || !workspace.trim()) throw new Error("Invalid chat workspace");
+          await chat.setWorkspace(workspace);
+          return true;
+        }
+        case "chat_set_permission_mode": {
+          const [mode] = request.args;
+          if (!chat.setPermissionMode || (mode !== "safe" && mode !== "trusted" && mode !== "dangerous")) throw new Error("Invalid chat permission");
+          await chat.setPermissionMode(mode);
+          return true;
+        }
         case "chat_plugin_status":
           if (!chat.pluginStatus) throw new Error("插件状态不可用");
           return chat.pluginStatus();

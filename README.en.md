@@ -8,7 +8,7 @@ Faber, Latin for “craftsman,” helps AI move beyond conversation and get real
 
 Chat with a local model through Ollama or connect a web-based AI to local tools through MCP.
 
-For local chat, start Ollama and download a model with `ollama pull qwen3:1.7b`. Choose **Chat** at the top of the sidebar and select a model. **Chat** and **Runtime** share a working directory. Switching modes leaves running services alone. You can stop or regenerate a reply and reopen conversations from **Chat history**. History is stored on this computer by workspace. **Read workspace** optionally lets a tool-capable model list folders and read small project files. Local chat works with Runtime and the tunnel stopped.
+For local chat, start Ollama and download a model with `ollama pull qwen3:1.7b`. Choose **Chat** at the top of the sidebar and select a model. **Chat** and **Runtime** save their working directories and permission settings separately. Models that support tool calls can discover enabled plugins while Runtime and the tunnel are stopped. Use **+** to attach files or select a plugin. Attachment contents are sent to the selected model and saved in local chat history by workspace.
 
 For web-based AI clients, Faber offers these features.
 

@@ -1,3 +1,4 @@
+import { chatAttachments } from "@micromatrix/control-plane/attachments";
 import { randomUUID } from "node:crypto";
 import type {
   ChatControl,
@@ -23,6 +24,9 @@ function threadId(value: unknown): string {
 }
 
 function resolveToolMode(data: ChatInput): ChatToolMode {
+  // A normal chat turn uses the configured Pi plugins. Respect explicit
+  // restrictions from older clients, and reject malformed mode values.
+  if (data.toolMode === undefined && data.readWorkspace === undefined) return "plugins";
   if (data.toolMode === "off" || data.toolMode === "readonly" || data.toolMode === "plugins") {
     return data.toolMode;
   }
@@ -38,6 +42,8 @@ export interface ChatPluginHooks {
     capabilities: readonly CapabilityEntry[];
     plugins?: readonly ChatPluginItem[];
   }>;
+  setWorkspace?: (workspace: string) => Promise<void>;
+  setPermissionMode?: (mode: ChatPluginStatus["permissionMode"]) => Promise<void>;
   pluginStatus?: () => ChatPluginStatus;
   activatePlugins?: () => Promise<ChatPluginStatus>;
   deactivatePlugins?: () => Promise<ChatPluginStatus>;
@@ -86,6 +92,18 @@ export class ChatService implements ChatControl {
   async testProvider(input: unknown): Promise<ChatProviderTestResult> {
     if (!this.#providerManager) throw new Error("模型测试不可用");
     return this.#providerManager.test(input);
+  }
+
+  async setWorkspace(workspace: string) {
+    if (this.#active.size) throw new Error("请先停止生成");
+    if (!this.plugins.setWorkspace) throw new Error("Invalid chat workspace");
+    await this.plugins.setWorkspace(workspace);
+  }
+
+  async setPermissionMode(mode: ChatPluginStatus["permissionMode"]) {
+    if (this.#active.size) throw new Error("请先停止生成");
+    if (!this.plugins.setPermissionMode) throw new Error("Invalid chat permission");
+    await this.plugins.setPermissionMode(mode);
   }
 
   pluginStatus(): ChatPluginStatus {
@@ -138,24 +156,31 @@ export class ChatService implements ChatControl {
       || data.prompt.length > 6000 || typeof data.retry !== "boolean") {
       throw new Error("Invalid chat request");
     }
-    const toolMode = resolveToolMode(data);
+    const requestedMode = resolveToolMode(data);
     if (this.#active.has(thread)) throw new Error("请先停止生成");
     const history = this.store.history(workspace, thread, 64);
     const last = history.at(-1);
     if (workspace !== data.workspace || (last?.id ?? null) !== data.previous ||
       (data.retry && last?.prompt !== data.prompt)) throw new Error("对话已变更，请重新打开。");
+    // Regeneration reuses the original content, irrespective of client input.
+    const attachments = chatAttachments(data.retry ? last?.attachments : data.attachments);
     if (data.retry) history.pop();
     const stop = new AbortController();
     const timeout = AbortSignal.timeout(300000);
     const signal = AbortSignal.any([stop.signal, disconnected, timeout]);
     const turn: ChatTurn = { id: randomUUID(), prompt: data.prompt, answer: "", tools: [],
+      ...(attachments.length ? { attachments } : {}),
       provider: provider.id, model: data.model, status: "stopped" };
     this.#active.set(thread, stop);
     try {
       await emit({ type: "start", id: turn.id });
       const models = await provider.models(AbortSignal.any([signal, AbortSignal.timeout(8000)]));
       if (!models.includes(data.model)) throw new Error("模型不可用，请刷新模型列表。");
-      const binding = await provider.resolve(data.model, toolMode !== "off", signal);
+      const binding = await provider.resolve(data.model, requestedMode !== "off", signal);
+      if (!binding.model.input.includes("image") && attachments.some(file => "data" in file)) {
+        throw new Error("当前模型不支持图片，请选择支持视觉输入的模型。");
+      }
+      const toolMode = binding.supportsTools === false ? "off" : requestedMode;
       signal.throwIfAborted();
       let tools: AgentTool[] = [];
       let capabilities: readonly CapabilityEntry[] = [];
@@ -163,7 +188,7 @@ export class ChatService implements ChatControl {
       if (toolMode === "readonly") {
         tools = this.tools(workspace, thread);
       } else if (toolMode === "plugins") {
-        if (!this.plugins.pluginTools) throw new Error("插件模式不可用");
+        if (!this.plugins.pluginTools) throw new Error("对话插件不可用");
         const loaded = await this.plugins.pluginTools(workspace, thread);
         tools = loaded.tools;
         capabilities = loaded.capabilities;

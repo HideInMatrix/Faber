@@ -171,8 +171,8 @@ defineExpose({ refresh: () => action(async () => {}) })
         </td>
         <td><div class="flex items-center justify-end gap-2">
           <RowMenu :label="t('{name}的操作', { name: connection.name })">
-        <template v-if="state?.running && connection.enabled">
-          <DropdownMenuItem v-if="state?.mcp_status?.[connection.id]?.status === 'connected'" :disabled="busy" @select="refreshTools(connection.id)">{{ t('刷新工具') }}</DropdownMenuItem>
+        <template v-if="connection.enabled">
+          <DropdownMenuItem v-if="state?.host_active && state.mcp_status?.[connection.id]?.status === 'connected'" :disabled="busy" @select="refreshTools(connection.id)">{{ t('刷新工具') }}</DropdownMenuItem>
           <DropdownMenuItem v-else-if="!['connecting','reconnecting'].includes(state?.mcp_status?.[connection.id]?.status ?? '')" :disabled="busy || connecting.has(connection.id) || (connection.auth === 'oauth' && state?.mcp_status?.[connection.id]?.oauth !== 'authorized')" @select="connect(connection.id)">{{ state?.mcp_status?.[connection.id]?.status === 'paused' ? t('恢复连接') : t('连接服务') }}</DropdownMenuItem>
           <DropdownMenuItem v-if="connecting.has(connection.id) || ['connected','connecting','reconnecting'].includes(state?.mcp_status?.[connection.id]?.status ?? '')" :disabled="busy" @select="pause(connection.id)">{{ t('暂停服务') }}</DropdownMenuItem>
         </template>

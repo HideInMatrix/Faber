@@ -47,6 +47,8 @@ export interface ChatPluginItem {
   description: string;
   enabled: boolean;
   available: boolean;
+  /** Discoverable before the local Pi host or an on-demand service starts. */
+  canLoad: boolean;
   status: "started" | "stopped";
 }
 
@@ -70,7 +72,12 @@ export interface ChatThread extends ChatModel {
   updated: number;
 }
 
+export type ChatAttachment =
+  | { name: string; text: string }
+  | { name: string; mimeType: "image/jpeg"; data: string };
+
 export interface ChatTurn extends ChatModel {
+  attachments?: ChatAttachment[];
   id: string;
   prompt: string;
   answer: string;
@@ -80,11 +87,13 @@ export interface ChatTurn extends ChatModel {
 }
 
 export interface ChatInput extends ChatModel {
+  attachments?: ChatAttachment[];
   workspace: string;
   thread: string;
   previous: string | null;
   retry: boolean;
   prompt: string;
+  /** Legacy clients can still explicitly restrict a turn. New clients omit both fields. */
   readWorkspace?: boolean;
   toolMode?: ChatToolMode;
 }
@@ -105,6 +114,8 @@ export interface ChatControl {
   saveProvider?(input: unknown): ChatProviderView;
   removeProvider?(id: unknown): void;
   testProvider?(input: unknown): Promise<ChatProviderTestResult>;
+  setWorkspace?(workspace: string): Promise<void>;
+  setPermissionMode?(mode: ChatPluginStatus["permissionMode"]): Promise<void>;
   pluginStatus?(): ChatPluginStatus;
   activatePlugins?(): Promise<ChatPluginStatus>;
   deactivatePlugins?(): Promise<ChatPluginStatus>;

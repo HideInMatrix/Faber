@@ -3,6 +3,7 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 
 export interface PiModelBinding {
   model: Model<Api>;
+  supportsTools?: boolean;
   stream: StreamFn;
 }
 

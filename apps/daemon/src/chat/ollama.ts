@@ -73,7 +73,7 @@ export class OllamaProvider implements ChatProvider {
     }
   }
 
-  async resolve(name: string, withTools: boolean, signal: AbortSignal): Promise<PiModelBinding> {
+  async resolve(name: string, _withTools: boolean, signal: AbortSignal): Promise<PiModelBinding> {
     let capabilities: string[] | undefined;
     try {
       const info = await this.#request("show", signal, { model: name }) as {
@@ -82,9 +82,6 @@ export class OllamaProvider implements ChatProvider {
       if (Array.isArray(info?.capabilities)) capabilities = info.capabilities;
     } catch {
       // Best-effort probe: remote/proxied Ollama models may not support /api/show.
-    }
-    if (capabilities && withTools && !capabilities.includes("tools")) {
-      throw new Error("当前模型不支持工具调用，请切换支持工具的模型或关闭工具模式。");
     }
     const supportsVision = this.#vision || Boolean(capabilities?.includes("vision"));
     const supportsThinking = Boolean(capabilities?.includes("thinking"));
@@ -109,6 +106,7 @@ export class OllamaProvider implements ChatProvider {
     };
     return {
       model,
+      ...(capabilities ? { supportsTools: capabilities.includes("tools") } : {}),
       stream: (_, context, options) => streamSimple(model, context, {
         ...options,
         apiKey: this.#apiKey || "ollama",

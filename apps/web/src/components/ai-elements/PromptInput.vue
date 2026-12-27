@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import {
-  ArrowUp, FolderOpen, Monitor, Plug, Plus,
-  RefreshCw, ShieldCheck, Sparkles, Square,
+  ArrowUp, FolderOpen, Monitor, Plug, Plus, FileUp, Paperclip, X,
+  RefreshCw, ShieldCheck, Square,
 } from '@lucide/vue'
-import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
-import type { ChatPluginItem, ChatPluginStatus, ChatToolMode } from '@micromatrix/control-plane'
+import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
+import type { ChatAttachment, ChatPluginItem, ChatPluginStatus } from '@micromatrix/control-plane'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { t } from '@/composables/useLocale'
@@ -24,9 +24,9 @@ const props = defineProps<{
   stopping?: boolean
   canSend?: boolean
   workspace: string
-  workspaceLocked?: boolean
+  attachments: ChatAttachment[]
+  readingFiles: boolean
   permissionMode: 'safe' | 'trusted' | 'dangerous'
-  toolMode: ChatToolMode
   pluginStatus: ChatPluginStatus | null
   selectedModel: string
   modelOptions: readonly { value: string; label: string }[]
@@ -35,9 +35,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
+  'addFiles': [files: File[]]
+  'removeFile': [index: number]
   'submit': []
   'stop': []
-  'update:toolMode': [value: ChatToolMode]
   'update:permissionMode': [value: 'safe' | 'trusted' | 'dangerous']
   'update:selectedModel': [value: string]
   'openWorkspace': []
@@ -46,7 +47,17 @@ const emit = defineEmits<{
 }>()
 
 const editor = ref<HTMLDivElement | null>(null)
+const filePicker = ref<HTMLInputElement | null>(null)
 const menuOpen = ref(false)
+function chooseFiles() {
+  menuOpen.value = false
+  filePicker.value?.click()
+}
+function selectedFiles(event: Event) {
+  const input = event.target as HTMLInputElement
+  emit('addFiles', Array.from(input.files ?? []))
+  input.value = ''
+}
 const isComposing = ref(false)
 const mentionOpen = ref(false)
 const mentionQuery = ref('')
@@ -55,15 +66,6 @@ let mentionNode: Text | null = null
 let mentionStartOffset = 0
 let mentionEndOffset = 0
 let syncingFromEditor = false
-
-const toolOptions = computed(() => [
-  { value: 'plugins' as const, label: t('使用插件') },
-  { value: 'readonly' as const, label: t('只读工作区') },
-  { value: 'off' as const, label: t('仅对话') },
-])
-const startedPlugins = computed<ChatPluginItem[]>(() =>
-  (props.pluginStatus?.plugins ?? []).filter(item => item.available && item.status === 'started' && props.toolMode === 'plugins'),
-)
 
 const isEmpty = computed(() => !props.modelValue.trim())
 
@@ -82,9 +84,13 @@ const permissionLabel = computed(() =>
   permissionOptions.value.find(item => item.value === props.permissionMode)?.label ?? t('请求批准'),
 )
 
+const plugins = computed(() => (props.pluginStatus?.plugins ?? []).filter(item =>
+  item.kind !== 'skill' && item.enabled && (item.available || item.canLoad),
+))
+
 const filteredMentions = computed<ChatPluginItem[]>(() => {
   const query = mentionQuery.value.trim().toLowerCase()
-  const list = startedPlugins.value
+  const list = plugins.value
   if (!query) return list
   return list.filter(item =>
     [item.mention, item.name, item.id, item.description, ...item.aliases]
@@ -158,6 +164,7 @@ function updateMentionState() {
 }
 
 function insertMentionChip(item: ChatPluginItem, fromMenu = false) {
+  menuOpen.value = false
   const el = editor.value
   if (!el) return
   el.focus()
@@ -189,7 +196,6 @@ function insertMentionChip(item: ChatPluginItem, fromMenu = false) {
 
   mentionOpen.value = false
   mentionNode = null
-  menuOpen.value = false
 
   if (selection) {
     const nextRange = document.createRange()
@@ -221,6 +227,11 @@ function onCompositionEnd() {
 }
 
 function onPaste(e: ClipboardEvent) {
+  if (e.clipboardData?.files.length) {
+    e.preventDefault()
+    emit('addFiles', Array.from(e.clipboardData.files))
+    return
+  }
   const el = editor.value
   const text = e.clipboardData?.getData('text/plain')
   if (!el || !text) return
@@ -308,7 +319,6 @@ function iconFor(kind: ChatPluginItem['kind']) {
   switch (kind) {
     case 'computer': return Monitor
     case 'mcp': return Plug
-    case 'skill': return Sparkles
   }
 }
 
@@ -321,7 +331,7 @@ defineExpose({ focus })
 
 <template>
   <div class="relative">
-    <div v-if="mentionOpen && filteredMentions.length" class="ai-mention-popover" role="listbox" :aria-label="t('插件与工具')">
+    <div v-if="mentionOpen && filteredMentions.length" class="ai-mention-popover" role="listbox" :aria-label="t('提及插件')">
       <button
         v-for="(item, index) in filteredMentions"
         :key="item.id"
@@ -347,171 +357,156 @@ defineExpose({ focus })
       </button>
     </div>
 
-    <PopoverRoot v-model:open="menuOpen">
-      <PopoverAnchor as-child>
-        <div class="ai-prompt-card">
-          <div
-            ref="editor"
-            contenteditable="true"
-            role="textbox"
-            aria-multiline="true"
-            class="ai-prompt-editor"
-            :data-empty="isEmpty ? 'true' : 'false'"
-            :data-placeholder="t('和 Faber 一起工作，输入 @ 调用工具，支持 Markdown')"
-            :aria-label="t('消息')"
-            @input="onInput"
-            @paste="onPaste"
-            @click="updateMentionState"
-            @keyup="e => { if (!['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key)) updateMentionState() }"
-            @keydown="onKeydown"
-            @compositionstart="onCompositionStart"
-            @compositionend="onCompositionEnd"
-          />
+    <div class="ai-prompt-card">
+      <input ref="filePicker" type="file" multiple hidden :disabled="disabled" @change="selectedFiles" />
+      <div v-if="attachments.length || readingFiles" class="flex flex-wrap items-center gap-2 px-3 pt-3">
+        <span v-for="(file, index) in attachments" :key="index"
+          class="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-background py-1 pl-2 pr-1 text-xs">
+          <Paperclip :size="13" class="shrink-0 text-muted-foreground" />
+          <span class="max-w-44 truncate" :title="file.name">{{ file.name }}</span>
+          <Button type="button" size="icon" variant="ghost" class="size-5 shrink-0" :disabled="disabled"
+            :aria-label="t('移除 {name}', { name: file.name })" @click="emit('removeFile', index)"><X :size="13" /></Button>
+        </span>
+        <span v-if="readingFiles" role="status" class="text-xs text-muted-foreground">{{ t('正在读取文件…') }}</span>
+        <span v-else class="basis-full text-xs text-muted-foreground">{{ t('发送后，附件内容会交给所选模型并保存在本机对话记录中。') }}</span>
+      </div>
+      <div
+        ref="editor"
+        contenteditable="true"
+        role="textbox"
+        aria-multiline="true"
+        class="ai-prompt-editor"
+        :data-empty="isEmpty ? 'true' : 'false'"
+        :data-placeholder="t('和 Faber 一起工作，输入 @ 调用工具，支持 Markdown')"
+        :aria-label="t('消息')"
+        @input="onInput"
+        @paste="onPaste"
+        @click="updateMentionState"
+        @keyup="e => { if (!['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key)) updateMentionState() }"
+        @keydown="onKeydown"
+        @compositionstart="onCompositionStart"
+        @compositionend="onCompositionEnd"
+      />
 
-          <div class="ai-prompt-toolbar">
-            <div class="flex min-w-0 items-center gap-1">
-              <PopoverTrigger as-child>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  :size="toolMode === 'plugins' ? 'icon' : 'sm'"
-                  class="h-8 rounded-full text-foreground"
-                  :disabled="disabled"
-                  :aria-label="t('插件与工具')"
-                  :title="t('插件与工具')"
-                >
-                  <Plus :size="17" />
-                  <span v-if="toolMode !== 'plugins'" class="text-xs">{{ toolMode === 'readonly' ? t('只读工作区') : t('仅对话') }}</span>
-                </Button>
-              </PopoverTrigger>
+      <div class="ai-prompt-toolbar">
+        <div class="flex min-w-0 items-center gap-1">
+          <PopoverRoot v-model:open="menuOpen">
+            <PopoverTrigger as-child>
+              <Button type="button" variant="ghost" size="icon" class="size-8 rounded-full" :disabled="disabled"
+                :aria-label="t('添加文件或插件')" :title="t('添加文件或插件')"><Plus :size="17" /></Button>
+            </PopoverTrigger>
+            <PopoverPortal>
+              <PopoverContent side="top" align="start" :side-offset="8" :collision-padding="12"
+                class="ai-plus-menu" @close-auto-focus.prevent>
+                <button type="button" class="ai-menu-item" @click="chooseFiles">
+                  <FileUp :size="16" class="shrink-0" />
+                  <span>{{ t('上传文件') }}</span>
+                </button>
+                <template v-if="plugins.length">
+                  <div class="mx-2 my-1 border-t border-border" />
+                  <div class="px-2.5 pb-1 pt-1 text-xs text-muted-foreground">{{ t('插件') }}</div>
+                  <button v-for="item in plugins" :key="item.id" type="button" class="ai-menu-item"
+                    @click="insertMentionChip(item, true)">
+                    <component :is="iconFor(item.kind)" :size="16" class="shrink-0" />
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate font-medium">{{ item.name }}</span>
+                      <span class="block truncate text-xs text-muted-foreground">{{ t(item.description) }}</span>
+                    </span>
+                    <span class="max-w-28 truncate font-mono text-xs text-muted-foreground">@{{ item.mention }}</span>
+                  </button>
+                </template>
+              </PopoverContent>
+            </PopoverPortal>
+          </PopoverRoot>
+          <Select
+            :model-value="permissionMode"
+            :options="permissionOptions"
+            :disabled="disabled"
+            :aria-label="t('权限模式')"
+            class="ai-pill-select"
+            @update:model-value="value => emit('update:permissionMode', value)"
+          >
+            <span class="inline-flex items-center gap-1.5 text-xs leading-none">
+              <ShieldCheck :size="13" class="shrink-0 opacity-75" />
+              <span>{{ permissionLabel }}</span>
+            </span>
+          </Select>
 
-              <PopoverPortal>
-                <PopoverContent side="top" align="start" :side-offset="8" :collision-padding="12" class="ai-plus-menu">
-                  <div class="ai-menu-heading">{{ t('插件与工具') }}</div>
-                  <div class="flex gap-1 p-1" role="group" :aria-label="t('工具模式')">
-                    <Button v-for="option in toolOptions" :key="option.value" size="sm" class="flex-1"
-                      :variant="toolMode === option.value ? 'secondary' : 'ghost'" :aria-pressed="toolMode === option.value"
-                      :disabled="disabled" @click="emit('update:toolMode', option.value)">{{ option.label }}</Button>
-                  </div>
-                  <template v-if="startedPlugins.length">
-                    <button
-                      v-for="item in startedPlugins"
-                      :key="item.id"
-                      type="button"
-                      class="ai-menu-item"
-                      @click="insertMentionChip(item, true)"
-                    >
-                      <span class="qc-tile !size-7 !rounded-md">
-                        <component :is="iconFor(item.kind)" :size="14" aria-hidden="true" />
-                      </span>
-                      <span class="min-w-0 flex-1 leading-tight">
-                        <span class="flex items-center gap-1.5">
-                          <span class="truncate font-medium text-foreground">{{ item.name }}</span>
-                          <span v-if="item.kind === 'computer'" class="text-[11px] text-muted-foreground">{{ t('电脑') }}</span>
-                          <span class="font-mono text-[11px] text-muted-foreground">@{{ item.mention }}</span>
-                        </span>
-                        <span class="mt-0.5 block truncate text-[11px] text-muted-foreground">{{ t(item.description) }}</span>
-                      </span>
-                    </button>
-                  </template>
-                  <div v-else-if="toolMode === 'plugins'" class="px-2.5 py-3 text-xs text-muted-foreground">
-                    {{ t('暂无已启动的插件') }}
-                  </div>
-                </PopoverContent>
-              </PopoverPortal>
-
-              <Select
-                v-if="toolMode === 'plugins'"
-                :model-value="permissionMode"
-                :options="permissionOptions"
-                :disabled="disabled"
-                :aria-label="t('权限模式')"
-                class="ai-pill-select"
-                @update:model-value="value => emit('update:permissionMode', value)"
-              >
-                <span class="inline-flex items-center gap-1.5 text-xs leading-none">
-                  <ShieldCheck :size="13" class="shrink-0 opacity-75" />
-                  <span>{{ permissionLabel }}</span>
-                </span>
-              </Select>
-
-              <button
-                type="button"
-                class="ai-pill-btn hidden max-w-[160px] sm:inline-flex"
-                :disabled="disabled || workspaceLocked"
-                :title="workspace"
-                :aria-label="t('工作目录')"
-                @click="emit('openWorkspace')"
-              >
-                <FolderOpen :size="13" class="shrink-0 opacity-75" />
-                <span class="truncate leading-none">{{ workspaceName }}</span>
-              </button>
-            </div>
-
-            <div class="ml-auto flex min-w-0 items-center gap-1">
-              <Select
-                v-if="modelOptions.length"
-                :model-value="selectedModel"
-                :options="modelOptions"
-                :disabled="disabled || refreshingModels"
-                :aria-label="t('选择模型')"
-                class="ai-model-select max-w-[220px]"
-                @update:model-value="value => emit('update:selectedModel', value)"
-              />
-              <button
-                v-else
-                type="button"
-                class="ai-pill-btn"
-                :disabled="disabled"
-                @click="emit('openSettings')"
-              >
-                <span class="leading-none">{{ refreshingModels ? t('正在查找模型…') : t('去设置模型') }}</span>
-              </button>
-
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                class="size-8 rounded-full text-muted-foreground hover:text-foreground"
-                :disabled="disabled || refreshingModels"
-                :title="t('刷新模型')"
-                :aria-label="t('刷新模型')"
-                @click="emit('refreshModels')"
-              >
-                <RefreshCw :size="14" :class="{ 'animate-spin': refreshingModels }" />
-              </Button>
-
-              <span v-if="modelValue.length > 5000" class="text-[11px] leading-none text-muted-foreground">{{ modelValue.length }}/6000</span>
-
-              <Button
-                v-if="sending"
-                type="button"
-                size="icon"
-                class="ml-0.5 size-8 rounded-full"
-                :disabled="stopping"
-                :aria-label="t('停止生成')"
-                :title="t('停止生成')"
-                @click="emit('stop')"
-              >
-                <Square :size="13" fill="currentColor" />
-              </Button>
-              <Button
-                v-else
-                type="button"
-                size="icon"
-                class="ml-0.5 size-8 rounded-full"
-                :disabled="!canSend"
-                :aria-label="t('发送')"
-                :title="t('发送')"
-                @click="emit('submit')"
-              >
-                <ArrowUp :size="17" />
-              </Button>
-            </div>
-          </div>
+          <button
+            type="button"
+            class="ai-pill-btn hidden max-w-[160px] sm:inline-flex"
+            :disabled="disabled"
+            :title="workspace"
+            :aria-label="t('工作目录')"
+            @click="emit('openWorkspace')"
+          >
+            <FolderOpen :size="13" class="shrink-0 opacity-75" />
+            <span class="truncate leading-none">{{ workspaceName }}</span>
+          </button>
         </div>
-      </PopoverAnchor>
-    </PopoverRoot>
+
+        <div class="ml-auto flex min-w-0 items-center gap-1">
+          <Select
+            v-if="modelOptions.length"
+            :model-value="selectedModel"
+            :options="modelOptions"
+            :disabled="disabled || refreshingModels"
+            :aria-label="t('选择模型')"
+            class="ai-model-select max-w-[220px]"
+            @update:model-value="value => emit('update:selectedModel', value)"
+          />
+          <button
+            v-else
+            type="button"
+            class="ai-pill-btn"
+            :disabled="disabled"
+            @click="emit('openSettings')"
+          >
+            <span class="leading-none">{{ refreshingModels ? t('正在查找模型…') : t('去设置模型') }}</span>
+          </button>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            class="size-8 rounded-full text-muted-foreground hover:text-foreground"
+            :disabled="disabled || refreshingModels"
+            :title="t('刷新模型')"
+            :aria-label="t('刷新模型')"
+            @click="emit('refreshModels')"
+          >
+            <RefreshCw :size="14" :class="{ 'animate-spin': refreshingModels }" />
+          </Button>
+
+          <span v-if="modelValue.length > 5000" class="text-[11px] leading-none text-muted-foreground">{{ modelValue.length }}/6000</span>
+
+          <Button
+            v-if="sending"
+            type="button"
+            size="icon"
+            class="ml-0.5 size-8 rounded-full"
+            :disabled="stopping"
+            :aria-label="t('停止生成')"
+            :title="t('停止生成')"
+            @click="emit('stop')"
+          >
+            <Square :size="13" fill="currentColor" />
+          </Button>
+          <Button
+            v-else
+            type="button"
+            size="icon"
+            class="ml-0.5 size-8 rounded-full"
+            :disabled="!canSend"
+            :aria-label="t('发送')"
+            :title="t('发送')"
+            @click="emit('submit')"
+          >
+            <ArrowUp :size="17" />
+          </Button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -648,44 +643,24 @@ defineExpose({ focus })
 }
 :global(.ai-plus-menu) {
   z-index: 50;
-  width: min(360px, calc(100vw - 24px));
-  max-height: min(460px, var(--reka-popover-content-available-height, 460px));
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(420px, var(--reka-popover-content-available-height, 420px));
   overflow: auto;
   padding: 6px;
-  border-radius: 14px;
   background: oklch(var(--card));
   border: 1px solid oklch(var(--border));
-  color: oklch(var(--foreground));
+  border-radius: 14px;
   box-shadow: 0 12px 36px rgb(0 0 0 / 0.22);
-  display: grid;
-  gap: 2px;
 }
-:global(.ai-menu-heading) {
-  padding: 4px 10px 3px;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.2;
-  color: oklch(var(--muted-foreground));
-}
-:global(.ai-menu-item) {
+.ai-menu-item {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 6px 10px;
+  padding: 9px 10px;
   border-radius: 9px;
-  border: 0;
-  background: transparent;
-  color: oklch(var(--foreground));
   font-size: 13px;
   text-align: left;
-  cursor: pointer;
 }
-:global(.ai-menu-item:hover:not(:disabled)) {
-  background: oklch(var(--accent));
-}
-:global(.ai-menu-item:disabled) {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
+.ai-menu-item:hover, .ai-menu-item:focus-visible { background: oklch(var(--accent)); }
 </style>

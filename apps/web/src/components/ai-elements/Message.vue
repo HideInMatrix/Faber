@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Paperclip } from '@lucide/vue'
 import type { ChatTurn } from '@micromatrix/control-plane'
 import { t } from '@/composables/useLocale'
 import ChatMarkdown from '../chat/ChatMarkdown'
@@ -6,6 +7,7 @@ import ChatMarkdown from '../chat/ChatMarkdown'
 defineProps<{
   role: 'user' | 'assistant'
   content?: string
+  attachments?: ChatTurn['attachments']
   model?: string
   streaming?: boolean
   stopping?: boolean
@@ -17,6 +19,9 @@ defineProps<{
 <template>
   <div v-if="role === 'user'" class="ai-message-user-wrap">
     <div class="ai-message-user">
+      <div v-for="(file, index) in attachments" :key="index" class="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Paperclip :size="13" class="shrink-0" /><span class="truncate" :title="file.name">{{ file.name }}</span>
+      </div>
       <ChatMarkdown v-if="content" :source="content" />
       <slot v-else />
     </div>

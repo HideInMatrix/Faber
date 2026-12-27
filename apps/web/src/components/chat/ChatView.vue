@@ -9,7 +9,6 @@ import { dateLocale, t } from '@/composables/useLocale'
 import { useChat } from '@/composables/useChat'
 import { isTauri } from '@tauri-apps/api/core'
 import { desktopApi } from '@/api/desktop'
-import { applyWorkspace, hotLocked } from '@/composables/useRuntimeManager'
 import { FormField } from '@/components/ui/form'
 import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import Conversation from '../ai-elements/Conversation.vue'
@@ -20,9 +19,9 @@ import PromptInput from '../ai-elements/PromptInput.vue'
 const router = useRouter()
 const {
   workspace, threads, thread, turns, draft, selected, options, model,
-  pluginStatus, toolMode, busy, sending, stopping, refreshing, error, modelError,
+  pluginStatus, busy, sending, stopping, refreshing, error, modelError,
   load, newThread, open, remove, refreshModels, refreshPluginStatus,
-  setPermissionMode, send, stop,
+  attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, stop,
 } = useChat()
 
 const historyVisible = ref(false)
@@ -33,7 +32,7 @@ const conversation = ref<InstanceType<typeof Conversation> | null>(null)
 const promptInput = ref<InstanceType<typeof PromptInput> | null>(null)
 const last = computed(() => turns.value.at(-1))
 
-const canSend = computed(() => Boolean(!busy.value && draft.value.trim() && model.value && workspace.value))
+const canSend = computed(() => Boolean(!busy.value && (draft.value.trim() || attachments.value.length) && model.value && workspace.value))
 const permissionMode = computed(() => pluginStatus.value?.permissionMode ?? 'safe')
 
 let statusTimer = 0
@@ -49,11 +48,8 @@ async function browse() {
 }
 
 async function changeDirectory() {
-  if (busy.value || hotLocked.value || !directory.value.trim()) return
-  if (await applyWorkspace(directory.value)) {
-    workspaceVisible.value = false
-    await load()
-  }
+  if (busy.value || !directory.value.trim()) return
+  if (await changeWorkspace(directory.value)) workspaceVisible.value = false
 }
 
 function submit(retry = false) {
@@ -73,12 +69,12 @@ watch(() => [last.value?.answer, last.value?.tools.length, turns.value.length, s
 })
 
 onMounted(async () => {
-  await load()
-  await conversation.value?.scrollToBottom(true)
-  promptInput.value?.focus()
   statusTimer = window.setInterval(() => void refreshPluginStatus(), 5000)
   window.addEventListener('focus', onVisibility)
   document.addEventListener('visibilitychange', onVisibility)
+  await load()
+  await conversation.value?.scrollToBottom(true)
+  promptInput.value?.focus()
 })
 
 onBeforeUnmount(() => {
@@ -111,7 +107,7 @@ onBeforeUnmount(() => {
       </div>
       <div v-else class="py-3">
         <article v-for="(turn, index) in turns" :key="turn.id || 'pending'" class="pb-7">
-          <Message role="user" :content="turn.prompt" />
+          <Message role="user" :content="turn.prompt" :attachments="turn.attachments ?? []" />
           <Message
             role="assistant"
             :content="turn.answer"
@@ -158,13 +154,15 @@ onBeforeUnmount(() => {
       <PromptInput
         ref="promptInput"
         v-model="draft"
-        v-model:tool-mode="toolMode"
         :disabled="busy"
         :sending="sending"
         :stopping="stopping"
         :can-send="canSend"
         :workspace="workspace"
-        :workspace-locked="hotLocked"
+        :attachments="attachments"
+        :reading-files="readingFiles"
+        @add-files="addFiles"
+        @remove-file="index => attachments.splice(index, 1)"
         :permission-mode="permissionMode"
         :plugin-status="pluginStatus"
         :selected-model="selected"
@@ -180,16 +178,16 @@ onBeforeUnmount(() => {
       />
     </footer>
 
-    <SideDrawer v-if="workspaceVisible" :title="t('工作目录')" :busy="hotLocked" @close="workspaceVisible = false">
+    <SideDrawer v-if="workspaceVisible" :title="t('工作目录')" :busy="busy" @close="workspaceVisible = false">
       <FormField :label="t('工作目录')">
         <InputGroup>
-          <InputGroupInput v-model="directory" :disabled="hotLocked" @keydown.enter="changeDirectory" />
-          <InputGroupButton v-if="isTauri()" :disabled="hotLocked" :aria-label="t('工作目录')" @click="browse"><FolderOpen :size="15" /></InputGroupButton>
+          <InputGroupInput v-model="directory" :disabled="busy" @keydown.enter="changeDirectory" />
+          <InputGroupButton v-if="isTauri()" :disabled="busy" :aria-label="t('工作目录')" @click="browse"><FolderOpen :size="15" /></InputGroupButton>
         </InputGroup>
       </FormField>
-      <p class="mt-3 text-xs text-muted-foreground">{{ t('对话和 Runtime 共用工作目录。切换后将打开新对话，原对话保留在原目录的历史记录中。') }}</p>
+      <p class="mt-3 text-xs text-muted-foreground">{{ t('只更改对话的工作目录。切换后将打开新对话，原对话保留在原目录的历史记录中。') }}</p>
       <template #footer>
-        <Button :disabled="hotLocked || !directory.trim() || directory.trim() === workspace" @click="changeDirectory">{{ t('应用工作目录') }}</Button>
+        <Button :disabled="busy || !directory.trim() || directory.trim() === workspace" @click="changeDirectory">{{ t('应用工作目录') }}</Button>
       </template>
     </SideDrawer>
     <SideDrawer v-if="historyVisible" :title="t('历史对话')" :busy="busy" @close="historyVisible = false">

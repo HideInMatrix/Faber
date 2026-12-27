@@ -19,33 +19,36 @@ async function main(): Promise<void> {
   const logger = new BufferedPluginLogger();
   const runtime = new RuntimeSupervisor(config, logger);
   const chatDir = path.join(path.dirname(config.configFile), "chat");
+  const chatHost = runtime.createChatHost(chatDir);
   const providerRegistry = new ChatProviderRegistry(path.join(chatDir, "providers.json"));
   const chat = new ChatService(
     providerRegistry,
     new SqliteChatStore(chatDir),
-    () => runtime.workspace,
+    () => chatHost.workspace,
     (workspace, thread) => {
-      const { registry, gate, isCurrent } = runtime.piToolScope(workspace);
+      const { registry, gate, isCurrent } = chatHost.piToolScope(workspace);
       return chatWorkspaceTools(workspace, thread, registry, gate, isCurrent);
     },
     {
+      setWorkspace: workspace => chatHost.setWorkspace(workspace),
+      setPermissionMode: mode => chatHost.setPermissionMode(mode),
       pluginTools: async (workspace, thread) => {
-        await runtime.ensureLocalPlugins();
-        const { registry, gate, isCurrent, capabilities } = runtime.piToolScope(workspace);
+        await chatHost.ensureLocalPlugins();
+        const { registry, gate, isCurrent, capabilities } = chatHost.piToolScope(workspace);
         return {
-          tools: chatPluginTools(workspace, thread, registry, gate, isCurrent, runtime.computerUseStatus().browser?.mode),
+          tools: chatPluginTools(workspace, thread, registry, gate, isCurrent, chatHost.computerUseStatus().browser?.mode),
           capabilities: capabilities(),
-          plugins: runtime.chatPluginStatus().plugins,
+          plugins: chatHost.chatPluginStatus().plugins,
         };
       },
-      pluginStatus: () => runtime.chatPluginStatus(),
+      pluginStatus: () => chatHost.chatPluginStatus(),
       activatePlugins: async () => {
-        await runtime.ensureLocalPlugins();
-        return runtime.chatPluginStatus();
+        await chatHost.ensureLocalPlugins();
+        return chatHost.chatPluginStatus();
       },
       deactivatePlugins: async () => {
-        await runtime.stopLocalPlugins();
-        return runtime.chatPluginStatus();
+        await chatHost.stopLocalPlugins();
+        return chatHost.chatPluginStatus();
       },
     },
   );
@@ -57,7 +60,10 @@ async function main(): Promise<void> {
     port: config.controlPort,
     runtime,
     logs: logger,
-    approvals: runtime.approval,
+    approvals: {
+      requests: () => [...chatHost.approval.requests(), ...runtime.approval.requests()].sort((a, b) => a.createdAt - b.createdAt),
+      respond: (id, decision) => chatHost.approval.respond(id, decision) || runtime.approval.respond(id, decision),
+    },
     webAssets,
   });
 

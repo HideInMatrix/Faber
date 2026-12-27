@@ -1,5 +1,6 @@
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import type {
+  ChatAttachment,
   ChatModel,
   ChatPluginStatus,
   ChatProviderSaveInput,
@@ -7,9 +8,10 @@ import type {
   ChatProviderView,
   ChatThread,
   ChatTurn,
-  ChatToolMode,
 } from '@micromatrix/control-plane'
-import { chatApi, desktopApi } from '../api/desktop'
+import { chatAttachments, maxFiles } from '@micromatrix/control-plane/attachments'
+import { readChatFile } from '../lib/chat-files'
+import { chatApi } from '../api/desktop'
 import { toast } from 'vue-sonner'
 import { t } from './useLocale'
 
@@ -19,19 +21,11 @@ const threads = ref<ChatThread[]>([])
 const turns = ref<ChatTurn[]>([])
 const thread = ref<string>(crypto.randomUUID())
 const draft = ref('')
+const attachments = ref<ChatAttachment[]>([])
+const readingFiles = ref(false)
 const models = ref<ChatModel[]>([])
 const providers = ref<ChatProviderView[]>([])
 const pluginStatus = ref<ChatPluginStatus | null>(null)
-// Respect an existing chat-only or read-only choice independently of Runtime approvals.
-const toolModeKey = 'faber-chat-tool-mode'
-const toolMode = ref<ChatToolMode>('plugins')
-try {
-  const saved = window.localStorage.getItem(toolModeKey)
-  if (saved === 'off' || saved === 'readonly') toolMode.value = saved
-} catch { /* Storage may be disabled. */ }
-watch(toolMode, value => {
-  try { window.localStorage.setItem(toolModeKey, value) } catch { /* Keep in memory. */ }
-})
 const selected = ref('')
 const loading = ref(false)
 const refreshing = ref(false)
@@ -39,7 +33,7 @@ const sending = ref(false)
 const stopping = ref(false)
 const error = ref('')
 const modelError = ref('')
-const busy = computed(() => loading.value || sending.value)
+const busy = computed(() => loading.value || sending.value || readingFiles.value)
 const key = (m: Pick<ChatModel, 'provider' | 'model'>) => m.provider + '/' + m.model
 const model = computed(() => models.value.find(m => key(m) === selected.value))
 const options = computed(() => models.value.map(m => ({
@@ -67,8 +61,13 @@ async function refreshProviders() {
   catch { /* Provider errors surface when saving or testing. */ }
 }
 
+let statusVersion = 0
 async function refreshPluginStatus() {
-  try { pluginStatus.value = await chatApi.pluginStatus() }
+  const version = ++statusVersion
+  try {
+    const status = await chatApi.pluginStatus()
+    if (version === statusVersion) pluginStatus.value = status
+  }
   catch { /* Keep previous status on transient polling failure. */ }
 }
 
@@ -89,16 +88,54 @@ async function testProvider(input: ChatProviderSaveInput): Promise<ChatProviderT
 
 async function setPermissionMode(mode: 'safe' | 'trusted' | 'dangerous') {
   if (busy.value) return
+  loading.value = true
   try {
-    await desktopApi.setPermissionMode(mode)
-    await refreshPluginStatus()
+    await chatApi.setPermissionMode(mode)
+    ++statusVersion
+    if (pluginStatus.value) pluginStatus.value = { ...pluginStatus.value, permissionMode: mode }
+    else await refreshPluginStatus()
     toast.success(t('权限模式已更新。'))
   } catch (e) {
     toast.error(t(message(e)))
+  } finally { loading.value = false }
+}
+
+async function addFiles(files: File[]) {
+  if (busy.value || !files.length) return
+  if (files.length + attachments.value.length > maxFiles) {
+    toast.error(t('每条消息最多添加 5 个文件。'))
+    return
   }
+  const current = thread.value
+  readingFiles.value = true
+  try {
+    for (const file of files) {
+      try {
+        const item = await readChatFile(file)
+        if (thread.value !== current) return
+        attachments.value = chatAttachments([...attachments.value, item])
+      } catch (error) {
+        toast.error(file.name + ' · ' + t(message(error)))
+      }
+    }
+  } finally { readingFiles.value = false }
+}
+
+async function changeWorkspace(path: string) {
+  if (busy.value) return false
+  loading.value = true
+  try {
+    await chatApi.setWorkspace(path)
+    await Promise.all([list(), refreshPluginStatus()])
+    return true
+  } catch (error) {
+    toast.error(t(message(error)))
+    return false
+  } finally { loading.value = false }
 }
 
 function newThread() {
+  attachments.value = []
   thread.value = crypto.randomUUID()
   draft.value = ''
   turns.value = []
@@ -158,7 +195,8 @@ async function stop() {
 
 async function send(retry = false) {
   const previous = turns.value.at(-1)
-  const prompt = retry ? previous?.prompt : draft.value.trim()
+  const files = retry ? previous?.attachments ?? [] : attachments.value
+  const prompt = retry ? previous?.prompt : draft.value.trim() || (files.length ? t('请阅读并概括附件内容。') : '')
   if (!prompt || !model.value || busy.value || !workspace.value) return
   const input = {
     provider: model.value.provider,
@@ -168,18 +206,19 @@ async function send(retry = false) {
     previous: previous?.id ?? null,
     retry,
     prompt,
-    toolMode: toolMode.value,
+    ...(!retry && files.length ? { attachments: files } : {}),
   }
   sending.value = true
   stopping.value = false
   error.value = ''
-  if (!retry) draft.value = ''
+  if (!retry) { draft.value = ''; attachments.value = [] }
   const pending: ChatTurn = {
     provider: model.value.provider,
     ...(model.value.providerName ? { providerName: model.value.providerName } : {}),
     model: model.value.model,
     id: '',
     prompt,
+    ...(files.length ? { attachments: files } : {}),
     answer: '',
     status: 'stopped',
     tools: [],
@@ -206,7 +245,7 @@ async function send(retry = false) {
     })
   } catch (e) {
     error.value = message(e)
-    if (!retry && !draft.value) draft.value = prompt
+    if (!retry && !draft.value) { draft.value = prompt; attachments.value = files }
     try { turns.value = await chatApi.history(thread.value) }
     catch {
       turns.value.pop()
@@ -226,12 +265,15 @@ export function useChat() {
     thread,
     turns,
     draft,
+    attachments,
+    addFiles,
+    readingFiles,
+    changeWorkspace,
     selected,
     options,
     model,
     providers,
     pluginStatus,
-    toolMode,
     busy,
     sending,
     stopping,

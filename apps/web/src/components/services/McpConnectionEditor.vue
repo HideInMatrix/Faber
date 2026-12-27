@@ -161,7 +161,7 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
             v-model="draft.startup"
             :options="[
               { value: 'on_demand', label: t('按需启动') },
-              { value: 'on_start', label: t('随 Runtime 启动') },
+              { value: 'on_start', label: t('随对话或 Runtime 启动') },
             ]"
           />
           <p class="mt-1 text-xs text-muted-foreground">{{ t('按需启动时，AI 先搜索能力，再连接所需服务；搜索本身不会启动服务。') }}</p>
