@@ -38,11 +38,25 @@ export interface ChatProviderTestResult {
   models: string[];
 }
 
+export interface ChatPluginItem {
+  id: string;
+  kind: "computer" | "mcp" | "skill";
+  name: string;
+  mention: string;
+  aliases: string[];
+  description: string;
+  enabled: boolean;
+  available: boolean;
+  status: "started" | "stopped";
+}
+
 export interface ChatPluginStatus {
   runtimeRunning: boolean;
   pluginsActive: boolean;
   permissionMode: "safe" | "trusted" | "dangerous";
   toolCount: number;
+  pluginCount: number;
+  plugins: ChatPluginItem[];
   shellEnabled: boolean;
   computerUseEnabled: boolean;
   computerUseConnected: boolean;

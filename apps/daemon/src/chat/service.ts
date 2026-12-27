@@ -3,6 +3,7 @@ import type {
   ChatControl,
   ChatEvent,
   ChatInput,
+  ChatPluginItem,
   ChatPluginStatus,
   ChatProviderTestResult,
   ChatProviderView,
@@ -32,7 +33,11 @@ function resolveToolMode(data: ChatInput): ChatToolMode {
 }
 
 export interface ChatPluginHooks {
-  pluginTools?: (workspace: string, thread: string) => Promise<{ tools: AgentTool[]; capabilities: readonly CapabilityEntry[] }>;
+  pluginTools?: (workspace: string, thread: string) => Promise<{
+    tools: AgentTool[];
+    capabilities: readonly CapabilityEntry[];
+    plugins?: readonly ChatPluginItem[];
+  }>;
   pluginStatus?: () => ChatPluginStatus;
   activatePlugins?: () => Promise<ChatPluginStatus>;
   deactivatePlugins?: () => Promise<ChatPluginStatus>;
@@ -154,6 +159,7 @@ export class ChatService implements ChatControl {
       signal.throwIfAborted();
       let tools: AgentTool[] = [];
       let capabilities: readonly CapabilityEntry[] = [];
+      let plugins: readonly ChatPluginItem[] = [];
       if (toolMode === "readonly") {
         tools = this.tools(workspace, thread);
       } else if (toolMode === "plugins") {
@@ -161,9 +167,10 @@ export class ChatService implements ChatControl {
         const loaded = await this.plugins.pluginTools(workspace, thread);
         tools = loaded.tools;
         capabilities = loaded.capabilities;
+        plugins = loaded.plugins ?? [];
       }
       signal.throwIfAborted();
-      await runAgent(binding, turn, history, tools, signal, emit, { toolMode, workspace, capabilities });
+      await runAgent(binding, turn, history, tools, signal, emit, { toolMode, workspace, capabilities, plugins });
     } catch (error) {
       if (!disconnected.aborted && !stop.signal.aborted) {
         turn.status = "error";

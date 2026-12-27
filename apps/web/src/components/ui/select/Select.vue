@@ -40,12 +40,12 @@ onMounted(() => {
       v-bind="$attrs"
       data-slot="select-trigger"
       :class="cn(
-        'qc-field flex h-9 w-full min-w-0 cursor-pointer items-center rounded-lg font-normal',
+        'qc-field flex h-9 w-full min-w-0 cursor-pointer items-center rounded-lg font-normal leading-none',
         compact ? 'justify-center px-1 text-xs' : 'justify-between gap-2 px-2.5 text-sm',
         props.class,
       )"
     >
-      <SelectValue class="truncate"><slot>{{ selected?.label }}</slot></SelectValue>
+      <SelectValue class="inline-flex min-w-0 items-center truncate leading-none"><slot>{{ selected?.label }}</slot></SelectValue>
       <SelectIcon v-if="!compact" as-child><ChevronDown class="size-4 shrink-0 opacity-60" /></SelectIcon>
     </SelectTrigger>
     <SelectPortal :to="portal">

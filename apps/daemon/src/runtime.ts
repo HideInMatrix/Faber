@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { ApprovalPolicy, type ApprovalMode, type ToolExecutionContext } from "@micromatrix/approval";
-import type { ChatPluginStatus, RuntimeConfigurationUpdate, RuntimeControl, RuntimeSnapshot, SecretUpdate, ComputerUseMode, BuiltinComputerUseStatus, ComputerUsePermissionStatus } from "@micromatrix/control-plane";
+import type { ChatPluginItem, ChatPluginStatus, RuntimeConfigurationUpdate, RuntimeControl, RuntimeSnapshot, SecretUpdate, ComputerUseMode, BuiltinComputerUseStatus, ComputerUsePermissionStatus } from "@micromatrix/control-plane";
 import { DesktopProxy, desktopPlatform } from "@hideinmatrix/computer-use";
 import { parseComputerUseBrowser, computerUseBrowserDataDirectory } from "./computer-use-browser.js";
 import { computerPermissionSnapshot, computerPermissionFailure } from "./computer-use-permissions.js";
@@ -284,7 +284,8 @@ export class RuntimeSupervisor implements RuntimeControl {
   /** Pin tool resolution to one workspace and registry across asynchronous approvals. */
   piToolScope(workspace: string) {
     const registry = this.#registry;
-    const isCurrent = () => !this.#stopping && this.#registry === registry && workspace === this.workspace;
+    const host = this.#host;
+    const isCurrent = () => !this.#stopping && this.#host === host && this.#registry === registry && workspace === this.workspace;
     if (!isCurrent()) throw new Error("对话已变更，请重新打开。");
     return {
       registry,
@@ -301,14 +302,72 @@ export class RuntimeSupervisor implements RuntimeControl {
   chatPluginStatus(): ChatPluginStatus {
     const extensions = parseExtensions(this.#config.extensions);
     const active = this.#pluginsActive;
+    const computerUseEnabled = this.#config.computerUse?.enabled ?? false;
+    const computerUseConnected = active && this.#mcpHealth.get("computer_use")?.status === "connected";
+    const shellEnabled = this.#config.plugins.shell;
+    const catalog = this.#capabilityCatalog();
+
+    const computerStarted = active && computerUseEnabled && computerUseConnected;
+    const plugins: ChatPluginItem[] = [
+      {
+        id: "computer",
+        kind: "computer",
+        name: "Computer",
+        mention: "Computer",
+        aliases: ["电脑", "computer", "computer-use", "computer_use", "浏览器", "browser"],
+        description: "操控电脑窗口、截图与浏览器网页",
+        enabled: computerUseEnabled,
+        available: computerStarted,
+        status: computerStarted ? "started" : "stopped",
+      },
+    ];
+
+    for (const entry of catalog) {
+      if (entry.kind === "mcp" && entry.source_id !== "computer_use") {
+        const started = active && entry.available;
+        plugins.push({
+          id: entry.id,
+          kind: "mcp",
+          name: entry.name,
+          mention: entry.source_id,
+          aliases: [entry.name, entry.source_id],
+          description: entry.description,
+          enabled: entry.status !== "disabled",
+          available: started,
+          status: started ? "started" : "stopped",
+        });
+      }
+    }
+
+    if (active) {
+      for (const entry of catalog) {
+        if (entry.kind === "skill") {
+          const started = entry.available;
+          plugins.push({
+            id: entry.id,
+            kind: "skill",
+            name: entry.name,
+            mention: entry.source_id,
+            aliases: [entry.name, entry.source_id],
+            description: entry.description,
+            enabled: true,
+            available: started,
+            status: started ? "started" : "stopped",
+          });
+        }
+      }
+    }
+
     return {
       runtimeRunning: this.#running,
       pluginsActive: active,
       permissionMode: this.#config.permissionMode,
       toolCount: this.#registry.listTools().length,
-      shellEnabled: this.#config.plugins.shell,
-      computerUseEnabled: this.#config.computerUse?.enabled ?? false,
-      computerUseConnected: active && this.#mcpHealth.get("computer_use")?.status === "connected",
+      pluginCount: plugins.filter(item => item.available).length,
+      plugins,
+      shellEnabled,
+      computerUseEnabled,
+      computerUseConnected,
       mcpEnabledCount: extensions.mcp.filter(item => item.enabled).length,
       skillCount: active
         ? this.#skills.filter(skill => !skill.disableModelInvocation).length
@@ -1127,6 +1186,7 @@ export class RuntimeSupervisor implements RuntimeControl {
   }
 
   async #unloadHost(): Promise<void> {
+    this.approval.resetSession();
     const host = this.#host;
     this.#host = undefined;
     this.#localPluginsActive = false;

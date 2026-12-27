@@ -24,6 +24,11 @@
   --card: 0.974 0.002 286.38;
   --qc-field: 0.948 0.003 286.35;
   --qc-field-disabled: 0.968 0.002 286.38;
+  --qc-chat-canvas: 0.992 0.001 286;
+  --qc-chat-composer: 0.946 0.003 286.35;
+  --qc-chat-composer-focus: 0.958 0.002 286.35;
+  --qc-chat-bubble: 0.928 0.004 286.35;
+  --qc-chat-tool: 0.956 0.002 286.35;
   --popover: var(--background);
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
@@ -61,6 +66,11 @@
   --card: 0.253 0.009 285.89;
   --qc-field: 0.306 0.012 285.89;
   --qc-field-disabled: 0.270 0.009 285.89;
+  --qc-chat-canvas: 0.195 0.006 285.89;
+  --qc-chat-composer: 0.258 0.009 285.89;
+  --qc-chat-composer-focus: 0.272 0.010 285.89;
+  --qc-chat-bubble: 0.295 0.011 285.89;
+  --qc-chat-tool: 0.242 0.008 285.89;
   --popover: var(--background);
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
@@ -112,7 +122,8 @@ input[type=checkbox] { accent-color:oklch(var(--primary)); }
 .qc-field::placeholder,
 .qc-form-field > :is(input, textarea)::placeholder { color: oklch(var(--muted-foreground)); }
 
-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; line-height: 1; cursor: pointer; }
+button svg, a svg { display: block; flex-shrink: 0; }
 button:disabled { cursor: not-allowed; opacity: .5; }
 :where(button, a, input, select, textarea):focus-visible { outline: 2px solid oklch(var(--ring)); outline-offset: 2px; }
 * { scrollbar-width: thin; scrollbar-color: oklch(var(--border)) transparent; }
@@ -129,9 +140,15 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .qc-sidebar { width:224px; padding:20px 12px 12px; background:oklch(var(--sidebar)); border-right:1px solid oklch(var(--border)); display:flex; flex:none; flex-direction:column; gap:24px; }
 .qc-sidebar[data-state='closed'] { width:64px; padding-inline:8px; }
 .qc-sidebar a[aria-current='page'] { color:oklch(var(--foreground)); background:oklch(var(--sidebar-accent)); font-weight:600; }
-.qc-logo { display:grid; place-items:center; width:32px; height:32px; border-radius:8px; background:oklch(var(--primary)); }
-.qc-logo img { width:22px; height:18px; filter:invert(1); }
+.qc-logo { display:grid; flex:none; place-items:center; width:32px; height:32px; border-radius:8px; background:oklch(var(--primary)); }
+.qc-logo img { width:22px; height:18px; object-fit:contain; filter:invert(1); }
 .dark .qc-logo img { filter:none; }
+.qc-logo-sm { width:24px; height:24px; border-radius:6px; }
+.qc-logo-sm img { width:16px; height:12px; }
+.qc-logo-lg { width:48px; height:48px; border-radius:14px; }
+.qc-logo-lg img { width:32px; height:24px; }
+.chat-mention { display:inline-flex; align-items:center; vertical-align:middle; line-height:1.35; padding:1px 6px; margin:0 2px; border-radius:6px; font-size:0.9em; font-weight:500; background:oklch(var(--primary) / .1); color:oklch(var(--foreground)); border:1px solid oklch(var(--border)); }
+.dark .chat-mention { background:oklch(var(--primary) / .16); }
 .qc-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:32px; }
 .qc-panel { border:0; border-radius:12px; background:oklch(var(--card)); }
 .qc-table-wrap { overflow:auto; }

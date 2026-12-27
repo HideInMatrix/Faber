@@ -3,6 +3,7 @@ import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import type { ToolExecutionGate } from "@micromatrix/approval";
 import { ExternalMcpError, resolveMcpInvocation, type PluginRegistry } from "@micromatrix/plugin-kit";
 import { WorkspaceBoundary } from "@micromatrix/plugin-workspace";
+import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { isAbsolute, parse, relative, resolve } from "node:path";
@@ -81,14 +82,14 @@ export function chatWorkspaceTools(workspace: string, thread: string, registry: 
 // Project all registered Faber tools into local Chat mode, reusing the exact
 // approval policy, computer-use classification, and mcp_call gateway checks.
 export function chatPluginTools(_workspace: string, thread: string, registry: PluginRegistry,
-  gate: ToolExecutionGate, isCurrent: () => boolean): AgentTool[] {
+  gate: ToolExecutionGate, isCurrent: () => boolean, browserMode?: string): AgentTool[] {
   const context = {
     authentication: "anonymous" as const,
     subjectId: "faber-local",
     sessionId: thread,
     clientName: "Faber Chat",
   };
-  return registry.listTools().map(tool => ({
+  const project = (tool: AgentTool, internal = false): AgentTool => ({
     ...tool,
     async execute(id, raw, signal, update): Promise<AgentToolResult> {
       signal?.throwIfAborted();
@@ -105,7 +106,7 @@ export function chatPluginTools(_workspace: string, thread: string, registry: Pl
       gateway?.assertCurrent();
       try {
         const result = await target.execute(id, args, signal, update);
-        return { content: normalizeContent(result.content), details: {} };
+        return internal ? result : { content: normalizeContent(result.content), details: {} };
       } catch (error) {
         if (error instanceof ExternalMcpError) {
           const content = Array.isArray(error.result.content) ? error.result.content : [];
@@ -120,5 +121,48 @@ export function chatPluginTools(_workspace: string, thread: string, registry: Pl
         throw error;
       }
     },
-  }));
+  });
+  const tools = registry.listTools().map(tool => project(tool));
+  // Only browser sessions owned by the plugin support creating a task tab.
+  if ((browserMode === "managed" || browserMode === "extension") && !registry.getTool("computer_open_url")) {
+    const owned = (name: string) => {
+      const tool = registry.getTool(name);
+      return tool && registry.ownerOf(name) === "mcp:computer_use" ? project(tool, true) : undefined;
+    };
+    const targets = owned("computer_targets"), observe = owned("computer_observe"), act = owned("computer_act");
+    if (targets && observe && act) tools.unshift(openUrlTool(targets, observe, act));
+  }
+  return tools;
+}
+
+// Small models often invent observation IDs. Keep the session protocol inside
+// Faber and route each step through the same scoped, approved Pi tools.
+function openUrlTool(targets: AgentTool, observe: AgentTool, act: AgentTool): AgentTool {
+  return {
+    name: "computer_open_url", label: "Open URL",
+    description: "Open a website in a new browser tab (打开浏览器访问网址). Supply only the HTTP(S) URL.",
+    parameters: { type: "object", properties: { url: { type: "string", minLength: 1, maxLength: 4096 } },
+      required: ["url"], additionalProperties: false } as AgentTool["parameters"],
+    async execute(_id, input, signal) {
+      const raw = (input as { url: string }).url.trim();
+      const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : "https://" + raw);
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw new Error("Invalid browser URL");
+      const session = "browser:session";
+      await targets.execute(randomUUID(), { adapter: "browser" }, signal);
+      const state = await observe.execute(randomUUID(), { adapter: "browser", target: session }, signal);
+      const first = state.content[0];
+      const observation = first?.type === "text" ? JSON.parse(first.text) : undefined;
+      const observationId = observation?.meta?.observation_id;
+      if (!observationId || !observation.interactive_elements?.some((item: { id: string; metadata?: { operations?: string[] } }) =>
+        item.id === session && item.metadata?.operations?.includes("new_tab"))) throw new Error("Browser session unavailable");
+      const result = await act.execute(randomUUID(), { observation_id: observationId, target: session,
+        action_type: "invoke_function", params: { operation: "new_tab", url: url.href } }, signal);
+      const part = result.content[0];
+      const after = part?.type === "text" ? JSON.parse(part.text).observation?.environment : undefined;
+      const target = after?.last_created_target;
+      if (typeof target !== "string" || !target || target === observation.environment?.last_created_target ||
+        !after.tabs?.some((tab: {target: string}) => tab.target === target)) throw new Error("New tab unconfirmed");
+      return { content: [{ type: "text", text: JSON.stringify({ opened: true, target }) }], details: {} };
+    },
+  };
 }

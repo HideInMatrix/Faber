@@ -33,8 +33,9 @@ async function main(): Promise<void> {
         await runtime.ensureLocalPlugins();
         const { registry, gate, isCurrent, capabilities } = runtime.piToolScope(workspace);
         return {
-          tools: chatPluginTools(workspace, thread, registry, gate, isCurrent),
+          tools: chatPluginTools(workspace, thread, registry, gate, isCurrent, runtime.computerUseStatus().browser?.mode),
           capabilities: capabilities(),
+          plugins: runtime.chatPluginStatus().plugins,
         };
       },
       pluginStatus: () => runtime.chatPluginStatus(),

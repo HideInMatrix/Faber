@@ -6,6 +6,7 @@ export type AppRouteName =
   | 'runtime'
   | 'plugins'
   | 'logs'
+  | 'settings'
   | 'about'
 
 export type WorkbenchMode = 'runtime' | 'chat'
@@ -37,6 +38,11 @@ export const router = createRouter({
       path: '/logs',
       name: 'logs',
       component: () => import('../components/LogView.vue'),
+    },
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('../components/SettingsView.vue'),
     },
     {
       path: '/about',

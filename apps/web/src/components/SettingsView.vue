@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Eye, EyeOff, Pencil, Plus, Trash2 } from '@lucide/vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { Eye, EyeOff, Pencil, Plus, RefreshCw, Server, Trash2 } from '@lucide/vue'
 import type { ChatProviderKind, ChatProviderSaveInput, ChatProviderView, SecretUpdate } from '@micromatrix/control-plane'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
@@ -9,18 +9,21 @@ import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/i
 import { Select } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import SideDrawer from '@/components/ui/drawer/SideDrawer.vue'
+import ListSection from '@/components/ui/workbench/ListSection.vue'
 import { t } from '@/composables/useLocale'
+import { streamPrivacyActive } from '@/lib/computer-stream'
 import { useChat } from '@/composables/useChat'
 
-const emit = defineEmits<{ close: [] }>()
-const { providers, busy, saveProvider, removeProvider, testProvider } = useChat()
+const { providers, busy, refreshProviders, saveProvider, removeProvider, testProvider } = useChat()
 
-const editing = ref(false)
+const loading = ref(false)
+const drawerOpen = ref(false)
 const saving = ref(false)
 const testing = ref(false)
 const testingId = ref('')
 const deleting = ref('')
 const showKey = ref(false)
+watch(streamPrivacyActive, active => { if (active) showKey.value = false })
 const clearKey = ref(false)
 const testedModels = ref<string[]>([])
 const formError = ref('')
@@ -52,6 +55,12 @@ function parseModels(text: string): string[] {
   return [...new Set(text.split(/[\n,]/).map(item => item.trim()).filter(Boolean))]
 }
 
+async function refresh() {
+  loading.value = true
+  try { await refreshProviders() }
+  finally { loading.value = false }
+}
+
 function startCreate() {
   formError.value = ''
   testedModels.value = []
@@ -70,7 +79,7 @@ function startCreate() {
     enabled: true,
     vision: false,
   }
-  editing.value = true
+  drawerOpen.value = true
 }
 
 function startEdit(item: ChatProviderView) {
@@ -91,7 +100,7 @@ function startEdit(item: ChatProviderView) {
     enabled: item.enabled,
     vision: item.vision,
   }
-  editing.value = true
+  drawerOpen.value = true
 }
 
 function buildPayload(): ChatProviderSaveInput {
@@ -134,7 +143,7 @@ async function save() {
   try {
     await saveProvider(buildPayload())
     toast.success(t('模型配置已保存'))
-    editing.value = false
+    drawerOpen.value = false
   } catch (e) {
     formError.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -198,58 +207,62 @@ function addModelToList(id: string) {
   if (!current.includes(id)) current.push(id)
   form.value.modelsText = current.join('\n')
 }
+
+onMounted(refresh)
 </script>
 
 <template>
-  <SideDrawer
-    :title="editing ? t(form.id ? '编辑模型配置' : '添加模型配置') : t('模型配置')"
-    :busy="saving || testing || busy"
-    @close="emit('close')"
-  >
-    <template v-if="!editing">
-      <p class="mb-4 text-xs leading-5 text-muted-foreground">
-        {{ t('支持本机或远程 Ollama，以及任意 OpenAI 兼容接口。API Key 仅保存在本机配置文件中。') }}
-      </p>
-      <div class="grid gap-2.5">
-        <div
-          v-for="item in providers"
-          :key="item.id"
-          class="rounded-xl border border-border p-3"
-        >
-          <div class="flex items-start justify-between gap-2">
+  <section class="w-full min-w-0">
+    <Teleport to="#page-actions">
+      <Button size="sm" variant="outline" :disabled="loading" @click="refresh">
+        <RefreshCw :size="15" :class="{ 'animate-spin': loading }" aria-hidden="true" />
+        <span>{{ t('刷新') }}</span>
+      </Button>
+      <Button size="sm" @click="startCreate">
+        <Plus :size="15" aria-hidden="true" />
+        <span>{{ t('添加服务商') }}</span>
+      </Button>
+    </Teleport>
+
+    <ListSection
+      :title="t('模型服务商')"
+      :message="!providers.length ? t(loading ? '加载中' : '暂无模型服务商') : undefined"
+    >
+      <tr v-for="item in providers" :key="item.id" class="qc-tall">
+        <td>
+          <div class="qc-identity">
+            <div class="qc-tile"><Server :size="16" aria-hidden="true" /></div>
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-1.5">
-                <strong class="truncate text-sm font-semibold">{{ item.name }}</strong>
-                <span class="rounded bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                <strong class="font-semibold">{{ item.name }}</strong>
+                <span class="rounded bg-secondary px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
                   {{ item.kind === 'ollama' ? 'Ollama' : t('OpenAI 兼容') }}
                 </span>
-                <span v-if="item.hasApiKey" class="rounded bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                <span v-if="item.hasApiKey" class="rounded bg-secondary px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
                   {{ t('已配置 API Key') }}
                 </span>
-                <span v-if="item.vision" class="rounded bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                <span v-if="item.vision" class="rounded bg-secondary px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
                   {{ t('视觉') }}
                 </span>
               </div>
-              <div class="mt-1 truncate font-mono text-xs text-muted-foreground" :title="item.baseUrl">
+              <div class="mt-0.5 truncate font-mono text-xs text-muted-foreground" :title="item.baseUrl">
                 {{ item.baseUrl }}
               </div>
-              <div v-if="item.models.length" class="mt-1 truncate text-xs text-muted-foreground">
-                {{ item.models.slice(0, 3).join(', ') }}{{ item.models.length > 3 ? ` +${item.models.length - 3}` : '' }}
-              </div>
             </div>
-            <Switch
-              :model-value="item.enabled"
-              :disabled="busy"
-              :aria-label="t(item.enabled ? '停用 {name}' : '启用 {name}', { name: item.name })"
-              @update:model-value="value => toggleEnabled(item, value)"
-            />
           </div>
-          <div class="mt-3 flex flex-wrap items-center justify-end gap-1.5">
+        </td>
+        <td>
+          <span class="qc-badge" :data-tone="item.enabled ? 'success' : undefined">
+            {{ t(item.enabled ? '已启用' : '已停用') }}
+          </span>
+        </td>
+        <td>
+          <div class="flex items-center justify-end gap-1.5">
             <Button size="sm" variant="outline" :disabled="Boolean(testingId) || busy" @click="quickTest(item)">
               {{ testingId === item.id ? t('测试中…') : t('测试') }}
             </Button>
-            <Button size="sm" variant="ghost" :disabled="busy" @click="startEdit(item)">
-              <Pencil :size="14" />{{ t('编辑') }}
+            <Button size="icon" variant="ghost" :aria-label="t('编辑')" :title="t('编辑')" :disabled="busy" @click="startEdit(item)">
+              <Pencil :size="15" />
             </Button>
             <template v-if="!item.builtin">
               <template v-if="deleting === item.id">
@@ -258,16 +271,31 @@ function addModelToList(id: string) {
                   {{ t('确认删除') }}
                 </Button>
               </template>
-              <Button v-else size="sm" variant="ghost" :disabled="busy" :aria-label="t('删除')" @click="deleting = item.id">
-                <Trash2 :size="14" />
+              <Button v-else size="icon" variant="ghost" :aria-label="t('删除')" :title="t('删除')" :disabled="busy" @click="deleting = item.id">
+                <Trash2 :size="15" />
               </Button>
             </template>
+            <Switch
+              :model-value="item.enabled"
+              :disabled="busy"
+              :aria-label="t(item.enabled ? '停用 {name}' : '启用 {name}', { name: item.name })"
+              @update:model-value="value => toggleEnabled(item, value)"
+            />
           </div>
-        </div>
-      </div>
-    </template>
+        </td>
+      </tr>
+    </ListSection>
 
-    <template v-else>
+    <p class="mt-3 text-xs leading-5 text-muted-foreground">
+      {{ t('支持本机或远程 Ollama，以及任意 OpenAI 兼容接口。API Key 仅保存在本机配置文件中。') }}
+    </p>
+
+    <SideDrawer
+      v-if="drawerOpen"
+      :title="t(form.id ? '编辑服务商' : '添加服务商')"
+      :busy="saving || testing || busy"
+      @close="drawerOpen = false"
+    >
       <div class="grid gap-4">
         <FormField :label="t('配置名称')">
           <input v-model="form.name" type="text" maxlength="80" :placeholder="t('例如：我的本地模型 / 自定义网关')" />
@@ -292,6 +320,7 @@ function addModelToList(id: string) {
             />
             <InputGroupButton
               type="button"
+              :disabled="streamPrivacyActive"
               :aria-label="t(showKey ? '隐藏 API Key' : '显示 API Key')"
               @click="showKey = !showKey"
             >
@@ -321,7 +350,7 @@ function addModelToList(id: string) {
           <textarea
             v-model="form.modelsText"
             rows="3"
-            :placeholder="form.kind === 'ollama' ? 'qwen3:1.7b' : 'model-name'"
+            :placeholder="form.kind === 'ollama' ? 'qwen3.5:9b' : 'model-name'"
           />
         </FormField>
 
@@ -358,16 +387,9 @@ function addModelToList(id: string) {
           </div>
         </div>
       </div>
-    </template>
 
-    <template #footer>
-      <template v-if="!editing">
-        <Button @click="startCreate">
-          <Plus :size="15" />{{ t('添加模型配置') }}
-        </Button>
-      </template>
-      <template v-else>
-        <Button variant="ghost" :disabled="saving || testing" @click="editing = false">{{ t('取消') }}</Button>
+      <template #footer>
+        <Button variant="ghost" :disabled="saving || testing" @click="drawerOpen = false">{{ t('取消') }}</Button>
         <Button variant="outline" :disabled="saving || testing" @click="runTest">
           {{ testing ? t('测试中…') : t('测试连接') }}
         </Button>
@@ -375,6 +397,13 @@ function addModelToList(id: string) {
           {{ saving ? t('保存中…') : t('保存') }}
         </Button>
       </template>
-    </template>
-  </SideDrawer>
+    </SideDrawer>
+  </section>
 </template>
+
+<style scoped>
+:deep(.qc-table th:last-child),
+:deep(.qc-table td:last-child) {
+  width: 240px;
+}
+</style>

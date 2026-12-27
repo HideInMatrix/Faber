@@ -16,7 +16,7 @@ import { usePermissionRequests } from './composables/usePermissionRequests'
 
 const route = useRoute()
 const workBody = ref<HTMLElement | null>(null)
-const pageName = computed(() => ({ chat: t('对话'), runtime: 'Runtime', plugins: t('插件'), logs: t('运行日志'), about: t('关于') })[String(route.name) as 'chat' | 'runtime' | 'plugins' | 'logs' | 'about'] ?? 'Runtime')
+const pageName = computed(() => ({ chat: t('对话'), runtime: 'Runtime', plugins: t('插件'), logs: t('运行日志'), settings: t('设置'), about: t('关于') })[String(route.name) as 'chat' | 'runtime' | 'plugins' | 'logs' | 'settings' | 'about'] ?? 'Runtime')
 watch(() => route.name, () => { if (workBody.value) workBody.value.scrollTop = 0 })
 
 const updater = useAppUpdater()

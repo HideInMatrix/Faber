@@ -6,22 +6,12 @@ import type {
   ChatProviderTestResult,
   ChatProviderView,
   ChatThread,
-  ChatToolMode,
   ChatTurn,
+  ChatToolMode,
 } from '@micromatrix/control-plane'
-import { chatApi } from '../api/desktop'
+import { chatApi, desktopApi } from '../api/desktop'
 import { toast } from 'vue-sonner'
 import { t } from './useLocale'
-
-const TOOL_MODE_STORAGE_KEY = 'faber-chat-tool-mode'
-
-function readStoredToolMode(): ChatToolMode {
-  try {
-    const value = window.localStorage.getItem(TOOL_MODE_STORAGE_KEY)
-    if (value === 'off' || value === 'readonly' || value === 'plugins') return value
-  } catch { /* Use default when storage is unavailable. */ }
-  return 'plugins'
-}
 
 // Keep an active stream alive when the user visits another workbench page.
 const workspace = ref('')
@@ -32,9 +22,17 @@ const draft = ref('')
 const models = ref<ChatModel[]>([])
 const providers = ref<ChatProviderView[]>([])
 const pluginStatus = ref<ChatPluginStatus | null>(null)
-const pluginActionBusy = ref(false)
+// Respect an existing chat-only or read-only choice independently of Runtime approvals.
+const toolModeKey = 'faber-chat-tool-mode'
+const toolMode = ref<ChatToolMode>('plugins')
+try {
+  const saved = window.localStorage.getItem(toolModeKey)
+  if (saved === 'off' || saved === 'readonly') toolMode.value = saved
+} catch { /* Storage may be disabled. */ }
+watch(toolMode, value => {
+  try { window.localStorage.setItem(toolModeKey, value) } catch { /* Keep in memory. */ }
+})
 const selected = ref('')
-const toolMode = ref<ChatToolMode>(readStoredToolMode())
 const loading = ref(false)
 const refreshing = ref(false)
 const sending = ref(false)
@@ -50,11 +48,6 @@ const options = computed(() => models.value.map(m => ({
 })))
 const message = (e: unknown) => e instanceof Error ? e.message : '操作失败，请重试。'
 
-watch(toolMode, value => {
-  try { window.localStorage.setItem(TOOL_MODE_STORAGE_KEY, value) }
-  catch { /* Keep in-memory preference. */ }
-})
-
 async function refreshModels() {
   if (refreshing.value) return
   refreshing.value = true
@@ -62,7 +55,7 @@ async function refreshModels() {
   try {
     models.value = await chatApi.models()
     if (!model.value) selected.value = options.value[0]?.value ?? ''
-    if (!models.value.length) modelError.value = '暂无可用模型，请启动 Ollama 或在模型配置中添加端点。'
+    if (!models.value.length) modelError.value = '暂无可用模型，请前往设置配置模型服务商。'
   } catch (e) {
     modelError.value = message(e)
     models.value = []
@@ -94,29 +87,14 @@ async function testProvider(input: ChatProviderSaveInput): Promise<ChatProviderT
   return chatApi.testProvider(input)
 }
 
-async function activatePlugins() {
-  if (pluginActionBusy.value || busy.value) return
-  pluginActionBusy.value = true
+async function setPermissionMode(mode: 'safe' | 'trusted' | 'dangerous') {
+  if (busy.value) return
   try {
-    pluginStatus.value = await chatApi.activatePlugins()
-    toast.success(t('本地插件已启用'))
+    await desktopApi.setPermissionMode(mode)
+    await refreshPluginStatus()
+    toast.success(t('权限模式已更新。'))
   } catch (e) {
     toast.error(t(message(e)))
-  } finally {
-    pluginActionBusy.value = false
-  }
-}
-
-async function deactivatePlugins() {
-  if (pluginActionBusy.value || busy.value) return
-  pluginActionBusy.value = true
-  try {
-    pluginStatus.value = await chatApi.deactivatePlugins()
-    toast.success(t('本地插件已停用'))
-  } catch (e) {
-    toast.error(t(message(e)))
-  } finally {
-    pluginActionBusy.value = false
   }
 }
 
@@ -191,7 +169,6 @@ async function send(retry = false) {
     retry,
     prompt,
     toolMode: toolMode.value,
-    readWorkspace: toolMode.value === 'readonly',
   }
   sending.value = true
   stopping.value = false
@@ -254,7 +231,6 @@ export function useChat() {
     model,
     providers,
     pluginStatus,
-    pluginActionBusy,
     toolMode,
     busy,
     sending,
@@ -272,8 +248,7 @@ export function useChat() {
     saveProvider,
     removeProvider,
     testProvider,
-    activatePlugins,
-    deactivatePlugins,
+    setPermissionMode,
     send,
     stop,
   }

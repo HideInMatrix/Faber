@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Select } from '@/components/ui/select'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { Boxes, Info, MessageSquare, Languages, PanelLeftClose, PanelLeftOpen, ScrollText, Server } from '@lucide/vue'
+import { Boxes, Info, MessageSquare, Languages, PanelLeftClose, PanelLeftOpen, ScrollText, Server, Settings } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import { workbenchMode } from '../router'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,7 @@ const modes = [
 const navigation = [
   { name: 'plugins', label: '插件', icon: Boxes },
   { name: 'logs', label: '运行日志', icon: ScrollText },
+  { name: 'settings', label: '设置', icon: Settings },
 ] as const
 
 function resize(event: MediaQueryListEvent) {
@@ -87,7 +88,7 @@ const linkClass = computed(() => [
           :options="[{ value: 'zh-CN', label: '简体中文' }, { value: 'en', label: 'English' }]"
           @update:model-value="setLocale"
         >
-          <template v-if="collapsed" #default>{{ locale === 'zh-CN' ? '中' : 'EN' }}</template>
+          <template v-if="collapsed" #default><Languages :size="16" aria-hidden="true" /></template>
         </Select>
       </div>
       <RouterLink :to="{ name: 'about' }" :class="linkClass" :aria-label="t('关于')" :title="collapsed ? t('关于') : undefined">

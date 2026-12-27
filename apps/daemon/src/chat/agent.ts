@@ -1,6 +1,6 @@
 import { convertToLlm, runAgentLoop, type AgentTool } from "@earendil-works/pi-agent-core";
 import { createInitialSystemMessage, toToolDeclaration, type Message } from "@earendil-works/pi-ai";
-import type { ChatEvent, ChatToolMode, ChatTurn } from "@micromatrix/control-plane";
+import type { ChatEvent, ChatPluginItem, ChatToolMode, ChatTurn } from "@micromatrix/control-plane";
 import { PROJECT_MEMORY, PROJECT_MEMORY_INSTRUCTIONS } from "@micromatrix/plugin-kit";
 import type { CapabilityEntry } from "../capabilities.js";
 import type { PiModelBinding } from "./provider.js";
@@ -9,9 +9,32 @@ export interface RunAgentOptions {
   toolMode?: ChatToolMode;
   workspace?: string;
   capabilities?: readonly CapabilityEntry[];
+  plugins?: readonly ChatPluginItem[];
 }
 
-function buildSystemPrompt(tools: AgentTool[], options: RunAgentOptions): string {
+export function resolvePromptMentions(prompt: string, plugins: readonly ChatPluginItem[]): ChatPluginItem[] {
+  if (!prompt || !plugins.length) return [];
+  const regex = /(?:^|[\s(（【\[])@([A-Za-z0-9_\u4e00-\u9fff:-]{1,48})/g;
+  const tokens = new Set<string>();
+  for (const match of prompt.matchAll(regex)) {
+    const token = match[1]?.trim().toLowerCase();
+    if (token) tokens.add(token);
+  }
+  if (!tokens.size) return [];
+  const matched: ChatPluginItem[] = [];
+  const seen = new Set<string>();
+  for (const plugin of plugins) {
+    if (seen.has(plugin.id)) continue;
+    const candidates = [plugin.id, plugin.name, plugin.mention, ...plugin.aliases].map(value => value.toLowerCase());
+    if (candidates.some(candidate => tokens.has(candidate))) {
+      seen.add(plugin.id);
+      matched.push(plugin);
+    }
+  }
+  return matched;
+}
+
+function buildSystemPrompt(tools: AgentTool[], currentPrompt: string, options: RunAgentOptions): string {
   const mode: ChatToolMode = options.toolMode ?? (tools.length ? "readonly" : "off");
   if (mode === "off" || !tools.length) {
     return "You are Faber. Answer in the user's language. Tools are currently disabled; you have no access to files, plugins, the desktop, or the internet.";
@@ -34,7 +57,18 @@ function buildSystemPrompt(tools: AgentTool[], options: RunAgentOptions): string
   }
   const computerTools = [...names].filter(name => name.startsWith("computer_"));
   if (computerTools.length) {
-    sections.push(`Computer Use & browser tools are ACTIVE: ${computerTools.join(", ")}. You CAN interact with applications, the desktop, and browsers using these tools when the user asks.`);
+    sections.push([
+      `Computer (电脑) tools: ${computerTools.join(", ")}.`,
+      names.has("computer_open_url") ? "To open or visit a website, directly call computer_open_url with the URL. 打开网址时直接调用 computer_open_url，参数 url 为完整网址。" : "",
+      names.has("computer_stream_open")
+        ? "Faber automatically shows the user live desktop video while you use computer tools. You do not need to open an input stream for playback. Use normal actions or batches as appropriate. Only use computer_stream_open for streaming input and never mix it with act, batch or run. Close that stream explicitly on handoff." : "",
+      names.has("computer_session")
+        ? "Keep Computer active between tool calls. When finished, abandoning the task or handing back control, explicitly end the session with a top-level computer_session operation=end using its current session_id if available, even if you only queried capabilities. Skip this if you already closed the input stream." : "",
+      names.has("computer_act")
+        ? "For non-stream actions use computer_targets, then computer_observe. Only use the observation_id returned by that observation. Never invent IDs."
+        : "Computer is read-only. Do not attempt actions.",
+      "Stop on refusal, user takeover or uncertain action outcome. Never automatically resume or repeat an action. Only report confirmed results.",
+    ].filter(Boolean).join(" "));
   }
   if (names.has("capabilities_search")) {
     sections.push(
@@ -47,6 +81,23 @@ function buildSystemPrompt(tools: AgentTool[], options: RunAgentOptions): string
   }
   if ([PROJECT_MEMORY.search, PROJECT_MEMORY.record, PROJECT_MEMORY.save].every(name => names.has(name))) {
     sections.push(`Automatic project memory is enabled. ${PROJECT_MEMORY_INSTRUCTIONS}`);
+  }
+  const mentioned = resolvePromptMentions(currentPrompt, options.plugins ?? []);
+  if (mentioned.length) {
+    const lines = mentioned.map(item => {
+      const onDemand = item.kind === "mcp" && options.capabilities?.some(entry => entry.id === item.id && entry.can_connect);
+      if (!item.enabled || (!item.available && !onDemand)) {
+        return `- @${item.mention} (${item.name}): unavailable (${item.status}). Explain the status and ask the user to check Plugins.`;
+      }
+      if (item.kind === "computer") {
+        return `- @${item.mention} (Computer / 电脑): use the available Computer tools as instructed above.`;
+      }
+      if (item.kind === "mcp") {
+        return `- @${item.mention} (MCP ${item.id}): use capabilities_search / mcp_connect with id "${item.id}" then mcp_call.`;
+      }
+      return `- @${item.mention} (Skill): call skills_read with id "${item.mention}" before following its instructions.`;
+    });
+    sections.push(`User explicitly requested these plugins via @mention:\n${lines.join("\n")}`);
   }
   const capabilities = options.capabilities ?? [];
   if (capabilities.length) {
@@ -64,7 +115,7 @@ function formatToolLabel(toolName: string, args: unknown): string {
   if (toolName === "mcp_call") detail = `${String(input.id ?? "")}/${String(input.tool ?? "")}`;
   else if (toolName === "mcp_connect" || toolName === "skills_read") detail = String(input.id ?? "");
   else if (toolName === "capabilities_search") detail = String(input.query ?? "");
-  else if (toolName === "bash") detail = String(input.command ?? "");
+  else if (toolName === "bash" || toolName === "computer_open_url") detail = "";
   else if (toolName.startsWith("computer_")) detail = String(input.url ?? input.operation ?? input.action ?? "");
   else detail = String(input.path ?? "");
   return `${toolName} ${detail}`.trim().slice(0, 160);
@@ -93,7 +144,7 @@ function transcript(
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } },
     );
   }
-  const prompt = buildSystemPrompt(tools, options);
+  const prompt = buildSystemPrompt(tools, current.prompt, options);
   messages.unshift(createInitialSystemMessage(prompt, tools.map(toToolDeclaration))!);
   return messages;
 }
@@ -138,6 +189,10 @@ export async function runAgent(
         separator = false;
         turn.answer += value;
         await emit({ type: "text", value });
+      } else if (event.type === "tool_execution_end" && event.isError) {
+        const part = event.result.content[0];
+        if (part?.type === "text" && part.text.startsWith("Tool approval ")) throw new Error("操作未获批准，本轮已停止。");
+        if (event.toolName === "computer_open_url") throw new Error("无法确认网页已打开，请检查浏览器连接和网站权限。");
       } else if (event.type === "tool_execution_start") {
         const value = formatToolLabel(event.toolName, event.args);
         turn.tools.push(value);
