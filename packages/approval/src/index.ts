@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 export type ApprovalMode = "safe" | "trusted" | "dangerous";
 export type ComputerPermission = "computer_control";
 export type ApprovalDecision = "deny" | "once" | "session";
+export type ApprovalReviewDecision = "allow" | "deny" | "ask";
+export type ApprovalReviewer = (request: ToolApprovalRequest, signal: AbortSignal) => Promise<ApprovalReviewDecision>;
 
 export interface ToolExecutionContext {
   readonly authentication: "anonymous" | "static_bearer" | "oauth";
@@ -40,6 +42,7 @@ export interface ApprovalEvent {
   readonly permission: ToolApprovalRequest["permission"];
   readonly sessionId: string;
   readonly outcome: "queued" | ApprovalOutcome;
+  readonly source?: "ai";
 }
 
 interface PendingApproval {
@@ -62,6 +65,8 @@ export class ApprovalPolicy implements ToolExecutionGate {
   readonly #pending = new Map<string, PendingApproval>();
   readonly #sessionAllowed = new Set<string>();
   readonly #computerAllowed = new Set<string>();
+  #reviewLifetime = new AbortController();
+  #computerReviewLifetime = new AbortController();
   readonly #onEvent: ((event: ApprovalEvent) => void) | undefined;
 
   constructor(mode: ApprovalMode = "safe", timeoutMs = 120_000, onEvent?: (event: ApprovalEvent) => void) {
@@ -75,12 +80,14 @@ export class ApprovalPolicy implements ToolExecutionGate {
   }
 
   setMode(mode: ApprovalMode): void {
+    if (this.#mode === mode) return;
     this.#mode = mode;
-    this.#sessionAllowed.clear();
-    this.resetComputer();
+    this.resetSession();
   }
 
   resetComputer(): void {
+    this.#computerReviewLifetime.abort();
+    this.#computerReviewLifetime = new AbortController();
     this.#computerAllowed.clear();
     for (const pending of this.#pending.values()) {
       if (pending.request.permission.startsWith("computer_")) pending.settle("stopped");
@@ -122,11 +129,12 @@ export class ApprovalPolicy implements ToolExecutionGate {
     signal?: AbortSignal,
     // Only the owner of the built-in connection may supply this classification.
     computer?: ComputerPermission,
+    reviewer?: ApprovalReviewer,
   ): Promise<void> {
     if (signal?.aborted) throw new Error(`Tool approval cancelled: ${toolName} (client disconnected or cancelled)`);
     const permission = computer ?? this.#permission(toolName);
     if (!permission || this.#allowed(permission, context)) return;
-    const request: ToolApprovalRequest = {
+    let request: ToolApprovalRequest = {
       requestId: randomUUID(),
       toolName,
       permission,
@@ -136,6 +144,38 @@ export class ApprovalPolicy implements ToolExecutionGate {
       createdAt: Date.now() / 1_000,
       expiresAt: (Date.now() + this.#timeoutMs) / 1_000,
     };
+    // AI review is separate from a human's explicit session grant. AI can
+    // decide this one invocation, but cannot create a durable blanket grant.
+    if (this.#mode === "trusted" && reviewer) {
+      const lifetime = permission === "computer_control" ? this.#computerReviewLifetime.signal : this.#reviewLifetime.signal;
+      const timeout = AbortSignal.timeout(20_000);
+      const reviewSignal = AbortSignal.any([lifetime, timeout, ...(signal ? [signal] : [])]);
+      let decision: ApprovalReviewDecision = "ask";
+      let onAbort: (() => void) | undefined;
+      try {
+        decision = await Promise.race([
+          Promise.resolve().then(() => reviewer(request, reviewSignal)),
+          new Promise<ApprovalReviewDecision>(resolve => {
+            onAbort = () => resolve("ask");
+            if (reviewSignal.aborted) onAbort();
+            else reviewSignal.addEventListener("abort", onAbort, { once: true });
+          }),
+        ]);
+      } catch { /* Unavailable or malformed reviewer: ask the human. */ }
+      finally { if (onAbort) reviewSignal.removeEventListener("abort", onAbort); }
+      if (lifetime.aborted || signal?.aborted) {
+        this.#event(request, "cancelled", "ai");
+        throw new Error(`Tool approval cancelled: ${toolName} (approval scope changed)`);
+      }
+      if (!timeout.aborted && decision === "allow") { this.#event(request, "allowed", "ai"); return; }
+      if (!timeout.aborted && decision === "deny") {
+        this.#event(request, "denied", "ai");
+        throw new Error(`Tool approval denied by AI review: ${toolName}`);
+      }
+      if (this.#allowed(permission, context)) return;
+      // Give the human the full normal response window after AI review.
+      request = {...request, createdAt: Date.now() / 1_000, expiresAt: (Date.now() + this.#timeoutMs) / 1_000};
+    }
     const outcome = await new Promise<ApprovalOutcome>((resolve) => {
       const settle = (result: ApprovalOutcome) => {
         if (!this.#pending.has(request.requestId)) return;
@@ -166,6 +206,8 @@ export class ApprovalPolicy implements ToolExecutionGate {
   }
 
   resetSession(): void {
+    this.#reviewLifetime.abort();
+    this.#reviewLifetime = new AbortController();
     for (const pending of this.#pending.values()) {
       pending.settle("stopped");
     }
@@ -174,10 +216,10 @@ export class ApprovalPolicy implements ToolExecutionGate {
     this.resetComputer();
   }
 
-  #event(request: ToolApprovalRequest, outcome: ApprovalEvent["outcome"]): void {
+  #event(request: ToolApprovalRequest, outcome: ApprovalEvent["outcome"], source?: "ai"): void {
     // Audit metadata only: never send command contents or secrets to logs.
     this.#onEvent?.({ requestId: request.requestId, toolName: request.toolName,
-      permission: request.permission, sessionId: request.context.sessionId, outcome });
+      permission: request.permission, sessionId: request.context.sessionId, outcome, ...(source ? { source } : {}) });
   }
 
   #reason(permission: ToolApprovalRequest["permission"]): string {
@@ -198,7 +240,7 @@ export class ApprovalPolicy implements ToolExecutionGate {
     if (this.#mode === "dangerous") return true;
     if (permission.startsWith("computer_")) return this.#computerAllowed.has(this.#sessionKey(context, permission));
     if (this.#sessionAllowed.has(this.#sessionKey(context, permission))) return true;
-    return this.#mode === "trusted" && permission === "workspace_write";
+    return false;
   }
 
   #sessionKey(context: ToolExecutionContext, permission: ToolApprovalRequest["permission"]): string {

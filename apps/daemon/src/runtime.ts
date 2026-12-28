@@ -6,7 +6,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { ApprovalPolicy, type ApprovalMode, type ToolExecutionContext } from "@micromatrix/approval";
+import { ApprovalPolicy, type ApprovalMode, type ApprovalReviewer, type ToolExecutionContext } from "@micromatrix/approval";
 import type { ChatPluginItem, ChatPluginStatus, RuntimeConfigurationUpdate, RuntimeControl, RuntimeSnapshot, SecretUpdate, ComputerUseMode, BuiltinComputerUseStatus, ComputerUsePermissionStatus } from "@micromatrix/control-plane";
 import { DesktopProxy, desktopPlatform } from "@hideinmatrix/computer-use";
 import { parseComputerUseBrowser, computerUseBrowserDataDirectory } from "./computer-use-browser.js";
@@ -248,6 +248,17 @@ export class RuntimeSupervisor implements RuntimeControl {
   #chatHost?: RuntimeSupervisor;
   readonly #chatDirectory?: string;
   readonly #runtimeRunning: () => boolean;
+  #runtimeReviewer?: (selection: {provider: string; model: string}) => ApprovalReviewer;
+
+  setApprovalReviewerFactory(factory: (selection: {provider: string; model: string}) => ApprovalReviewer) {
+    if (this.#chatDirectory) throw new Error("Chat uses its current model for approval review");
+    this.#runtimeReviewer = factory;
+  }
+
+  #configuredReviewer(): ApprovalReviewer | undefined {
+    const selection = this.#config.approvalReviewer;
+    return !this.#chatDirectory && selection ? this.#runtimeReviewer?.(selection) : undefined;
+  }
 
   /** Same Pi factories and plugin settings, distinct workspace-bound tools,
    * approval grants, child processes and shutdown lifetime. */
@@ -335,7 +346,7 @@ export class RuntimeSupervisor implements RuntimeControl {
   get workspace(): string { return this.#config.workspace; }
 
   /** Pin tool resolution to one workspace and registry across asynchronous approvals. */
-  piToolScope(workspace: string) {
+  piToolScope(workspace: string, reviewer?: ApprovalReviewer) {
     const registry = this.#registry;
     const host = this.#host;
     const isCurrent = () => !this.#stopping && this.#host === host && this.#registry === registry && workspace === this.workspace;
@@ -344,7 +355,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       registry,
       gate: {
         authorize: (name: string, args: Readonly<Record<string, unknown>>, context?: ToolExecutionContext, signal?: AbortSignal) =>
-          this.authorizeTool(registry, name, args, context, signal),
+          this.authorizeTool(registry, name, args, context, signal, reviewer),
       },
       isCurrent,
       capabilities: () => this.#capabilityCatalog(),
@@ -420,7 +431,9 @@ export class RuntimeSupervisor implements RuntimeControl {
     args: Readonly<Record<string, unknown>>,
     context?: ToolExecutionContext,
     signal?: AbortSignal,
+    reviewer?: ApprovalReviewer,
   ): Promise<void> {
+    reviewer ??= this.#configuredReviewer();
     if (registry.ownerOf(name) === PROJECT_MEMORY.owner
       && (name === PROJECT_MEMORY.search || name === PROJECT_MEMORY.record || name === PROJECT_MEMORY.save)) {
       signal?.throwIfAborted();
@@ -434,10 +447,10 @@ export class RuntimeSupervisor implements RuntimeControl {
     }
     if (registry.ownerOf(name) === "mcp:computer_use") {
       if (!this.#stream) throw new Error("Computer Use unavailable");
-      await this.approval.authorize(name, args, context, signal, this.#stream.permission(name, args));
+      await this.approval.authorize(name, args, context, signal, this.#stream.permission(name, args), reviewer);
       return;
     }
-    await this.approval.authorize(name, args, context, signal);
+    await this.approval.authorize(name, args, context, signal, undefined, reviewer);
   }
 
   async ensureLocalPlugins(): Promise<void> {
@@ -502,6 +515,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       rememberSecrets: this.#config.rememberSecrets,
       projectMemoryEnabled: this.#projectMemoryEnabled(),
       permissionMode: this.#config.permissionMode,
+      approvalReviewer: this.#config.approvalReviewer ?? null,
       pluginIds: ["workspace", "shell"],
       extensions: parseExtensions(this.#config.extensions),
       skills: pi.#skills.map(({ filePath: _path, canonical: _canonical, ...skill }) => skill),
@@ -822,6 +836,7 @@ export class RuntimeSupervisor implements RuntimeControl {
         host: update.host,
         port: update.port,
         permissionMode: update.permissionMode,
+        approvalReviewer: update.approvalReviewer === undefined ? previous.approvalReviewer : update.approvalReviewer ?? undefined,
         oauthPassword: applySecretUpdate(previous.oauthPassword, update.oauthPassword),
         rememberSecrets: update.rememberSecrets,
         network: {
@@ -1113,7 +1128,7 @@ export class RuntimeSupervisor implements RuntimeControl {
   #managementPlugin() {
     return createMcpManagementPlugin({connect:id=>this.#connectMcp(id,false),call:async(value,signal)=>{
       const target=resolveMcpInvocation(this.#registry,value);
-      await this.approval.authorize(target.name,target.arguments,undefined,signal);
+      await this.authorizeTool(this.#registry,target.name,target.arguments,undefined,signal);
       target.assertCurrent();
       return target.tool.execute(randomUUID(),target.arguments,signal);
     }});

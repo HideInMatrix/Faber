@@ -34,6 +34,7 @@ export function emptyRuntimeDraft(): RuntimeDraft {
     port: 8234,
     remember_secrets: true,
     permission_mode: 'safe',
+    approval_reviewer: null,
     network: emptyNetworkDraft(),
   }
 }
@@ -54,6 +55,7 @@ export function runtimeDraft(runtime: RuntimeDto, previous?: RuntimeDraft): Runt
     port: runtime.port,
     remember_secrets: runtime.remember_secrets,
     permission_mode: runtime.permission_mode,
+    approval_reviewer: runtime.approval_reviewer ?? null,
     network: {
       ...cloneNetwork(runtime.network),
       options: { ...runtime.network.options, ...retainedOptions },
@@ -95,6 +97,7 @@ export function normalizedRuntimeDraft(value: RuntimeDraft): RuntimeConfiguratio
     port: value.port,
     remember_secrets: value.remember_secrets,
     permission_mode: value.permission_mode,
+    approval_reviewer: value.approval_reviewer ?? null,
     network: {
       provider: value.network.provider,
       public_url: value.network.public_url.trim().replace(/\/+$/, ''),

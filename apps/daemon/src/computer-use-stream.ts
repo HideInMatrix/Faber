@@ -336,10 +336,8 @@ export class ComputerStreamHost {
     signal.throwIfAborted();
     if (response.isError) {
       const code = failureCode(response);
-      if (this.#video) {
-        if (["SECURE_INPUT_ACTIVE", "VISUAL_SECURE_CONTENT", "DESKTOP_ACCESS_REQUIRED"].includes(code)) this.#video.suspend();
-        if (["NATIVE_DISCONNECTED", "EMERGENCY_STOPPED"].includes(code)) this.#revoke();
-      }
+      if (["NATIVE_DISCONNECTED", "EMERGENCY_STOPPED"].includes(code)) this.#revoke();
+      if (this.#video && ["SECURE_INPUT_ACTIVE", "VISUAL_SECURE_CONTENT", "DESKTOP_ACCESS_REQUIRED"].includes(code)) this.#video.suspend();
       if (revision === this.#previewRevision && [
         "SECURE_INPUT_ACTIVE", "VISUAL_SECURE_CONTENT", "DESKTOP_ACCESS_REQUIRED", "TARGET_GONE",
         "NATIVE_DISCONNECTED", "BROWSER_USER_PAUSED", "EMERGENCY_STOPPED", "SCOPE_INVALIDATED",
@@ -525,7 +523,7 @@ export class ComputerStreamHost {
       return target;
     }, reason => {
       if (source !== "agent") return;
-      if (reason === "emergency_stopped" || reason === "closed") this.#abortInFlight();
+      if (reason === "emergency_stopped" || reason === "closed" || reason === "scope_invalidated") this.#revoke();
       void this.#endDesktopSession();
     });
     await stream.ready(signal);
@@ -623,7 +621,10 @@ export class ComputerStreamHost {
         const ended = await this.upstream(name, args, signal);
         if (!ended.isError) {
           this.#desktopControl = undefined;
-          this.#revoke();
+          // The tool session is over, not the authenticated client's grant.
+          // Stop capture and abort its outstanding work without revoking the
+          // independently approved client session.
+          this.#abortInFlight();
           await this.#videoClosing;
         }
         return ended;

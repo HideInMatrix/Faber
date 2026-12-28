@@ -4,6 +4,8 @@ import Disclosure from '@/components/ui/workbench/Disclosure.vue'
 import { t } from '../../composables/useLocale'
 
 import { computed, ref, watch } from 'vue'
+import { chatApi } from '../../api/desktop'
+import type { ChatModel } from '@micromatrix/control-plane'
 import { streamPrivacyActive } from '@/lib/computer-stream'
 import { Check, Copy, Eye, EyeOff, FolderOpen, Link2, LockKeyhole, RotateCcw, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
@@ -14,6 +16,36 @@ import OAuthClientsField from './OAuthClientsField.vue'
 import PermissionModeField from './PermissionModeField.vue'
 
 const draft = defineModel<RuntimeDraft>('draft', { required: true })
+const reviewModels = ref<ChatModel[]>([])
+const reviewBusy = ref(false)
+const reviewError = ref(false)
+const reviewChoice = computed({
+  get: () => draft.value.approval_reviewer ? JSON.stringify([draft.value.approval_reviewer.provider,draft.value.approval_reviewer.model]) : 'human',
+  set: (value: string) => {
+    const found = reviewModels.value.find(item => JSON.stringify([item.provider,item.model]) === value)
+    draft.value.approval_reviewer = found ? {provider:found.provider,model:found.model} : null
+  },
+})
+const reviewChoices = computed(() => {
+  const options = [{value:'human',label:t('人工审批（未选择模型）')}, ...reviewModels.value.map(item => ({
+    value: JSON.stringify([item.provider,item.model]), label: (item.providerName || item.provider) + ' · ' + item.model,
+  }))]
+  if (reviewChoice.value && !options.some(item=>item.value===reviewChoice.value)) options.push({
+    value:reviewChoice.value, label: draft.value.approval_reviewer!.model + ' · ' + t('已配置'),
+  })
+  return options
+})
+async function loadReviewModels() {
+  if (reviewBusy.value) return
+  reviewBusy.value=true
+  reviewError.value=false
+  try { reviewModels.value=await chatApi.models() }
+  catch { reviewError.value=true }
+  finally { reviewBusy.value=false }
+}
+watch(() => draft.value.permission_mode, mode => {
+  if (mode==='trusted') void loadReviewModels()
+}, {immediate:true})
 const tunnelTokenVisible = ref(false)
 const oauthPasswordVisible = ref(false)
 watch(streamPrivacyActive, active => {
@@ -140,6 +172,11 @@ function onProjectMemoryChange(event: Event) {
             :disabled="hotLocked"
             @update:model-value="emit('setPermissionMode', $event)"
           />
+          <FormField v-if="draft.permission_mode === 'trusted'" :label="t('AI 审核模型')" span="2">
+            <Select v-model="reviewChoice" :options="reviewChoices" :aria-label="t('AI 审核模型')" :disabled="locked || reviewBusy" />
+            <p class="text-xs text-muted-foreground">{{ t('将待审核的工具请求发送给所选模型，模型不可用时交由用户审批。') }}</p>
+            <Button v-if="reviewError" variant="outline" size="sm" :disabled="locked || reviewBusy" @click="loadReviewModels">{{ t('重试') }}</Button>
+          </FormField>
           <CheckField span="2">
             <input :checked="projectMemoryEnabled" :disabled="hotLocked || !projectMemoryEditable" type="checkbox" @change="onProjectMemoryChange" />
             <span>{{ t('自动项目记忆') }}</span>

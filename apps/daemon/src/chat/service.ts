@@ -17,6 +17,8 @@ import type { ChatProvider } from "./provider.js";
 import type { ChatProviderManager } from "./providers.js";
 import type { ChatStore } from "./store.js";
 import { runAgent } from "./agent.js";
+import { modelApprovalReviewer } from "./approval-reviewer.js";
+import type { ApprovalReviewer } from "@micromatrix/approval";
 
 function threadId(value: unknown): string {
   if (typeof value !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)) throw new Error("Invalid chat ID");
@@ -37,7 +39,7 @@ function resolveToolMode(data: ChatInput): ChatToolMode {
 }
 
 export interface ChatPluginHooks {
-  pluginTools?: (workspace: string, thread: string) => Promise<{
+  pluginTools?: (workspace: string, thread: string, reviewer?: ApprovalReviewer) => Promise<{
     tools: AgentTool[];
     capabilities: readonly CapabilityEntry[];
     plugins?: readonly ChatPluginItem[];
@@ -189,7 +191,7 @@ export class ChatService implements ChatControl {
         tools = this.tools(workspace, thread);
       } else if (toolMode === "plugins") {
         if (!this.plugins.pluginTools) throw new Error("对话插件不可用");
-        const loaded = await this.plugins.pluginTools(workspace, thread);
+        const loaded = await this.plugins.pluginTools(workspace, thread, modelApprovalReviewer(binding, turn.prompt));
         tools = loaded.tools;
         capabilities = loaded.capabilities;
         plugins = loaded.plugins ?? [];

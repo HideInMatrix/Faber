@@ -63,7 +63,7 @@ function buildSystemPrompt(tools: AgentTool[], currentPrompt: string, options: R
       names.has("computer_stream_open")
         ? "Faber automatically shows the user live desktop video while you use computer tools. You do not need to open an input stream for playback. Use normal actions or batches as appropriate. Only use computer_stream_open for streaming input and never mix it with act, batch or run. Close that stream explicitly on handoff." : "",
       names.has("computer_session")
-        ? "Keep Computer active between tool calls. When finished, abandoning the task or handing back control, explicitly end the session with a top-level computer_session operation=end using its current session_id if available, even if you only queried capabilities. Skip this if you already closed the input stream." : "",
+        ? "Keep Computer active between tool calls. When finished, abandoning the task or handing back control, explicitly end the session with a top-level computer_session operation=end using its current session_id if available, even if you only queried capabilities. This releases the active computer and video, not a client-session grant. Skip this if you already closed the input stream." : "",
       names.has("computer_act")
         ? "For non-stream actions use computer_targets, then computer_observe. Only use the observation_id returned by that observation. Never invent IDs."
         : "Computer is read-only. Do not attempt actions.",

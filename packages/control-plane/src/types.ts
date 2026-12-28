@@ -103,6 +103,7 @@ export interface RuntimeSnapshot {
   readonly rememberSecrets: boolean;
   readonly projectMemoryEnabled?: boolean;
   readonly permissionMode: "safe" | "trusted" | "dangerous";
+  readonly approvalReviewer?: {readonly provider: string; readonly model: string} | null;
   readonly networkOptions: Readonly<Record<string, string>>;
   readonly pluginIds: readonly string[];
   readonly tools: readonly RuntimeTool[];
@@ -118,6 +119,7 @@ export interface RuntimeConfigurationUpdate {
   readonly host: string;
   readonly port: number;
   readonly permissionMode: "safe" | "trusted" | "dangerous";
+  readonly approvalReviewer?: {readonly provider: string; readonly model: string} | null;
   readonly oauthPassword: SecretUpdate;
   readonly rememberSecrets: boolean;
   readonly network: {
