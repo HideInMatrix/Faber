@@ -2,8 +2,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { registerTS } from 'vue/compiler-sfc'
+import ts from 'typescript-sfc'
 import UnoCSS from 'unocss/vite'
 import { webDependencyNotices } from '../../scripts/dependency-notices.mjs'
+
+// Vue 3.5 needs the JS compiler API to resolve imported SFC props and emits.
+// Use the same TypeScript 6 alias as check-web-types alongside the native tsc.
+registerTS(() => ts)
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url))
 

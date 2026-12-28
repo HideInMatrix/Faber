@@ -52,12 +52,10 @@
 
 ## 5. 安装 Chrome 或 Edge 浏览器扩展
 
-1. 保持 Runtime 停止。在「插件」中点击 Computer Use 行右侧的「⋯」，展开「浏览器连接」，选择「使用当前浏览器（推荐）」，再选 Google Chrome 或 Microsoft Edge。
-2. 点击「准备浏览器扩展」，再点击「复制扩展目录」。第一次需要到浏览器里手动加载一次。
-3. 在所选浏览器的地址栏打开扩展管理页。Chrome 用 `chrome://extensions`，Edge 用 `edge://extensions`。
-4. 打开「开发者模式」（Edge 也可能显示「开发人员模式」），点击「加载已解压的扩展程序」或「加载解压缩」（Load unpacked），选择 Faber 给出的**整个扩展目录**。 [Chrome 安装说明](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world?hl=zh-cn) · [Edge 安装说明](https://learn.microsoft.com/zh-cn/microsoft-edge/extensions/getting-started/extension-sideloading)
-5. 在浏览器的扩展菜单找到「Faber」，可以固定到工具栏。回 Faber 点击「刷新连接状态」，确认「浏览器扩展已连接」，然后点击「保存」。如果只想让 AI 访问指定网站，可以在保存前打开「限制可访问的网站」，每行填一个网站地址。
-6. 在 Faber 的「对话」中，可以试一句「请用 Faber 的浏览器功能打开 `https://example.com`，告诉我页面标题」。通过网页客户端使用时，先启动 Runtime。需要中途停止时，点击浏览器工具栏里的 Faber 图标，选择「停止操作」。
+1. 在「插件」中点击 Computer Use 行右侧的「⋯」，展开「浏览器连接」，选择「当前浏览器（扩展）」，再选 Google Chrome 或 Microsoft Edge。若 Runtime 正在运行，先停止再修改配置。
+2. 点击「从 Chrome 应用商店安装」，在所选浏览器中打开 [Faber 商店页](https://chromewebstore.google.com/detail/faber/ninapmjihifjbcfigcbhnddnlbakgoji?hl=zh-cn) 并确认安装。已经安装的用户可直接点击「连接已安装的扩展」。已连接的用户无需重新安装。
+3. 回到 Faber 点击「刷新连接状态」。显示「已连接」后点击「保存」。需要限制访问范围时，先打开「仅允许指定网站」，每行填写一个网站地址。
+4. 在 Faber 的「对话」中，可以试一句「请用 Faber 的浏览器功能打开 `https://example.com`，告诉我页面标题」。通过网页客户端使用时，先启动 Runtime。需要中途停止时，点击浏览器工具栏里的 Faber 图标，选择「停止操作」。
 
 ## 6. 在 Faber 添加第三方 MCP 服务
 

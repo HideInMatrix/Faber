@@ -134,6 +134,7 @@ export interface LogEntryDto {
 
 export interface PermissionRequestDto {
   can_grant_session: boolean
+  source: 'chat' | 'runtime'
   request_id: string
   runtime_id: string
   runtime_name: string

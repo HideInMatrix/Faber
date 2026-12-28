@@ -1,6 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import type {
   ChatAttachment,
+  ChatEvent,
   ChatModel,
   ChatPluginStatus,
   ChatProviderSaveInput,
@@ -33,6 +34,21 @@ const thinkingEffort = ref<ChatThinkingEffort>('default')
 watch(selected, () => { thinkingEffort.value = 'default' }, { flush: 'sync' })
 const loading = ref(false)
 const refreshing = ref(false)
+const browserChoice = ref<Extract<ChatEvent, { type: 'browser_profiles' }> | null>(null)
+const choosingProfile = ref(false)
+async function chooseBrowserProfile(index: number) {
+  const request = browserChoice.value
+  if (!request || choosingProfile.value) return
+  choosingProfile.value = true
+  try {
+    const accepted = await chatApi.chooseBrowserProfile(thread.value, request.id, index)
+    if (browserChoice.value?.id === request.id) {
+      browserChoice.value = null
+      if (!accepted) toast.error(t('浏览器配置选择已过期。'))
+    }
+  } catch { toast.error(t('操作失败，请重试。')) }
+  finally { choosingProfile.value = false }
+}
 const sending = ref(false)
 const stopping = ref(false)
 const error = ref('')
@@ -40,10 +56,20 @@ const modelError = ref('')
 const busy = computed(() => loading.value || sending.value || readingFiles.value)
 const key = (m: Pick<ChatModel, 'provider' | 'model'>) => m.provider + '/' + m.model
 const model = computed(() => models.value.find(m => key(m) === selected.value))
-const options = computed(() => models.value.map(m => ({
-  value: key(m),
-  label: (m.providerName || m.provider) + ' · ' + m.model,
-})))
+const options = computed(() => models.value.map(m => ({ ...m, value: key(m) })))
+// An empty list is pending. null keeps manual choices for endpoints without metadata.
+const allowedEfforts = ref<ChatThinkingEffort[] | null>(null)
+// Probe only the selected model. Refreshes and switches invalidate late replies.
+watch(model, async (current, _, onCleanup) => {
+  allowedEfforts.value = current ? [] : null
+  if (!current) return
+  let stale = false
+  onCleanup(() => { stale = true })
+  const levels = await chatApi.thinkingEfforts(current.provider, current.model).catch(() => null)
+  if (stale) return
+  allowedEfforts.value = levels?.length ? levels : null
+  if (levels?.length && !levels.includes(thinkingEffort.value)) thinkingEffort.value = 'default'
+}, { flush: 'sync' })
 const message = (e: unknown) => e instanceof Error ? e.message : '操作失败，请重试。'
 
 async function refreshModels() {
@@ -177,7 +203,8 @@ async function open(item: ChatThread) {
     thread.value = item.id
     if (models.value.some(m => key(m) === key(item))) {
       selected.value = key(item)
-      thinkingEffort.value = history.at(-1)?.thinkingEffort ?? 'default'
+      const saved = history.at(-1)?.thinkingEffort ?? 'default'
+      thinkingEffort.value = !allowedEfforts.value?.length || allowedEfforts.value.includes(saved) ? saved : 'default'
     }
   } catch (e) { toast.error(t(message(e))) }
   finally { loading.value = false }
@@ -238,12 +265,17 @@ async function send(retry = false) {
   const turn = turns.value.at(-1)!
   try {
     await chatApi.stream(input, event => {
+      if (event.type === 'browser_profiles') browserChoice.value = event
       if (event.type === 'start') {
         turn.id = event.id
         if (stopping.value) void chatApi.stop(thread.value).catch(() => { stopping.value = false })
       }
       if (event.type === 'text') turn.answer += event.value
       if (event.type === 'tool') turn.tools.push(event.value)
+      if ((event.type === 'tool' || event.type === 'activity') && event.activity) {
+        turn.activities ??= []
+        turn.activities[event.activity.id] = event.activity
+      }
       if (event.type === 'finish') {
         turn.status = event.status
         if (event.error) turn.error = event.error
@@ -262,6 +294,7 @@ async function send(retry = false) {
       if (retry && previous) turns.value.push(previous)
     }
   } finally {
+    browserChoice.value = null
     try { await Promise.all([list(), refreshPluginStatus()]) } catch (e) { error.value = message(e) }
     sending.value = false
     stopping.value = false
@@ -281,11 +314,15 @@ export function useChat() {
     changeWorkspace,
     selected,
     thinkingEffort,
+    allowedEfforts,
     options,
     model,
     providers,
     pluginStatus,
     busy,
+    browserChoice,
+    choosingProfile,
+    chooseBrowserProfile,
     sending,
     stopping,
     refreshing,

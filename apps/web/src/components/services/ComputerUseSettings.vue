@@ -2,7 +2,7 @@
 import { Select } from '@/components/ui/select'
 import Disclosure from '@/components/ui/workbench/Disclosure.vue'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Copy, Ellipsis, Globe, LockKeyhole, Monitor, Package, Power, Puzzle, RefreshCw, Save, ShieldCheck } from '@lucide/vue'
+import { Ellipsis, ExternalLink, Globe, LockKeyhole, Monitor, Power, Puzzle, RefreshCw, Save, ShieldCheck } from '@lucide/vue'
 import { t } from '../../composables/useLocale'
 
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -113,18 +113,26 @@ function changeBrowserMode() {
     void action(readExtensionStatus, true)
   }
 }
-async function prepareExtension() {
+const storeUrl = 'https://chromewebstore.google.com/detail/faber/ninapmjihifjbcfigcbhnddnlbakgoji?hl=zh-cn'
+
+async function connectExtension() {
+  if (locked.value || extensionStatus.value?.connected) return
   await action(async () => {
     browserError.value = ''
     extensionStatus.value = await desktopApi.prepareComputerUseBrowserExtension(extensionBrowser())
     browserDirty.value = true
   }, true)
 }
-async function copyExtensionValue(value: string) {
-  await action(async () => {
-    await navigator.clipboard.writeText(value)
-    toast.success(t('已复制'))
-  }, true)
+
+function openStore(event: MouseEvent) {
+  // Web follows the link directly. The desktop WebView uses the system browser.
+  if (isTauri()) {
+    event.preventDefault()
+    void desktopApi.openAuthorizationUrl(storeUrl).catch(() => toast.error(t('无法打开 Chrome 应用商店。')))
+  }
+  // The store installs the extension. The signed local host still needs
+  // registration for the selected browser, only on an explicit user action.
+  void connectExtension()
 }
 async function saveBrowser(clear = false) {
   if (locked.value) return
@@ -259,30 +267,26 @@ defineExpose({ refresh: () => action(refresh) })
                 {{ t(connectionLabel) }}
               </span>
               <span v-if="extensionStatus?.paused" class="text-xs text-muted-foreground">{{ t('对 AI 说“继续”') }}</span>
-              <div class="ml-auto flex items-center gap-1">
-                <Button v-if="!extensionStatus?.connected" size="sm" variant="outline" :disabled="locked" @click="prepareExtension">
-                  <Package :size="14" />{{ t('准备扩展') }}
+              <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+                <Button as-child size="sm" class="h-auto min-h-8 max-w-full whitespace-normal py-1" :variant="extensionStatus?.connected ? 'outline' : 'default'">
+                  <a :href="storeUrl" target="_blank" rel="noopener noreferrer" @click="openStore">
+                    <ExternalLink :size="14" aria-hidden="true" />
+                    {{ t(extensionStatus?.connected ? '在商店查看' : '从 Chrome 应用商店安装') }}
+                  </a>
+                </Button>
+                <Button v-if="!extensionStatus?.connected" size="sm" class="h-auto min-h-8 max-w-full whitespace-normal py-1" variant="outline" :disabled="locked" @click="connectExtension">
+                  {{ t('连接已安装的扩展') }}
                 </Button>
                 <Button size="icon" variant="ghost" :disabled="busy || updateInstallationLocked" :aria-label="t('刷新连接状态')" :title="t('刷新连接状态')" @click="action(readExtensionStatus, true)">
                   <RefreshCw :size="15" />
                 </Button>
               </div>
             </div>
-            <Disclosure v-if="extensionStatus?.prepared" :key="extensionStatus.browser + extensionStatus.connected"
-              :default-open="!extensionStatus.connected" class="installation" :title="t('安装扩展')">
-              <div class="space-y-2">
-                <p v-if="!extensionStatus.connected && extensionStatus.reason" role="status">{{ extensionStatus.reason }}</p>
-                <p>{{ t('扩展页 → 开发者模式 → 加载已解压的扩展') }}</p>
-                <div v-for="field in [
-                  { label: '扩展页', value: extensionStatus.extensionsPage },
-                  { label: '扩展目录', value: extensionStatus.extensionDirectory },
-                ]" :key="field.label" class="copy-row">
-                  <span>{{ t(field.label) }}</span>
-                  <input :value="field.value" :title="field.value" :aria-label="t(field.label)" readonly @focus="($event.target as HTMLInputElement).select()" />
-                  <Button size="icon" variant="ghost" :disabled="busy" :aria-label="t('复制') + ' ' + t(field.label)" :title="t('复制')" @click="copyExtensionValue(field.value)"><Copy :size="14" /></Button>
-                </div>
-              </div>
-            </Disclosure>
+            <p v-if="!extensionStatus?.connected" class="text-xs text-muted-foreground">
+              {{ t(status.running ? '停止 Runtime 后可配置浏览器连接。' : '请在所选浏览器中安装 Faber，然后刷新连接状态。') }}
+            </p>
+            <p v-if="extensionStatus?.prepared && !extensionStatus.connected && extensionStatus.reason"
+              class="text-xs text-muted-foreground" role="status">{{ t(extensionStatus.reason) }}</p>
           </template>
 
           <div class="settings-row">
@@ -294,7 +298,7 @@ defineExpose({ refresh: () => action(refresh) })
             <textarea id="computer-browser-origins" v-model="browserOrigins" :disabled="locked" :rows="3" placeholder="https://example.com" @input="browserDirty = true" />
           </FormField>
           <p v-if="browserError" role="alert" class="whitespace-pre-wrap text-xs text-destructive">{{ browserError }}</p>
-          <div v-if="!status.running && !props.locked" class="flex justify-end gap-2">
+          <div v-if="!status.running && !props.locked" class="flex flex-wrap justify-end gap-2">
             <Button v-if="status.browser" size="sm" variant="outline" :disabled="locked" @click="saveBrowser(true)"><Power :size="14" />{{ t('关闭通道') }}</Button>
             <Button size="sm" :disabled="locked || !browserDirty" @click="saveBrowser()"><Save :size="14" />{{ t('保存') }}</Button>
           </div>
@@ -306,14 +310,15 @@ defineExpose({ refresh: () => action(refresh) })
 </template>
 
 <style scoped>
-#computer-use-settings { text-align: start; font-size: 13px; overflow-wrap: anywhere; }
+/* The plugin table can scroll sideways. Keep the expanded form in its visible area. */
+:global(.qc-table-wrap:has(#computer-use-settings)) { container-type: inline-size; }
+#computer-use-settings {
+  position: sticky; inset-inline-start: 16px; max-width: calc(100cqw - 32px);
+  text-align: start; font-size: 13px; overflow-wrap: anywhere;
+}
 .settings-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .browser-settings { container-type: inline-size; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @container (max-width: 440px) { .fields { grid-template-columns: minmax(0, 1fr); } }
 .fields > label { min-width: 0; }
-.installation { background: oklch(var(--qc-field)); padding: 0 12px; border-radius: 8px; font-size: 12px; }
-.installation p { margin: 4px 0; color: oklch(var(--muted-foreground)); }
-.copy-row { display: grid; align-items: center; grid-template-columns: minmax(72px, auto) minmax(0, 1fr) 32px; gap: 8px; }
-.copy-row input { min-width: 0; padding: 6px 8px; border: none; border-radius: 6px; background: oklch(var(--background)); text-overflow: ellipsis; }
 </style>

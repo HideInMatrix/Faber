@@ -4,8 +4,13 @@ import type { ChatEvent, ChatPluginItem, ChatToolMode, ChatTurn } from "@microma
 import { PROJECT_MEMORY, PROJECT_MEMORY_INSTRUCTIONS } from "@micromatrix/plugin-kit";
 import type { CapabilityEntry } from "../capabilities.js";
 import type { PiModelBinding } from "./provider.js";
+import { openUrlError } from "./open-url.js";
+import { trackActivity } from "./activity.js";
+import type { ApprovalEvent } from "@micromatrix/approval";
 
 export interface RunAgentOptions {
+  thread?: string;
+  observeApproval?: (listen: (event: ApprovalEvent) => void) => () => void;
   toolMode?: ChatToolMode;
   workspace?: string;
   capabilities?: readonly CapabilityEntry[];
@@ -109,18 +114,6 @@ function buildSystemPrompt(tools: AgentTool[], currentPrompt: string, options: R
   return sections.join("\n\n");
 }
 
-function formatToolLabel(toolName: string, args: unknown): string {
-  const input = args && typeof args === "object" && !Array.isArray(args) ? args as Record<string, unknown> : {};
-  let detail = "";
-  if (toolName === "mcp_call") detail = `${String(input.id ?? "")}/${String(input.tool ?? "")}`;
-  else if (toolName === "mcp_connect" || toolName === "skills_read") detail = String(input.id ?? "");
-  else if (toolName === "capabilities_search") detail = String(input.query ?? "");
-  else if (toolName === "bash" || toolName === "computer_open_url") detail = "";
-  else if (toolName.startsWith("computer_")) detail = String(input.url ?? input.operation ?? input.action ?? "");
-  else detail = String(input.path ?? "");
-  return `${toolName} ${detail}`.trim().slice(0, 160);
-}
-
 function userMessage(turn: ChatTurn, binding: PiModelBinding, timestamp: number): Message {
   if (!turn.attachments?.length) return { role: "user", content: turn.prompt, timestamp };
   const content: (TextContent | ImageContent)[] = [];
@@ -186,8 +179,11 @@ export async function runAgent(
   const maxRequests = mode === "plugins" ? 20 : mode === "readonly" ? 8 : 4;
   const maxCallsPerTurn = mode === "plugins" ? 8 : 6;
   let requests = 0;
-  let separator = false;
-  const messages = await runAgentLoop(
+  const activity = trackActivity(turn, emit, signal);
+  const unsubscribe = options.observeApproval?.(event => {
+    if (event.sessionId === options.thread) activity.approval(event);
+  });
+  const run = () => runAgentLoop(
     [userMessage(turn, binding, Date.now())],
     { tools, messages: transcript(history, turn, tools, binding, options) },
     {
@@ -205,30 +201,23 @@ export async function runAgent(
       },
     },
     async event => {
-      signal.throwIfAborted();
-      if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
-        const value = (separator ? "\n\n" : "") + event.assistantMessageEvent.delta;
-        separator = false;
-        turn.answer += value;
-        await emit({ type: "text", value });
-      } else if (event.type === "tool_execution_end" && event.isError) {
+      await activity.handle(event);
+      if (event.type === "tool_execution_end" && event.isError) {
         const part = event.result.content[0];
         if (part?.type === "text" && part.text.startsWith("Tool approval ")) throw new Error("操作未获批准，本轮已停止。");
-        if (event.toolName === "computer_open_url") throw new Error("无法确认网页已打开，请检查浏览器连接和网站权限。");
-      } else if (event.type === "tool_execution_start") {
-        const value = formatToolLabel(event.toolName, event.args);
-        turn.tools.push(value);
-        separator = Boolean(turn.answer);
-        await emit({ type: "tool", value });
+        if (event.toolName === "computer_open_url") throw new Error(openUrlError(part?.type === "text" ? part.text : ""));
       }
     }, signal, binding.stream,
   );
+  const messages = await run().finally(async () => {
+    unsubscribe?.();
+    await activity.finish();
+  });
   signal.throwIfAborted();
   const last = messages.at(-1);
   if (last?.role !== "assistant") throw new Error("工具调用超出允许范围");
   if (last.stopReason === "error") {
-    const detail = last.errorMessage?.trim().slice(0, 300);
-    throw new Error(detail ? `模型生成失败：${detail}` : "模型生成失败");
+    throw new Error("模型生成失败");
   }
   if (last.stopReason === "aborted") throw new Error("模型生成失败");
   if (!turn.answer.trim()) throw new Error("模型没有返回内容");

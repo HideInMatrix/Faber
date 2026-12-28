@@ -18,6 +18,7 @@ function createPermissionState() {
   const permissionResponding = ref(false)
   const activePermissionRequest = computed(() => permissionRequests.value[0] || null)
   return {
+    permissionFailure: ref(''),
     permissionRequests,
     permissionResponding,
     activePermissionRequest,
@@ -42,6 +43,7 @@ function createPermissionActions(state: ReturnType<typeof createPermissionState>
       toast.dismiss('permission-refresh')
       const requestId = activePermissionRequest.value?.request_id ?? ''
       if (requestId && requestId !== notifiedRequestId) {
+        state.permissionFailure.value = ''
         notifiedRequestId = requestId
         try { await desktopApi.showPermissionPrompt() } catch {
           toast.error(t("有工具请求等待批准，但窗口提醒失败；请在当前弹窗确认。"), { id: 'permission-attention' })
@@ -63,17 +65,19 @@ function createPermissionActions(state: ReturnType<typeof createPermissionState>
     }
   }
 
-  async function respondPermission(decision: 'deny' | 'once' | 'session') {
+  async function respondPermission(id: string, decision: 'deny' | 'once' | 'session') {
     const request = activePermissionRequest.value
-    if (!request || permissionResponding.value) return
+    if (!request || request.request_id !== id || permissionResponding.value) return
 
+    state.permissionFailure.value = ''
     permissionResponding.value = true
     try {
       const accepted = await desktopApi.respondPermissionRequest(request.request_id, decision)
       if (!accepted) toast.error(t("授权请求已过期或不再有效。"))
+      else toast.success(t(decision === 'deny' ? '已拒绝' : '已批准') + ' · ' + request.tool_name, { id: 'approval-result' })
       await refreshPermissionRequests(false)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error))
+    } catch {
+      if (activePermissionRequest.value?.request_id === id) state.permissionFailure.value = t('审批提交失败，请重试。')
     } finally {
       permissionResponding.value = false
     }

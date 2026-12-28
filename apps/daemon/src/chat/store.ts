@@ -1,5 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { publicAnswer } from "./visible-text.js";
+import { displayText } from "./tool-display.js";
 import { DatabaseSync } from "node:sqlite";
 import type { ChatThread, ChatTurn } from "@micromatrix/control-plane";
 
@@ -44,7 +46,15 @@ export class SqliteChatStore implements ChatStore {
 
   history(workspace: string, thread: string, limit = -1): ChatTurn[] {
     return this.db.prepare("SELECT payload FROM turns WHERE workspace=? AND thread=? ORDER BY rowid DESC LIMIT ?")
-      .all(workspace, thread, limit).reverse().map(row => JSON.parse(String(row.payload)) as ChatTurn);
+      .all(workspace, thread, limit).reverse().map(row => {
+        const turn = JSON.parse(String(row.payload)) as ChatTurn;
+        if (!turn.activities) {
+          turn.answer = publicAnswer(turn.answer);
+          turn.tools = turn.tools.map(displayText);
+          if (turn.error) turn.error = displayText(turn.error);
+        }
+        return turn;
+      });
   }
 
   save(workspace: string, thread: string, turn: ChatTurn, replace: string | null) {

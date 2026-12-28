@@ -42,7 +42,7 @@ export interface ApprovalEvent {
   readonly toolName: string;
   readonly permission: ToolApprovalRequest["permission"];
   readonly sessionId: string;
-  readonly outcome: "queued" | ApprovalOutcome;
+  readonly outcome: "reviewing" | "queued" | ApprovalOutcome;
   readonly source?: "ai";
 }
 
@@ -74,6 +74,13 @@ export class ApprovalPolicy implements ToolExecutionGate {
     this.#mode = mode;
     this.#timeoutMs = timeoutMs;
     this.#onEvent = onEvent;
+  }
+
+  readonly #listeners = new Set<(event: ApprovalEvent) => void>();
+
+  observe(listener: (event: ApprovalEvent) => void) {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
   }
 
   get mode(): ApprovalMode {
@@ -155,6 +162,7 @@ export class ApprovalPolicy implements ToolExecutionGate {
     // AI review is separate from a human's explicit session grant. AI can
     // decide this one invocation, but cannot create a durable blanket grant.
     if (this.#mode === "trusted" && reviewer) {
+      this.#event(request, "reviewing", "ai");
       const lifetime = permission === "computer_control" ? this.#computerReviewLifetime.signal : this.#reviewLifetime.signal;
       const timeout = AbortSignal.timeout(20_000);
       const reviewSignal = AbortSignal.any([lifetime, timeout, ...(signal ? [signal] : [])]);
@@ -226,8 +234,12 @@ export class ApprovalPolicy implements ToolExecutionGate {
 
   #event(request: ToolApprovalRequest, outcome: ApprovalEvent["outcome"], source?: "ai"): void {
     // Audit metadata only: never send command contents or secrets to logs.
-    this.#onEvent?.({ requestId: request.requestId, toolName: request.toolName,
-      permission: request.permission, sessionId: request.context.sessionId, outcome, ...(source ? { source } : {}) });
+    const event: ApprovalEvent = { requestId: request.requestId, toolName: request.toolName,
+      permission: request.permission, sessionId: request.context.sessionId, outcome, ...(source ? { source } : {}) };
+    this.#onEvent?.(event);
+    for (const listener of this.#listeners) {
+      try { listener(event); } catch { /* Presentation cannot change an approval decision. */ }
+    }
   }
 
   #reason(permission: ToolApprovalRequest["permission"]): string {
@@ -261,10 +273,11 @@ export class ApprovalPolicy implements ToolExecutionGate {
 
   #redactValue(value: unknown): unknown {
     if (Array.isArray(value)) return value.map((item) => this.#redactValue(item));
+    if (typeof value === "string" && /(?:bearer\s+|(?:passw(?:or)?d|token|secret|api[-_]?key|authorization|cookie|credential)\b["']?\s*[:=\s]|(?:sk-|gh[pousr]_|AKIA)[\w-]{8,}|-----BEGIN|:\/\/[^\s/]+@|[A-Za-z0-9+/]{128,}|(?:<|&lt;)think(?:ing)?(?:>|&gt;))/i.test(value)) return "[REDACTED]";
     if (!value || typeof value !== "object") return value;
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [
       key,
-      /token|password|secret|key/i.test(key) ? "[REDACTED]" : this.#redactValue(item),
+      /token|password|passwd|secret|key|authorization|cookie|credential|signature|base64/i.test(key) ? "[REDACTED]" : this.#redactValue(item),
     ]));
   }
 }

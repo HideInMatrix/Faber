@@ -300,7 +300,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     this.#pruneMcpCatalog();
     this.#mcpAuth = owner ? owner.#mcpAuth : new McpAuthStore(`${config.configFile}.mcp-credentials.json`, config.rememberSecrets);
     this.approval = new ApprovalPolicy(config.permissionMode, 120_000, (event) => {
-      const level = event.outcome === "queued" || event.outcome === "allowed" ? "info" : "warn";
+      const level = ["reviewing", "queued", "allowed"].includes(event.outcome) ? "info" : "warn";
       this.#logger.log(level, `Tool approval: ${event.outcome}`, { ...event });
     });
     // Do not construct providers or bind MCP while loading an unfinished config.

@@ -2,6 +2,7 @@ import type {
   ChatEvent,
   ChatInput,
   ChatModel,
+  ChatThinkingEffort,
   ChatPluginStatus,
   ChatProviderSaveInput,
   ChatProviderTestResult,
@@ -199,9 +200,13 @@ export const desktopApi = {
 
 export const chatApi = {
   models: () => call<ChatModel[]>('chat_models'),
+  thinkingEfforts: (provider: string, model: string) =>
+    call<ChatThinkingEffort[] | null>('chat_thinking_efforts', provider, model),
   list: () => call<{ workspace: string; threads: ChatThread[] }>('chat_list'),
   history: (id: string) => call<ChatTurn[]>('chat_history', id),
   remove: (id: string) => call<void>('chat_delete', id),
+  chooseBrowserProfile: (thread: string, id: string, index: number) =>
+    call<boolean>('chat_choose_browser_profile', thread, id, index),
   stop: (id: string) => call<void>('chat_stop', id),
   listProviders: () => call<ChatProviderView[]>('chat_list_providers'),
   saveProvider: (input: ChatProviderSaveInput) => call<ChatProviderView>('chat_save_provider', input),

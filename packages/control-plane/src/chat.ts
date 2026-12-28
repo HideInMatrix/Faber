@@ -76,7 +76,39 @@ export type ChatAttachment =
   | { name: string; text: string }
   | { name: string; mimeType: "image/jpeg"; data: string };
 
+export interface ChatApproval {
+  source: "human" | "ai";
+  status: "reviewing" | "queued" | "allowed" | "denied" | "cancelled" | "timed_out" | "stopped";
+}
+
+// An offset into the public answer keeps prose interleaved with operations
+// without duplicating text or storing provider messages and private reasoning.
+interface Activity {
+  id: number;
+  offset: number;
+  status: "running" | "complete" | "error" | "stopped";
+  durationMs?: number;
+}
+
+export interface ChatToolActivity extends Activity {
+  kind: "tool";
+  name: string;
+  detail: string;
+  output?: string;
+  count?: number;
+  error?: string;
+  approvals: ChatApproval[];
+}
+
+export interface ChatReasoning extends Activity {
+  kind: "reasoning";
+  tokens?: number;
+}
+
+export type ChatActivity = ChatToolActivity | ChatReasoning;
+
 export interface ChatTurn extends ChatModel {
+  activities?: ChatActivity[];
   thinkingEffort?: ChatThinkingEffort;
   attachments?: ChatAttachment[];
   id: string;
@@ -101,15 +133,20 @@ export interface ChatInput extends ChatModel {
 }
 
 export type ChatEvent =
+  | { type: "browser_profiles"; id: string; tabCounts: number[] }
   | { type: "start"; id: string }
-  | { type: "text" | "tool"; value: string }
+  | { type: "text"; value: string }
+  | { type: "tool"; value: string; activity?: ChatToolActivity }
+  | { type: "activity"; activity: ChatActivity }
   | { type: "finish"; status: ChatTurn["status"]; error?: string };
 
 export interface ChatControl {
   models(): Promise<ChatModel[]>;
+  thinkingEfforts?(provider: unknown, model: unknown): Promise<ChatThinkingEffort[] | null>;
   list(): { workspace: string; threads: ChatThread[] };
   history(thread: unknown): ChatTurn[];
   remove(thread: unknown): void;
+  chooseBrowserProfile?(thread: unknown, id: unknown, index: unknown): boolean;
   stop(thread: unknown): void;
   stream(input: unknown, signal: AbortSignal, emit: (event: ChatEvent) => Promise<void>): Promise<void>;
   listProviders?(): ChatProviderView[];

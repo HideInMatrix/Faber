@@ -17,7 +17,9 @@ import type { CapabilityEntry } from "../capabilities.js";
 import type { ChatProvider } from "./provider.js";
 import type { ChatProviderManager } from "./providers.js";
 import type { ChatStore } from "./store.js";
-import { runAgent } from "./agent.js";
+import { runAgent, type RunAgentOptions } from "./agent.js";
+import type { ChooseBrowserProfile } from "./open-url.js";
+import { displayText } from "./tool-display.js";
 import { modelApprovalReviewer } from "./approval-reviewer.js";
 import type { ApprovalReviewer } from "@micromatrix/approval";
 
@@ -40,7 +42,8 @@ function resolveToolMode(data: ChatInput): ChatToolMode {
 }
 
 export interface ChatPluginHooks {
-  pluginTools?: (workspace: string, thread: string, reviewer?: ApprovalReviewer) => Promise<{
+  observeApproval?: RunAgentOptions["observeApproval"];
+  pluginTools?: (workspace: string, thread: string, reviewer?: ApprovalReviewer, chooseProfile?: ChooseBrowserProfile) => Promise<{
     tools: AgentTool[];
     capabilities: readonly CapabilityEntry[];
     plugins?: readonly ChatPluginItem[];
@@ -53,6 +56,7 @@ export interface ChatPluginHooks {
 }
 
 export class ChatService implements ChatControl {
+  readonly #choices = new Map<string, { id: string; count: number; resolve(index: number): void }>();
   readonly #active = new Map<string, AbortController>();
   readonly #providerManager: ChatProviderManager | undefined;
   readonly #staticProviders: ChatProvider[] | undefined;
@@ -124,6 +128,11 @@ export class ChatService implements ChatControl {
     return this.plugins.deactivatePlugins();
   }
 
+  async thinkingEfforts(id: unknown, name: unknown) {
+    if (typeof id !== "string" || typeof name !== "string" || !name.trim()) return null;
+    return this.#findProvider(id)?.thinkingEfforts?.(name, AbortSignal.timeout(3000)) ?? null;
+  }
+
   async models() {
     const enabled = this.#enabledProviders();
     const results = await Promise.allSettled(enabled.map(async provider =>
@@ -139,6 +148,16 @@ export class ChatService implements ChatControl {
   list() {
     const workspace = this.workspace();
     return { workspace, threads: this.store.list(workspace) };
+  }
+
+  chooseBrowserProfile(thread: unknown, id: unknown, index: unknown) {
+    const key = threadId(thread);
+    const pending = this.#choices.get(key);
+    if (!pending || pending.id !== id || typeof index !== "number" || !Number.isInteger(index)
+      || index < 0 || index >= pending.count) return false;
+    this.#choices.delete(key);
+    pending.resolve(index);
+    return true;
   }
 
   history(thread: unknown) { return this.store.history(this.workspace(), threadId(thread)); }
@@ -197,17 +216,38 @@ export class ChatService implements ChatControl {
         tools = this.tools(workspace, thread);
       } else if (toolMode === "plugins") {
         if (!this.plugins.pluginTools) throw new Error("对话插件不可用");
-        const loaded = await this.plugins.pluginTools(workspace, thread, modelApprovalReviewer(binding, turn.prompt, thread));
+        // Only the local Chat client gets this one-use choice. No titles, URLs or
+        // connection IDs are stored in history or sent to the model to decide.
+        const chooseProfile: ChooseBrowserProfile = async tabCounts => {
+          signal.throwIfAborted();
+          const id = randomUUID();
+          const choice = Promise.withResolvers<number>();
+          const abort = () => choice.resolve(-1);
+          this.#choices.set(thread, { id, count: tabCounts.length, resolve: choice.resolve });
+          signal.addEventListener("abort", abort, { once: true });
+          try {
+            await emit({ type: "browser_profiles", id, tabCounts });
+            const index = await choice.promise;
+            signal.throwIfAborted();
+            return index;
+          } finally {
+            signal.removeEventListener("abort", abort);
+            this.#choices.delete(thread);
+          }
+        };
+        const loaded = await this.plugins.pluginTools(workspace, thread, modelApprovalReviewer(binding, turn.prompt, thread), chooseProfile);
         tools = loaded.tools;
         capabilities = loaded.capabilities;
         plugins = loaded.plugins ?? [];
       }
       signal.throwIfAborted();
-      await runAgent(binding, turn, history, tools, signal, emit, { toolMode, workspace, capabilities, plugins });
+      await runAgent(binding, turn, history, tools, signal, emit, { toolMode, workspace, capabilities, plugins,
+        ...(this.plugins.observeApproval ? {observeApproval: this.plugins.observeApproval, thread} : {}),
+      });
     } catch (error) {
       if (!disconnected.aborted && !stop.signal.aborted) {
         turn.status = "error";
-        turn.error = timeout.aborted ? "生成超时，请重试。" : error instanceof Error ? error.message : "模型生成失败";
+        turn.error = timeout.aborted ? "生成超时，请重试。" : error instanceof Error ? displayText(error.message) : "模型生成失败";
       }
     } finally {
       this.#active.delete(thread);

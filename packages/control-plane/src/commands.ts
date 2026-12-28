@@ -149,9 +149,11 @@ export class DesktopCommandRouter {
     if (chat) {
       switch (request.method) {
         case "chat_models": return chat.models();
+        case "chat_thinking_efforts": return chat.thinkingEfforts?.(request.args[0], request.args[1]) ?? null;
         case "chat_list": return chat.list();
         case "chat_history": return chat.history(request.args[0]);
         case "chat_delete": return chat.remove(request.args[0]);
+        case "chat_choose_browser_profile": return chat.chooseBrowserProfile?.(request.args[0], request.args[1], request.args[2]) ?? false;
         case "chat_stop": return chat.stop(request.args[0]);
         case "chat_list_providers": return chat.listProviders?.() ?? [];
         case "chat_save_provider":
@@ -386,6 +388,7 @@ export class DesktopCommandRouter {
         return (this.#options.approvals?.requests() ?? []).map((request) => ({
           request_id: request.requestId,
           can_grant_session: request.canGrantSession,
+          source: request.context.authentication === "anonymous" && request.context.subjectId === "faber-local" ? "chat" : "runtime",
           runtime_id: runtime.runtimeId,
           runtime_name: runtime.name,
           tool_name: request.toolName,

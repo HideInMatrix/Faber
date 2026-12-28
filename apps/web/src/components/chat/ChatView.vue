@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Copy, FolderOpen, History, Plus, RotateCcw, Trash2 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
+import { Item, ItemActions, ItemContent, ItemTitle } from '@/components/ui/item'
 import { Button } from '@/components/ui/button'
 import SideDrawer from '@/components/ui/drawer/SideDrawer.vue'
 import { dateLocale, t } from '@/composables/useLocale'
@@ -11,6 +12,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { desktopApi } from '@/api/desktop'
 import { FormField } from '@/components/ui/form'
 import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
+import { MessageScrollerItem } from '@/components/ui/message-scroller'
 import Conversation from '../ai-elements/Conversation.vue'
 import Message from '../ai-elements/Message.vue'
 import ToolCallGroup from '../ai-elements/ToolCallGroup.vue'
@@ -18,7 +20,8 @@ import PromptInput from '../ai-elements/PromptInput.vue'
 
 const router = useRouter()
 const {
-  workspace, threads, thread, turns, draft, selected, thinkingEffort, options, model,
+  workspace, threads, thread, turns, draft, selected, thinkingEffort, allowedEfforts, options, model,
+  browserChoice, choosingProfile, chooseBrowserProfile,
   pluginStatus, busy, sending, stopping, refreshing, error, modelError,
   load, newThread, open, remove, refreshModels, refreshPluginStatus,
   attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, stop,
@@ -28,9 +31,7 @@ const historyVisible = ref(false)
 const workspaceVisible = ref(false)
 const directory = ref('')
 const deleting = ref('')
-const conversation = ref<InstanceType<typeof Conversation> | null>(null)
 const promptInput = ref<InstanceType<typeof PromptInput> | null>(null)
-const last = computed(() => turns.value.at(-1))
 
 const canSend = computed(() => Boolean(!busy.value && (draft.value.trim() || attachments.value.length) && model.value && workspace.value))
 const permissionMode = computed(() => pluginStatus.value?.permissionMode ?? 'safe')
@@ -54,7 +55,6 @@ async function changeDirectory() {
 
 function submit(retry = false) {
   void send(retry)
-  void conversation.value?.scrollToBottom(true)
   promptInput.value?.focus()
 }
 
@@ -63,17 +63,11 @@ async function copy(text: string) {
   catch { toast.error(t('复制失败，请手动复制。')) }
 }
 
-watch(thread, () => void conversation.value?.scrollToBottom(true))
-watch(() => [last.value?.answer, last.value?.tools.length, turns.value.length, sending.value], () => {
-  void conversation.value?.scrollToBottom(false)
-})
-
 onMounted(async () => {
   statusTimer = window.setInterval(() => void refreshPluginStatus(), 5000)
   window.addEventListener('focus', onVisibility)
   document.addEventListener('visibilitychange', onVisibility)
   await load()
-  await conversation.value?.scrollToBottom(true)
   promptInput.value?.focus()
 })
 
@@ -97,7 +91,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <Conversation ref="conversation">
+    <Conversation :key="thread" :busy="sending">
       <div v-if="!turns.length" class="welcome">
         <div class="qc-logo qc-logo-lg" aria-hidden="true">
           <img src="/workbench-mark.svg" alt="Faber" />
@@ -105,20 +99,25 @@ onBeforeUnmount(() => {
         <h2>{{ t('今天想聊点什么？') }}</h2>
         <p>{{ t('支持本机与自定义模型，并可调用已配置的 Faber 插件；对话记录保存在本机。') }}</p>
       </div>
-      <div v-else class="py-3">
-        <article v-for="(turn, index) in turns" :key="turn.id || 'pending'" class="pb-7">
+      <template v-else>
+        <MessageScrollerItem v-for="(turn, index) in turns" :key="turn.id || 'pending'"
+          :message-id="turn.id || 'pending'" scroll-anchor class="pb-7">
           <Message role="user" :content="turn.prompt" :attachments="turn.attachments ?? []" />
           <Message
             role="assistant"
-            :content="turn.answer"
+            :content="turn.activities?.length ? '' : turn.answer"
             :model="turn.model"
             :streaming="sending && index === turns.length - 1"
             :stopping="stopping"
             :status="turn.status"
             v-bind="turn.error ? { error: turn.error } : {}"
           >
-            <template v-if="turn.tools.length" #tools>
-              <ToolCallGroup :tools="turn.tools" :running="sending && index === turns.length - 1 && !turn.answer" />
+            <ToolCallGroup v-if="turn.activities?.length" :activities="turn.activities" :answer="turn.answer" />
+            <template v-if="!turn.activities?.length && turn.tools.length" #tools>
+              <details class="min-w-0 text-xs text-muted-foreground">
+                <summary class="cursor-pointer">{{ t('{count} 步操作', { count: turn.tools.length }) }}</summary>
+                <div v-for="(step, i) in turn.tools" :key="i" class="mt-1 font-mono">{{ step }}</div>
+              </details>
             </template>
             <template #actions>
               <Button v-if="turn.answer" size="icon" variant="ghost" class="size-7" :title="t('复制')" :aria-label="t('复制')" @click="copy(turn.answer)">
@@ -138,8 +137,8 @@ onBeforeUnmount(() => {
               </Button>
             </template>
           </Message>
-        </article>
-      </div>
+        </MessageScrollerItem>
+      </template>
     </Conversation>
 
     <footer class="chat-footer">
@@ -151,6 +150,18 @@ onBeforeUnmount(() => {
         <Button variant="outline" size="sm" :disabled="busy" @click="load">{{ t('重试') }}</Button>
       </div>
 
+      <Item v-if="browserChoice" variant="outline" size="sm" class="mb-2 bg-background">
+        <ItemContent>
+          <ItemTitle><span role="status">{{ t('请选择本次打开网页使用的浏览器配置') }}</span></ItemTitle>
+        </ItemContent>
+        <ItemActions class="max-h-[26vh] w-full flex-wrap overflow-y-auto">
+          <Button v-for="(count, index) in browserChoice.tabCounts" :key="index" variant="outline" size="sm"
+            :disabled="choosingProfile || stopping" @click="chooseBrowserProfile(index)">
+            {{ t('配置 {index} · {count} 个可见标签页', { index: index + 1, count }) }}
+          </Button>
+          <Button variant="ghost" size="sm" :disabled="choosingProfile || stopping" @click="stop">{{ t('取消') }}</Button>
+        </ItemActions>
+      </Item>
       <PromptInput
         ref="promptInput"
         v-model="draft"
@@ -168,6 +179,7 @@ onBeforeUnmount(() => {
         :selected-model="selected"
         v-model:thinking-effort="thinkingEffort"
         :model-options="options"
+        :allowed-efforts="allowedEfforts"
         :refreshing-models="refreshing"
         @update:permission-mode="setPermissionMode"
         @update:selected-model="value => selected = value"
@@ -214,6 +226,7 @@ onBeforeUnmount(() => {
   height: 100%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 0;
   background: oklch(var(--qc-chat-canvas));
 }

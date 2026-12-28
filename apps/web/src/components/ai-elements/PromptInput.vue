@@ -5,8 +5,10 @@ import {
   RefreshCw, ShieldCheck, Square,
 } from '@lucide/vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
-import type { ChatAttachment, ChatPluginItem, ChatPluginStatus, ChatThinkingEffort } from '@micromatrix/control-plane'
+import type { ChatAttachment, ChatModel, ChatPluginItem, ChatPluginStatus, ChatThinkingEffort } from '@micromatrix/control-plane'
 import { Button } from '@/components/ui/button'
+import { InputGroup, InputGroupAddon, InputGroupButton } from '@/components/ui/chat-input-group'
+import ModelSelector from './ModelSelector.vue'
 import { Select } from '@/components/ui/select'
 import { t } from '@/composables/useLocale'
 import {
@@ -30,7 +32,8 @@ const props = defineProps<{
   pluginStatus: ChatPluginStatus | null
   thinkingEffort: ChatThinkingEffort
   selectedModel: string
-  modelOptions: readonly { value: string; label: string }[]
+  modelOptions: readonly (ChatModel & { value: string })[]
+  allowedEfforts: readonly ChatThinkingEffort[] | null
   refreshingModels?: boolean
 }>()
 
@@ -75,15 +78,6 @@ const workspaceName = computed(() => {
   const parts = props.workspace.replace(/\\/g, '/').split('/').filter(Boolean)
   return parts.at(-1) || props.workspace || t('工作目录')
 })
-
-const thinkingOptions = computed(() => [
-  { value: 'default' as const, label: t('默认') },
-  { value: 'none' as const, label: t('关闭思考') },
-  { value: 'low' as const, label: t('低') },
-  { value: 'medium' as const, label: t('中') },
-  { value: 'high' as const, label: t('高') },
-])
-const thinkingLabel = computed(() => thinkingOptions.value.find(item => item.value === props.thinkingEffort)?.label ?? t('默认'))
 
 const permissionOptions = computed(() => [
   { value: 'safe' as const, label: t('请求批准') },
@@ -368,9 +362,9 @@ defineExpose({ focus })
       </button>
     </div>
 
-    <div class="ai-prompt-card">
+    <InputGroup class="ai-prompt-card h-auto flex-col gap-0">
       <input ref="filePicker" type="file" multiple hidden :disabled="disabled" @change="selectedFiles" />
-      <div v-if="attachments.length || readingFiles" class="flex flex-wrap items-center gap-2 px-3 pt-3">
+      <InputGroupAddon align="block-start" v-if="attachments.length || readingFiles" class="flex flex-wrap items-center gap-2 px-3 pt-3">
         <span v-for="(file, index) in attachments" :key="index"
           class="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-background py-1 pl-2 pr-1 text-xs">
           <Paperclip :size="13" class="shrink-0 text-muted-foreground" />
@@ -380,8 +374,9 @@ defineExpose({ focus })
         </span>
         <span v-if="readingFiles" role="status" class="text-xs text-muted-foreground">{{ t('正在读取文件…') }}</span>
         <span v-else class="basis-full text-xs text-muted-foreground">{{ t('发送后，附件内容会交给所选模型并保存在本机对话记录中。') }}</span>
-      </div>
+      </InputGroupAddon>
       <div
+        data-slot="input-group-control"
         ref="editor"
         contenteditable="true"
         role="textbox"
@@ -399,12 +394,12 @@ defineExpose({ focus })
         @compositionend="onCompositionEnd"
       />
 
-      <div class="ai-prompt-toolbar">
+      <InputGroupAddon align="block-end" class="ai-prompt-toolbar">
         <div class="flex min-w-0 items-center gap-1">
           <PopoverRoot v-model:open="menuOpen">
             <PopoverTrigger as-child>
-              <Button type="button" variant="ghost" size="icon" class="size-8 rounded-full" :disabled="disabled"
-                :aria-label="t('添加文件或插件')" :title="t('添加文件或插件')"><Plus :size="17" /></Button>
+              <InputGroupButton type="button" size="icon-sm" class="rounded-full" :disabled="disabled"
+                :aria-label="t('添加文件或插件')" :title="t('添加文件或插件')"><Plus :size="17" /></InputGroupButton>
             </PopoverTrigger>
             <PopoverPortal>
               <PopoverContent side="top" align="start" :side-offset="8" :collision-padding="12"
@@ -435,7 +430,7 @@ defineExpose({ focus })
             :disabled="disabled"
             :aria-label="t('权限模式')"
             :title="permissionMode === 'trusted' ? t('当前对话模型逐次审核工具调用，无法判断时由你批准。') : permissionLabel"
-            class="ai-pill-select"
+            class="ai-pill-select shrink-0"
             @update:model-value="value => emit('update:permissionMode', value)"
           >
             <span class="inline-flex items-center gap-1.5 text-xs leading-none">
@@ -446,7 +441,7 @@ defineExpose({ focus })
 
           <button
             type="button"
-            class="ai-pill-btn hidden max-w-[160px] sm:inline-flex"
+            class="ai-pill-btn ai-workspace min-w-0 max-w-[160px]"
             :disabled="disabled"
             :title="workspace"
             :aria-label="t('工作目录')"
@@ -457,25 +452,17 @@ defineExpose({ focus })
           </button>
         </div>
 
-        <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
-          <Select
+        <div class="ai-prompt-actions ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+          <ModelSelector
             v-if="modelOptions.length"
-            :model-value="thinkingEffort"
-            :options="thinkingOptions"
-            :disabled="disabled"
-            :aria-label="t('思考程度')"
-            :title="t('思考程度（需模型支持）')"
-            class="ai-pill-select"
-            @update:model-value="value => emit('update:thinkingEffort', value)"
-          >{{ t('思考') }} · {{ thinkingLabel }}</Select>
-          <Select
-            v-if="modelOptions.length"
-            :model-value="selectedModel"
+            :model="selectedModel"
+            :effort="thinkingEffort"
             :options="modelOptions"
-            :disabled="disabled || refreshingModels"
-            :aria-label="t('选择模型')"
-            class="ai-model-select max-w-[220px]"
-            @update:model-value="value => emit('update:selectedModel', value)"
+            :allowed-efforts="allowedEfforts"
+            :disabled="!!disabled"
+            :refreshing="!!refreshingModels"
+            @update:model="emit('update:selectedModel', $event)"
+            @update:effort="emit('update:thinkingEffort', $event)"
           />
           <button
             v-else
@@ -502,10 +489,10 @@ defineExpose({ focus })
 
           <span v-if="modelValue.length > 5000" class="text-[11px] leading-none text-muted-foreground">{{ modelValue.length }}/6000</span>
 
-          <Button
+          <InputGroupButton
             v-if="sending"
             type="button"
-            size="icon"
+            size="icon-sm" variant="default"
             class="ml-0.5 size-8 rounded-full"
             :disabled="stopping"
             :aria-label="t('停止生成')"
@@ -513,11 +500,11 @@ defineExpose({ focus })
             @click="emit('stop')"
           >
             <Square :size="13" fill="currentColor" />
-          </Button>
-          <Button
+          </InputGroupButton>
+          <InputGroupButton
             v-else
             type="button"
-            size="icon"
+            size="icon-sm" variant="default"
             class="ml-0.5 size-8 rounded-full"
             :disabled="!canSend"
             :aria-label="t('发送')"
@@ -525,10 +512,10 @@ defineExpose({ focus })
             @click="emit('submit')"
           >
             <ArrowUp :size="17" />
-          </Button>
+          </InputGroupButton>
         </div>
-      </div>
-    </div>
+      </InputGroupAddon>
+    </InputGroup>
   </div>
 </template>
 
@@ -564,6 +551,7 @@ defineExpose({ focus })
   content: attr(data-placeholder);
   position: absolute;
   left: 18px;
+  right: 18px;
   top: 14px;
   color: oklch(var(--muted-foreground));
   pointer-events: none;
@@ -601,6 +589,28 @@ defineExpose({ focus })
   color: oklch(var(--muted-foreground));
   transition: background-color 140ms ease, color 140ms ease;
 }
+@media (max-width: 400px) {
+  .ai-prompt-actions { width: 100%; gap: 2px; }
+  .ai-prompt-actions :deep(.ai-effort-select),
+  .ai-prompt-actions :deep(.ai-model-select) { padding-inline: 4px; gap: 3px; }
+  .ai-prompt-actions :deep(.ai-model-select) {
+    flex: 1 1 94px;
+    max-width: calc(100% - 72px);
+    min-width: 0;
+  }
+  .ai-workspace span { display: none; }
+  .ai-workspace { flex-shrink: 0; padding: 0 6px; }
+  .ai-prompt-editor[data-empty="true"] { min-height: 68px; }
+  .ai-prompt-editor[data-empty="true"]::before {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+@media (max-width: 355px) {
+  .ai-prompt-actions :deep(.ai-model-select) { flex-basis: 50%; }
+}
 .ai-pill-btn:hover:not(:disabled) {
   background: oklch(var(--accent));
   color: oklch(var(--foreground));
@@ -619,19 +629,8 @@ defineExpose({ focus })
   background: oklch(var(--accent)) !important;
   color: oklch(var(--foreground));
 }
-:deep(.ai-model-select) {
-  height: 32px;
-  width: auto;
-  padding: 0 10px;
-  border-radius: 9999px;
-  background: transparent !important;
-  color: oklch(var(--foreground));
-  font-size: 12.5px;
-  line-height: 1;
-}
-:deep(.ai-model-select:hover:not(:disabled)) {
-  background: oklch(var(--accent)) !important;
-}
+.ai-prompt-actions :deep(.ai-effort-select),
+.ai-prompt-actions :deep(.ai-model-select) { font-size: 12px; }
 .ai-mention-popover {
   position: absolute;
   left: 0;

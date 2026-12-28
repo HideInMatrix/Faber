@@ -17,7 +17,10 @@ export function targetName({ scope, label }: ComputerStreamTarget) {
 const messages: Record<string, string> = {
   ACTIONS_DISABLED: '请启用电脑控制和操作权限',
   READ_ONLY: '请启用电脑控制和操作权限',
-  RUNTIME_STOPPED: '请先启动 Runtime',
+  RUNTIME_STOPPED: '电脑控制已断开',
+  CAPTURE_UNAVAILABLE: '实时画面暂不可用',
+  CAPTURE_FAILED: '实时画面暂不可用',
+  COMPUTER_USE_FAILED: '实时画面暂不可用',
   TARGETS_EMPTY: '没有可用的窗口或显示器',
   VISUAL_SECURE_CONTENT: '受保护内容，无法预览',
   SECURE_INPUT_ACTIVE: '请退出密码输入后重试',
@@ -45,5 +48,5 @@ const messages: Record<string, string> = {
 }
 
 export function streamMessage(code: string) {
-  return t(Object.hasOwn(messages, code) ? messages[code]! : '操作失败，请重试')
+  return t(Object.hasOwn(messages, code) ? messages[code]! : '实时画面暂不可用')
 }

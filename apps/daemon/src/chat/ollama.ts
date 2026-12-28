@@ -74,16 +74,24 @@ export class OllamaProvider implements ChatProvider {
     }
   }
 
-  async resolve(name: string, _withTools: boolean, signal: AbortSignal, thinkingEffort: ChatThinkingEffort = "default"): Promise<PiModelBinding> {
-    let capabilities: string[] | undefined;
+  async #capabilities(name: string, signal: AbortSignal) {
     try {
-      const info = await this.#request("show", signal, { model: name }) as {
-        capabilities?: string[];
-      };
-      if (Array.isArray(info?.capabilities)) capabilities = info.capabilities;
+      const info = await this.#request("show", signal, { model: name }) as { capabilities?: string[] };
+      if (Array.isArray(info?.capabilities)) return info.capabilities;
     } catch {
-      // Best-effort probe: remote/proxied Ollama models may not support /api/show.
+      // Remote/proxied Ollama models may not support /api/show.
     }
+    return undefined;
+  }
+
+  async thinkingEfforts(name: string, signal: AbortSignal): Promise<ChatThinkingEffort[] | null> {
+    const capabilities = await this.#capabilities(name, signal);
+    if (!capabilities) return null;
+    return capabilities.includes("thinking") ? ["default", "none", "low", "medium", "high"] : ["default", "none"];
+  }
+
+  async resolve(name: string, _withTools: boolean, signal: AbortSignal, thinkingEffort: ChatThinkingEffort = "default"): Promise<PiModelBinding> {
+    const capabilities = await this.#capabilities(name, signal);
     const supportsVision = this.#vision || Boolean(capabilities?.includes("vision"));
     const supportsThinking = Boolean(capabilities?.includes("thinking"));
     if (capabilities && !supportsThinking && thinkingEffort !== "default" && thinkingEffort !== "none") {

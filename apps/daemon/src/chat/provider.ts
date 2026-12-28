@@ -12,6 +12,8 @@ export interface ChatProvider {
   readonly id: string;
   readonly name?: string;
   models(signal: AbortSignal): Promise<string[]>;
+  /** null when the endpoint does not advertise effort support. */
+  thinkingEfforts?(name: string, signal: AbortSignal): Promise<ChatThinkingEffort[] | null>;
   resolve(name: string, withTools: boolean, signal: AbortSignal, thinkingEffort?: ChatThinkingEffort): Promise<PiModelBinding>;
 }
 
