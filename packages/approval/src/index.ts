@@ -19,6 +19,7 @@ export interface ToolApprovalRequest {
   readonly toolName: string;
   readonly permission: "workspace_write" | "shell_execute" | "open_world" | ComputerPermission;
   readonly reason: string;
+  readonly canGrantSession: boolean;
   readonly arguments: Readonly<Record<string, unknown>>;
   readonly context: ToolExecutionContext;
   readonly createdAt: number;
@@ -107,6 +108,7 @@ export class ApprovalPolicy implements ToolExecutionGate {
       return false;
     }
     if (decision === "session") {
+      if (!pending.request.canGrantSession) return false;
       const {permission, context} = pending.request;
       const grants = permission.startsWith("computer_") ? this.#computerAllowed : this.#sessionAllowed;
       const key = this.#sessionKey(context, permission);
@@ -139,6 +141,12 @@ export class ApprovalPolicy implements ToolExecutionGate {
       toolName,
       permission,
       reason: this.#reason(permission),
+      // Anonymous MCP and static bearer credentials share a principal across
+      // clients. Only local chat threads and individual OAuth sessions are scoped.
+      canGrantSession: Boolean(context.sessionId && (
+        (context.authentication === "anonymous" && context.subjectId === "faber-local") ||
+        (context.authentication === "oauth" && context.clientId)
+      )),
       arguments: this.#redact(args),
       context: Object.freeze({ ...context }),
       createdAt: Date.now() / 1_000,

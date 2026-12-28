@@ -9,6 +9,7 @@ import type {
   ChatProviderTestResult,
   ChatProviderView,
   ChatToolMode,
+  ChatThinkingEffort,
   ChatTurn,
 } from "@micromatrix/control-plane";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
@@ -164,6 +165,11 @@ export class ChatService implements ChatControl {
     const last = history.at(-1);
     if (workspace !== data.workspace || (last?.id ?? null) !== data.previous ||
       (data.retry && last?.prompt !== data.prompt)) throw new Error("对话已变更，请重新打开。");
+    const sameModel = last?.provider === data.provider && last.model === data.model;
+    const thinkingEffort: ChatThinkingEffort = data.thinkingEffort === undefined
+      ? (data.retry && sameModel ? last.thinkingEffort ?? "default" : "default")
+      : data.thinkingEffort;
+    if (!["default", "none", "low", "medium", "high"].includes(thinkingEffort)) throw new Error("Invalid thinking effort");
     // Regeneration reuses the original content, irrespective of client input.
     const attachments = chatAttachments(data.retry ? last?.attachments : data.attachments);
     if (data.retry) history.pop();
@@ -172,13 +178,13 @@ export class ChatService implements ChatControl {
     const signal = AbortSignal.any([stop.signal, disconnected, timeout]);
     const turn: ChatTurn = { id: randomUUID(), prompt: data.prompt, answer: "", tools: [],
       ...(attachments.length ? { attachments } : {}),
-      provider: provider.id, model: data.model, status: "stopped" };
+      provider: provider.id, model: data.model, thinkingEffort, status: "stopped" };
     this.#active.set(thread, stop);
     try {
       await emit({ type: "start", id: turn.id });
       const models = await provider.models(AbortSignal.any([signal, AbortSignal.timeout(8000)]));
       if (!models.includes(data.model)) throw new Error("模型不可用，请刷新模型列表。");
-      const binding = await provider.resolve(data.model, requestedMode !== "off", signal);
+      const binding = await provider.resolve(data.model, requestedMode !== "off", signal, thinkingEffort);
       if (!binding.model.input.includes("image") && attachments.some(file => "data" in file)) {
         throw new Error("当前模型不支持图片，请选择支持视觉输入的模型。");
       }
@@ -191,7 +197,7 @@ export class ChatService implements ChatControl {
         tools = this.tools(workspace, thread);
       } else if (toolMode === "plugins") {
         if (!this.plugins.pluginTools) throw new Error("对话插件不可用");
-        const loaded = await this.plugins.pluginTools(workspace, thread, modelApprovalReviewer(binding, turn.prompt));
+        const loaded = await this.plugins.pluginTools(workspace, thread, modelApprovalReviewer(binding, turn.prompt, thread));
         tools = loaded.tools;
         capabilities = loaded.capabilities;
         plugins = loaded.plugins ?? [];

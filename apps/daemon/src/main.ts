@@ -1,7 +1,6 @@
 import { chatPluginTools, chatWorkspaceTools } from "./chat/tools.js";
 import { ChatService } from "./chat/service.js";
 import { ChatProviderRegistry } from "./chat/providers.js";
-import { modelApprovalReviewer } from "./chat/approval-reviewer.js";
 import { SqliteChatStore } from "./chat/store.js";
 import { parseComputerUseMode } from "./builtin-computer-use.js";
 import { BufferedPluginLogger, ControlPlaneHttpService } from "@micromatrix/control-plane";
@@ -22,12 +21,6 @@ async function main(): Promise<void> {
   const chatDir = path.join(path.dirname(config.configFile), "chat");
   const chatHost = runtime.createChatHost(chatDir);
   const providerRegistry = new ChatProviderRegistry(path.join(chatDir, "providers.json"));
-  runtime.setApprovalReviewerFactory(selection => async (request, signal) => {
-    const provider = providerRegistry.findProvider(selection.provider);
-    if (!provider) return "ask";
-    const binding = await provider.resolve(selection.model, false, signal);
-    return modelApprovalReviewer(binding)(request, signal);
-  });
   const chat = new ChatService(
     providerRegistry,
     new SqliteChatStore(chatDir),

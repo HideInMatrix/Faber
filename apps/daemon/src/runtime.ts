@@ -248,18 +248,6 @@ export class RuntimeSupervisor implements RuntimeControl {
   #chatHost?: RuntimeSupervisor;
   readonly #chatDirectory?: string;
   readonly #runtimeRunning: () => boolean;
-  #runtimeReviewer?: (selection: {provider: string; model: string}) => ApprovalReviewer;
-
-  setApprovalReviewerFactory(factory: (selection: {provider: string; model: string}) => ApprovalReviewer) {
-    if (this.#chatDirectory) throw new Error("Chat uses its current model for approval review");
-    this.#runtimeReviewer = factory;
-  }
-
-  #configuredReviewer(): ApprovalReviewer | undefined {
-    const selection = this.#config.approvalReviewer;
-    return !this.#chatDirectory && selection ? this.#runtimeReviewer?.(selection) : undefined;
-  }
-
   /** Same Pi factories and plugin settings, distinct workspace-bound tools,
    * approval grants, child processes and shutdown lifetime. */
   createChatHost(directory: string) {
@@ -433,11 +421,13 @@ export class RuntimeSupervisor implements RuntimeControl {
     signal?: AbortSignal,
     reviewer?: ApprovalReviewer,
   ): Promise<void> {
-    reviewer ??= this.#configuredReviewer();
+    // Runtime MCP requests have no verified binding to a local conversation.
+    const localChat = this.#chatDirectory && context?.authentication === "anonymous" && context.subjectId === "faber-local";
+    if (!localChat) reviewer = undefined;
     if (registry.ownerOf(name) === PROJECT_MEMORY.owner
       && (name === PROJECT_MEMORY.search || name === PROJECT_MEMORY.record || name === PROJECT_MEMORY.save)) {
       signal?.throwIfAborted();
-      if (context?.subjectId === "faber-local") {
+      if (localChat) {
         if (!this.#pluginsActive) throw new Error("Project memory is unavailable while plugins are inactive");
         return;
       }
@@ -515,7 +505,6 @@ export class RuntimeSupervisor implements RuntimeControl {
       rememberSecrets: this.#config.rememberSecrets,
       projectMemoryEnabled: this.#projectMemoryEnabled(),
       permissionMode: this.#config.permissionMode,
-      approvalReviewer: this.#config.approvalReviewer ?? null,
       pluginIds: ["workspace", "shell"],
       extensions: parseExtensions(this.#config.extensions),
       skills: pi.#skills.map(({ filePath: _path, canonical: _canonical, ...skill }) => skill),
@@ -836,7 +825,6 @@ export class RuntimeSupervisor implements RuntimeControl {
         host: update.host,
         port: update.port,
         permissionMode: update.permissionMode,
-        approvalReviewer: update.approvalReviewer === undefined ? previous.approvalReviewer : update.approvalReviewer ?? undefined,
         oauthPassword: applySecretUpdate(previous.oauthPassword, update.oauthPassword),
         rememberSecrets: update.rememberSecrets,
         network: {

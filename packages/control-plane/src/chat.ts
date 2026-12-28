@@ -2,6 +2,7 @@ import type { SecretUpdate } from "./types.js";
 
 export type ChatProviderKind = "ollama" | "openai-compatible";
 export type ChatToolMode = "off" | "readonly" | "plugins";
+export type ChatThinkingEffort = "default" | "none" | "low" | "medium" | "high";
 
 export interface ChatModel {
   provider: string;
@@ -76,6 +77,7 @@ export type ChatAttachment =
   | { name: string; mimeType: "image/jpeg"; data: string };
 
 export interface ChatTurn extends ChatModel {
+  thinkingEffort?: ChatThinkingEffort;
   attachments?: ChatAttachment[];
   id: string;
   prompt: string;
@@ -86,6 +88,7 @@ export interface ChatTurn extends ChatModel {
 }
 
 export interface ChatInput extends ChatModel {
+  thinkingEffort?: ChatThinkingEffort;
   attachments?: ChatAttachment[];
   workspace: string;
   thread: string;

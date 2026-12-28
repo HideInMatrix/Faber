@@ -1,4 +1,5 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
+import type { ChatThinkingEffort } from "@micromatrix/control-plane";
 import type { Api, Model } from "@earendil-works/pi-ai";
 
 export interface PiModelBinding {
@@ -11,7 +12,7 @@ export interface ChatProvider {
   readonly id: string;
   readonly name?: string;
   models(signal: AbortSignal): Promise<string[]>;
-  resolve(name: string, withTools: boolean, signal: AbortSignal): Promise<PiModelBinding>;
+  resolve(name: string, withTools: boolean, signal: AbortSignal, thinkingEffort?: ChatThinkingEffort): Promise<PiModelBinding>;
 }
 
 export function normalizeBaseUrl(raw: string, label = "接口地址"): string {

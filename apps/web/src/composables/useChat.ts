@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type {
   ChatAttachment,
   ChatModel,
@@ -8,6 +8,7 @@ import type {
   ChatProviderView,
   ChatThread,
   ChatTurn,
+  ChatThinkingEffort,
 } from '@micromatrix/control-plane'
 import { chatAttachments, maxFiles } from '@micromatrix/control-plane/attachments'
 import { readChatFile } from '../lib/chat-files'
@@ -27,6 +28,9 @@ const models = ref<ChatModel[]>([])
 const providers = ref<ChatProviderView[]>([])
 const pluginStatus = ref<ChatPluginStatus | null>(null)
 const selected = ref('')
+const thinkingEffort = ref<ChatThinkingEffort>('default')
+// An effort supported by one endpoint may be rejected by another.
+watch(selected, () => { thinkingEffort.value = 'default' }, { flush: 'sync' })
 const loading = ref(false)
 const refreshing = ref(false)
 const sending = ref(false)
@@ -135,6 +139,7 @@ async function changeWorkspace(path: string) {
 }
 
 function newThread() {
+  thinkingEffort.value = 'default'
   attachments.value = []
   thread.value = crypto.randomUUID()
   draft.value = ''
@@ -170,7 +175,10 @@ async function open(item: ChatThread) {
     newThread()
     turns.value = history
     thread.value = item.id
-    if (models.value.some(m => key(m) === key(item))) selected.value = key(item)
+    if (models.value.some(m => key(m) === key(item))) {
+      selected.value = key(item)
+      thinkingEffort.value = history.at(-1)?.thinkingEffort ?? 'default'
+    }
   } catch (e) { toast.error(t(message(e))) }
   finally { loading.value = false }
 }
@@ -201,6 +209,7 @@ async function send(retry = false) {
   const input = {
     provider: model.value.provider,
     model: model.value.model,
+    thinkingEffort: thinkingEffort.value,
     workspace: workspace.value,
     thread: thread.value,
     previous: previous?.id ?? null,
@@ -216,6 +225,7 @@ async function send(retry = false) {
     provider: model.value.provider,
     ...(model.value.providerName ? { providerName: model.value.providerName } : {}),
     model: model.value.model,
+    thinkingEffort: thinkingEffort.value,
     id: '',
     prompt,
     ...(files.length ? { attachments: files } : {}),
@@ -270,6 +280,7 @@ export function useChat() {
     readingFiles,
     changeWorkspace,
     selected,
+    thinkingEffort,
     options,
     model,
     providers,

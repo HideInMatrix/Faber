@@ -1,4 +1,5 @@
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
+import type { ChatThinkingEffort } from "@micromatrix/control-plane";
 import type { Model } from "@earendil-works/pi-ai";
 import { normalizeBaseUrl, sanitizeSecret, uniqueStrings, type ChatProvider, type PiModelBinding } from "./provider.js";
 
@@ -73,7 +74,7 @@ export class OllamaProvider implements ChatProvider {
     }
   }
 
-  async resolve(name: string, _withTools: boolean, signal: AbortSignal): Promise<PiModelBinding> {
+  async resolve(name: string, _withTools: boolean, signal: AbortSignal, thinkingEffort: ChatThinkingEffort = "default"): Promise<PiModelBinding> {
     let capabilities: string[] | undefined;
     try {
       const info = await this.#request("show", signal, { model: name }) as {
@@ -85,6 +86,9 @@ export class OllamaProvider implements ChatProvider {
     }
     const supportsVision = this.#vision || Boolean(capabilities?.includes("vision"));
     const supportsThinking = Boolean(capabilities?.includes("thinking"));
+    if (capabilities && !supportsThinking && thinkingEffort !== "default" && thinkingEffort !== "none") {
+      throw new Error("当前模型不支持思考程度，请选择默认或关闭。");
+    }
     const model: Model<"openai-completions"> = {
       id: name,
       name,
@@ -115,7 +119,7 @@ export class OllamaProvider implements ChatProvider {
         fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
         onPayload: payload => ({
           ...(payload as object),
-          ...(supportsThinking ? { reasoning_effort: "none" } : {}),
+          ...(thinkingEffort !== "default" && (supportsThinking || !capabilities) ? { reasoning_effort: thinkingEffort } : {}),
         }),
       }),
     };

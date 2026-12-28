@@ -19,7 +19,6 @@ export interface DaemonConfig {
   readonly rememberSecrets: boolean;
   readonly disabledProjectMemory?: readonly string[];
   readonly permissionMode: ApprovalMode;
-  readonly approvalReviewer?: {readonly provider: string; readonly model: string} | undefined;
   readonly plugins: { readonly shell: boolean };
   readonly extensions?: ExtensionConfiguration;
   readonly computerUse?: ComputerUseConfiguration;
@@ -42,7 +41,6 @@ interface SavedConfig {
   readonly rememberSecrets?: boolean;
   readonly disabledProjectMemory?: readonly string[];
   readonly permissionMode?: ApprovalMode;
-  readonly approvalReviewer?: {readonly provider: string; readonly model: string};
   readonly plugins?: { readonly shell?: boolean };
   readonly extensions?: ExtensionConfiguration;
   readonly network?: {
@@ -121,8 +119,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DaemonConfig {
     disabledProjectMemory: Array.isArray(disk.disabledProjectMemory)
       ? disk.disabledProjectMemory.filter(key => typeof key === "string" && /^[a-f0-9]{64}$/.test(key)) : [],
     permissionMode,
-    ...(typeof disk.approvalReviewer?.provider === "string" && disk.approvalReviewer.provider && typeof disk.approvalReviewer?.model === "string" && disk.approvalReviewer.model
-      ? {approvalReviewer: {provider: disk.approvalReviewer.provider, model: disk.approvalReviewer.model}} : {}),
     plugins: { shell: boolean(first(env, "MICROMATRIX_ENABLE_SHELL"), disk.plugins?.shell ?? false) },
     extensions: builtin.extensions,
     computerUse: builtin.configuration,
@@ -149,7 +145,6 @@ export function saveConfig(config: DaemonConfig, rememberSecrets: boolean): void
     rememberSecrets,
     ...(config.disabledProjectMemory?.length ? { disabledProjectMemory: config.disabledProjectMemory } : {}),
     permissionMode: config.permissionMode,
-    ...(config.approvalReviewer ? {approvalReviewer: config.approvalReviewer} : {}),
     plugins: config.plugins,
     extensions: parseExtensions(config.extensions),
     computerUse: config.computerUse ?? { enabled: false, allowActions: true },

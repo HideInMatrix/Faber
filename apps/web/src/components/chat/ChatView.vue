@@ -18,7 +18,7 @@ import PromptInput from '../ai-elements/PromptInput.vue'
 
 const router = useRouter()
 const {
-  workspace, threads, thread, turns, draft, selected, options, model,
+  workspace, threads, thread, turns, draft, selected, thinkingEffort, options, model,
   pluginStatus, busy, sending, stopping, refreshing, error, modelError,
   load, newThread, open, remove, refreshModels, refreshPluginStatus,
   attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, stop,
@@ -166,6 +166,7 @@ onBeforeUnmount(() => {
         :permission-mode="permissionMode"
         :plugin-status="pluginStatus"
         :selected-model="selected"
+        v-model:thinking-effort="thinkingEffort"
         :model-options="options"
         :refreshing-models="refreshing"
         @update:permission-mode="setPermissionMode"

@@ -70,7 +70,6 @@ export interface RuntimeDto {
   host: string
   port: number
   permission_mode: 'safe' | 'trusted' | 'dangerous'
-  approval_reviewer?: {provider: string; model: string} | null
   network: NetworkConfigDto
   running: boolean
   stopping?: boolean
@@ -90,7 +89,6 @@ export interface RuntimeDraft {
   port: number
   remember_secrets: boolean
   permission_mode: 'safe' | 'trusted' | 'dangerous'
-  approval_reviewer?: {provider: string; model: string} | null
   network: NetworkDraft
 }
 
@@ -113,7 +111,6 @@ export interface RuntimeConfigurationDto {
   port: number
   remember_secrets: boolean
   permission_mode: 'safe' | 'trusted' | 'dangerous'
-  approval_reviewer?: {provider: string; model: string} | null
   network: {
     provider: string
     public_url: string
@@ -136,6 +133,7 @@ export interface LogEntryDto {
 }
 
 export interface PermissionRequestDto {
+  can_grant_session: boolean
   request_id: string
   runtime_id: string
   runtime_name: string

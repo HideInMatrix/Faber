@@ -1,4 +1,5 @@
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
+import type { ChatThinkingEffort } from "@micromatrix/control-plane";
 import type { Model } from "@earendil-works/pi-ai";
 import { normalizeBaseUrl, sanitizeSecret, uniqueStrings, type ChatProvider, type PiModelBinding } from "./provider.js";
 
@@ -81,7 +82,7 @@ export class OpenAICompatibleProvider implements ChatProvider {
     }
   }
 
-  async resolve(name: string, _withTools: boolean, _signal: AbortSignal): Promise<PiModelBinding> {
+  async resolve(name: string, _withTools: boolean, _signal: AbortSignal, thinkingEffort: ChatThinkingEffort = "default"): Promise<PiModelBinding> {
     const model: Model<"openai-completions"> = {
       id: name,
       name,
@@ -108,6 +109,7 @@ export class OpenAICompatibleProvider implements ChatProvider {
         apiKey: this.#apiKey || "unused",
         maxRetries: 0,
         maxTokens: model.maxTokens,
+        ...(thinkingEffort !== "default" ? { onPayload: (payload: unknown) => ({ ...(payload as object), reasoning_effort: thinkingEffort }) } : {}),
       }),
     };
   }

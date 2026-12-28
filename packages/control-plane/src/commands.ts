@@ -81,7 +81,6 @@ function runtimeDto(runtime: RuntimeSnapshot) {
     host: runtime.host,
     port: runtime.port,
     permission_mode: runtime.permissionMode,
-    approval_reviewer: runtime.approvalReviewer ?? null,
     network: {
       provider: runtime.networkProvider,
       public_url: publicUrl,
@@ -386,6 +385,7 @@ export class DesktopCommandRouter {
       case "list_permission_requests":
         return (this.#options.approvals?.requests() ?? []).map((request) => ({
           request_id: request.requestId,
+          can_grant_session: request.canGrantSession,
           runtime_id: runtime.runtimeId,
           runtime_name: runtime.name,
           tool_name: request.toolName,
@@ -447,17 +447,6 @@ export class DesktopCommandRouter {
     }
     const mode = String(Reflect.get(value, "permission_mode") ?? "safe");
     if (!["safe", "trusted", "dangerous"].includes(mode)) throw new Error(`Unsupported permission mode: ${mode}`);
-    const reviewer = Reflect.get(value, "approval_reviewer");
-    let approvalReviewer: {provider: string; model: string} | null | undefined;
-    if (reviewer === null) approvalReviewer = null;
-    else if (reviewer !== undefined) {
-      if (typeof reviewer !== "object" || Array.isArray(reviewer)) throw new Error("Invalid approval reviewer");
-      const providerId = Reflect.get(reviewer, "provider");
-      const model = Reflect.get(reviewer, "model");
-      if (typeof providerId !== "string" || !providerId.trim() || providerId.length > 128 ||
-          typeof model !== "string" || !model.trim() || model.length > 512) throw new Error("Invalid approval reviewer");
-      approvalReviewer = {provider: providerId.trim(), model: model.trim()};
-    }
     const options = Reflect.get(network, "options");
     const secretUpdates = Reflect.get(network, "secret_updates");
     const definition = providerDefinitions().find((item) => item.key === provider);
@@ -490,7 +479,6 @@ export class DesktopCommandRouter {
       host: String(Reflect.get(value, "host") ?? "127.0.0.1"),
       port: Number(Reflect.get(value, "port") ?? 8234),
       permissionMode: mode as "safe" | "trusted" | "dangerous",
-      ...(approvalReviewer !== undefined ? {approvalReviewer} : {}),
       oauthPassword: parseSecretUpdate(Reflect.get(value, "oauth_password_update"), "oauth_password"),
       rememberSecrets: Boolean(Reflect.get(value, "remember_secrets")),
       network: {

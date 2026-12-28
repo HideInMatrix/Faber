@@ -5,7 +5,7 @@ import {
   RefreshCw, ShieldCheck, Square,
 } from '@lucide/vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
-import type { ChatAttachment, ChatPluginItem, ChatPluginStatus } from '@micromatrix/control-plane'
+import type { ChatAttachment, ChatPluginItem, ChatPluginStatus, ChatThinkingEffort } from '@micromatrix/control-plane'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { t } from '@/composables/useLocale'
@@ -28,6 +28,7 @@ const props = defineProps<{
   readingFiles: boolean
   permissionMode: 'safe' | 'trusted' | 'dangerous'
   pluginStatus: ChatPluginStatus | null
+  thinkingEffort: ChatThinkingEffort
   selectedModel: string
   modelOptions: readonly { value: string; label: string }[]
   refreshingModels?: boolean
@@ -41,6 +42,7 @@ const emit = defineEmits<{
   'stop': []
   'update:permissionMode': [value: 'safe' | 'trusted' | 'dangerous']
   'update:selectedModel': [value: string]
+  'update:thinkingEffort': [value: ChatThinkingEffort]
   'openWorkspace': []
   'openSettings': []
   'refreshModels': []
@@ -73,6 +75,15 @@ const workspaceName = computed(() => {
   const parts = props.workspace.replace(/\\/g, '/').split('/').filter(Boolean)
   return parts.at(-1) || props.workspace || t('工作目录')
 })
+
+const thinkingOptions = computed(() => [
+  { value: 'default' as const, label: t('默认') },
+  { value: 'none' as const, label: t('关闭思考') },
+  { value: 'low' as const, label: t('低') },
+  { value: 'medium' as const, label: t('中') },
+  { value: 'high' as const, label: t('高') },
+])
+const thinkingLabel = computed(() => thinkingOptions.value.find(item => item.value === props.thinkingEffort)?.label ?? t('默认'))
 
 const permissionOptions = computed(() => [
   { value: 'safe' as const, label: t('请求批准') },
@@ -347,10 +358,10 @@ defineExpose({ focus })
           <component :is="iconFor(item.kind)" :size="14" aria-hidden="true" />
         </span>
         <span class="min-w-0 flex-1 text-left leading-tight">
-          <span class="flex items-center gap-1.5">
-            <span class="truncate text-sm font-medium text-foreground">{{ item.name }}</span>
-            <span v-if="item.kind === 'computer'" class="text-xs text-muted-foreground">{{ t('电脑') }}</span>
-            <span class="font-mono text-[11px] text-muted-foreground">@{{ item.mention }}</span>
+          <span class="flex min-w-0 items-center gap-1.5 overflow-hidden">
+            <span class="min-w-0 flex-1 truncate text-sm font-medium text-foreground" :title="item.name">{{ item.name }}</span>
+            <span v-if="item.kind === 'computer'" class="shrink-0 text-xs text-muted-foreground">{{ t('电脑') }}</span>
+            <span class="min-w-0 max-w-[42%] shrink-0 truncate font-mono text-[11px] text-muted-foreground" :title="'@' + item.mention">@{{ item.mention }}</span>
           </span>
           <span class="mt-0.5 block truncate text-xs text-muted-foreground">{{ t(item.description) }}</span>
         </span>
@@ -409,10 +420,10 @@ defineExpose({ focus })
                     @click="insertMentionChip(item, true)">
                     <component :is="iconFor(item.kind)" :size="16" class="shrink-0" />
                     <span class="min-w-0 flex-1">
-                      <span class="block truncate font-medium">{{ item.name }}</span>
+                      <span class="block truncate font-medium" :title="item.name">{{ item.name }}</span>
                       <span class="block truncate text-xs text-muted-foreground">{{ t(item.description) }}</span>
                     </span>
-                    <span class="max-w-28 truncate font-mono text-xs text-muted-foreground">@{{ item.mention }}</span>
+                    <span class="max-w-28 truncate font-mono text-xs text-muted-foreground" :title="'@' + item.mention">@{{ item.mention }}</span>
                   </button>
                 </template>
               </PopoverContent>
@@ -423,6 +434,7 @@ defineExpose({ focus })
             :options="permissionOptions"
             :disabled="disabled"
             :aria-label="t('权限模式')"
+            :title="permissionMode === 'trusted' ? t('当前对话模型逐次审核工具调用，无法判断时由你批准。') : permissionLabel"
             class="ai-pill-select"
             @update:model-value="value => emit('update:permissionMode', value)"
           >
@@ -445,7 +457,17 @@ defineExpose({ focus })
           </button>
         </div>
 
-        <div class="ml-auto flex min-w-0 items-center gap-1">
+        <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+          <Select
+            v-if="modelOptions.length"
+            :model-value="thinkingEffort"
+            :options="thinkingOptions"
+            :disabled="disabled"
+            :aria-label="t('思考程度')"
+            :title="t('思考程度（需模型支持）')"
+            class="ai-pill-select"
+            @update:model-value="value => emit('update:thinkingEffort', value)"
+          >{{ t('思考') }} · {{ thinkingLabel }}</Select>
           <Select
             v-if="modelOptions.length"
             :model-value="selectedModel"
@@ -616,8 +638,10 @@ defineExpose({ focus })
   right: 0;
   bottom: calc(100% + 8px);
   z-index: 40;
-  max-height: 280px;
-  overflow: auto;
+  max-height: min(280px, 45vh);
+  overflow-x: hidden;
+  overflow-y: auto;
+  grid-template-columns: minmax(0, 1fr);
   padding: 6px;
   border-radius: 14px;
   background: oklch(var(--card));
@@ -631,6 +655,8 @@ defineExpose({ focus })
   align-items: center;
   gap: 10px;
   width: 100%;
+  min-width: 0;
+  overflow: hidden;
   padding: 7px 9px;
   border-radius: 9px;
   border: 0;
@@ -645,7 +671,8 @@ defineExpose({ focus })
   z-index: 50;
   width: min(340px, calc(100vw - 24px));
   max-height: min(420px, var(--reka-popover-content-available-height, 420px));
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 6px;
   background: oklch(var(--card));
   border: 1px solid oklch(var(--border));
