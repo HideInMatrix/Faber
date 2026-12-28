@@ -30,7 +30,6 @@ const formError = ref('')
 
 const form = ref({
   id: '' as string,
-  builtin: false,
   name: '',
   kind: 'openai-compatible' as ChatProviderKind,
   baseUrl: '',
@@ -68,7 +67,6 @@ function startCreate() {
   clearKey.value = false
   form.value = {
     id: '',
-    builtin: false,
     name: '',
     kind: 'openai-compatible',
     baseUrl: '',
@@ -89,7 +87,6 @@ function startEdit(item: ChatProviderView) {
   clearKey.value = false
   form.value = {
     id: item.id,
-    builtin: Boolean(item.builtin),
     name: item.name,
     kind: item.kind,
     baseUrl: item.baseUrl,
@@ -264,17 +261,15 @@ onMounted(refresh)
             <Button size="icon" variant="ghost" :aria-label="t('编辑')" :title="t('编辑')" :disabled="busy" @click="startEdit(item)">
               <Pencil :size="15" />
             </Button>
-            <template v-if="!item.builtin">
-              <template v-if="deleting === item.id">
-                <Button size="sm" variant="ghost" @click="deleting = ''">{{ t('取消') }}</Button>
-                <Button size="sm" variant="destructive" :disabled="busy" @click="confirmRemove(item.id)">
-                  {{ t('确认删除') }}
-                </Button>
-              </template>
-              <Button v-else size="icon" variant="ghost" :aria-label="t('删除')" :title="t('删除')" :disabled="busy" @click="deleting = item.id">
-                <Trash2 :size="15" />
+            <template v-if="deleting === item.id">
+              <Button size="sm" variant="ghost" @click="deleting = ''">{{ t('取消') }}</Button>
+              <Button size="sm" variant="destructive" :disabled="busy" @click="confirmRemove(item.id)">
+                {{ t('确认删除') }}
               </Button>
             </template>
+            <Button v-else size="icon" variant="ghost" :aria-label="t('删除')" :title="t('删除')" :disabled="busy" @click="deleting = item.id">
+              <Trash2 :size="15" />
+            </Button>
             <Switch
               :model-value="item.enabled"
               :disabled="busy"
@@ -302,7 +297,7 @@ onMounted(refresh)
         </FormField>
 
         <FormField :label="t('协议类型')">
-          <Select v-model="form.kind" :options="kindOptions" :disabled="form.builtin" :aria-label="t('协议类型')" />
+          <Select v-model="form.kind" :options="kindOptions" :aria-label="t('协议类型')" />
         </FormField>
 
         <FormField :label="t('接口地址')">

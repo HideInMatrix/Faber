@@ -8,7 +8,7 @@ Faber, Latin for “craftsman,” helps AI move beyond conversation and get real
 
 Chat with a local model through Ollama or connect a web-based AI to local tools through MCP.
 
-For local chat, start Ollama and download a model with `ollama pull qwen3:1.7b`. Choose **Chat** at the top of the sidebar and select a model. **Chat** and **Runtime** save their working directories and permission settings separately. AI-assisted approval reviews calls requiring approval and asks you when uncertain; Chat uses the current model, while Runtime can select its reviewer in General Settings. Models that support tool calls can discover enabled plugins while Runtime and the tunnel are stopped. Use **+** to attach files or select a plugin. Attachment contents are sent to the selected model and saved in local chat history by workspace.
+To use Ollama for local chat, start it, download a model with `ollama pull qwen3:1.7b`, and add an Ollama provider in **Settings → Model providers**. Choose **Chat** at the top of the sidebar and select a model. **Chat** and **Runtime** save their working directories and permission settings separately. AI-assisted approval reviews calls requiring approval and asks you when uncertain; Chat uses the current model, while Runtime can select its reviewer in General Settings. Models that support tool calls can discover enabled plugins while Runtime and the tunnel are stopped. Use **+** to attach files or select a plugin. Attachment contents are sent to the selected model and saved in local chat history by workspace.
 
 For web-based AI clients, Faber offers these features.
 

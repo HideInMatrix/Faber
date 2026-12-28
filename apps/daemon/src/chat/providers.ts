@@ -12,8 +12,8 @@ import { OllamaProvider } from "./ollama.js";
 import { OpenAICompatibleProvider } from "./openai-compatible.js";
 import { normalizeBaseUrl, sanitizeSecret, uniqueStrings, type ChatProvider } from "./provider.js";
 
-const DEFAULT_OLLAMA_ID = "Ollama";
-const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
+const LEGACY_OLLAMA_ID = "Ollama";
+const LEGACY_OLLAMA_URL = "http://127.0.0.1:11434";
 
 interface ChatProviderRecord {
   id: string;
@@ -25,7 +25,6 @@ interface ChatProviderRecord {
   discoverModels: boolean;
   enabled: boolean;
   vision: boolean;
-  builtin?: boolean;
 }
 
 export interface ChatProviderManager {
@@ -35,20 +34,6 @@ export interface ChatProviderManager {
   save(input: unknown): ChatProviderView;
   remove(id: unknown): void;
   test(input: unknown, signal?: AbortSignal): Promise<ChatProviderTestResult>;
-}
-
-function defaultRecords(): ChatProviderRecord[] {
-  return [{
-    id: DEFAULT_OLLAMA_ID,
-    name: "Ollama",
-    kind: "ollama",
-    baseUrl: DEFAULT_OLLAMA_URL,
-    models: [],
-    discoverModels: true,
-    enabled: true,
-    vision: false,
-    builtin: true,
-  }];
 }
 
 function parseSecretUpdate(value: unknown): SecretUpdate {
@@ -117,7 +102,6 @@ function toView(record: ChatProviderRecord): ChatProviderView {
     discoverModels: record.discoverModels,
     enabled: record.enabled,
     vision: record.vision,
-    ...(record.builtin ? { builtin: true } : {}),
   };
 }
 
@@ -169,6 +153,12 @@ export class ChatProviderRegistry implements ChatProviderManager {
             const models = Array.isArray(record.models)
               ? uniqueStrings(record.models.filter((m): m is string => typeof m === "string"))
               : [];
+            // Older releases automatically inserted this exact Ollama preset.
+            // Drop only the untouched preset. Keep customized entries (and
+            // their IDs/credentials) as ordinary, editable providers.
+            if (id === LEGACY_OLLAMA_ID && name === "Ollama" && kind === "ollama" &&
+                normalizedUrl === LEGACY_OLLAMA_URL && !apiKey && !models.length &&
+                record.discoverModels !== false && record.enabled !== false && !record.vision) continue;
             loaded.push({
               id,
               name,
@@ -179,24 +169,20 @@ export class ChatProviderRegistry implements ChatProviderManager {
               discoverModels: record.discoverModels !== false,
               enabled: record.enabled !== false,
               vision: Boolean(record.vision),
-              ...(record.builtin || id === DEFAULT_OLLAMA_ID ? { builtin: true } : {}),
             });
           } catch {
             // Skip malformed entries rather than breaking startup.
           }
-        }
-        if (!loaded.some(r => r.id === DEFAULT_OLLAMA_ID)) {
-          loaded.unshift(...defaultRecords());
         }
         this.#records = loaded;
         return loaded;
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-        // Fall back to default record if providers file is unreadable/corrupted.
+        // Leave the list empty if the providers file is unreadable/corrupted.
       }
     }
-    this.#records = defaultRecords();
+    this.#records = [];
     return this.#records;
   }
 
@@ -235,14 +221,13 @@ export class ChatProviderRegistry implements ChatProviderManager {
     const record: ChatProviderRecord = {
       id,
       name: input.name,
-      kind: existing?.builtin ? "ollama" : input.kind,
+      kind: input.kind,
       baseUrl: input.baseUrl,
       ...(apiKey ? { apiKey } : {}),
       models: [...input.models],
       discoverModels: input.discoverModels,
       enabled: input.enabled,
       vision: Boolean(input.vision),
-      ...(existing?.builtin ? { builtin: true } : {}),
     };
     if (existingIndex >= 0) records[existingIndex] = record;
     else records.push(record);
@@ -256,7 +241,6 @@ export class ChatProviderRegistry implements ChatProviderManager {
     const records = this.#load();
     const target = records.find(item => item.id === id);
     if (!target) throw new Error("未找到对应的模型配置");
-    if (target.builtin) throw new Error("默认 Ollama 配置不能删除，可以停用或修改地址。");
     this.#persist(records.filter(item => item.id !== id));
   }
 
@@ -267,7 +251,7 @@ export class ChatProviderRegistry implements ChatProviderManager {
     const probe: ChatProviderRecord = {
       id: existing?.id ?? "test",
       name: input.name,
-      kind: existing?.builtin ? "ollama" : input.kind,
+      kind: input.kind,
       baseUrl: input.baseUrl,
       ...(apiKey ? { apiKey } : {}),
       models: [...input.models],

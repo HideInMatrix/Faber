@@ -19,7 +19,6 @@ export interface ChatProviderView {
   discoverModels: boolean;
   enabled: boolean;
   vision: boolean;
-  builtin?: boolean;
 }
 
 export interface ChatProviderSaveInput {

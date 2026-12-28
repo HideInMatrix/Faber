@@ -54,7 +54,6 @@ export const englishMessages: Readonly<Record<string, string>> = {
   '模型配置格式无效': 'Invalid model provider configuration',
   '未找到对应的模型配置': 'Model provider not found',
   '配置名称已存在，请使用其他名称。': 'Provider name already exists. Choose another name.',
-  '默认 Ollama 配置不能删除，可以停用或修改地址。': 'The default Ollama provider cannot be deleted. Disable it or edit its address instead.',
   '请填写有效的配置名称（最多 80 个字符）。': 'Enter a valid provider name (up to 80 characters).',
   '不支持的协议类型': 'Unsupported protocol',
   '请开启自动拉取模型列表，或至少填写一个自定义模型。': 'Enable auto-discovery or add at least one custom model.',
