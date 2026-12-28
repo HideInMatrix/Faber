@@ -1,6 +1,7 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { ApprovalEvent } from "@micromatrix/approval";
 import type { ChatActivity, ChatEvent, ChatReasoning, ChatToolActivity, ChatTurn } from "@micromatrix/control-plane";
+import { shellDisplayState } from "./terminal.js";
 import { VisibleText } from "./visible-text.js";
 import { displayText, toolDetail, toolResult } from "./tool-display.js";
 
@@ -85,6 +86,7 @@ export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promis
       const name = displayText(event.toolName);
       const detail = toolDetail(name, event.args);
       tool = { ...start(), kind: "tool", name, detail, approvals: [] };
+      if (name === "bash") tool.terminal = shellDisplayState(detail);
       timeline.push(tool);
       const value = [name, detail].filter(Boolean).join(" ");
       turn.tools.push(value);
@@ -93,8 +95,7 @@ export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promis
     } else if (event.type === "tool_execution_update" && tool?.name === "bash" && event.toolCallId === callId && Date.now() - partialAt >= 250) {
       if (!event.partialResult?.content?.length) return;
       partialAt = Date.now();
-      delete tool.output;
-      toolResult(tool, event.partialResult, false);
+      toolResult(tool, event.partialResult, false, true);
       publish(tool);
     } else if (event.type === "tool_execution_end" && tool && event.toolCallId === callId) {
       delete tool.output;

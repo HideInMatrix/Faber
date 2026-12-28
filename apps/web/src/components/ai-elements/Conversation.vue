@@ -12,12 +12,12 @@ defineProps<{ busy: boolean }>()
 <template>
   <MessageScrollerProvider auto-scroll>
     <MessageScroller>
-      <MessageScrollerViewport class="ai-conversation-scroll" v-bind="{ 'aria-label': t('对话') }">
+      <MessageScrollerViewport class="ai-conversation-scroll" style="overflow-anchor: none" v-bind="{ 'aria-label': t('对话') }">
         <MessageScrollerContent class="ai-conversation-inner gap-0" v-bind="{ 'aria-busy': busy }">
           <slot />
         </MessageScrollerContent>
       </MessageScrollerViewport>
-      <MessageScrollerButton class="left-1/2 bottom-4 size-8 rounded-full shadow" v-bind="{ 'aria-label': t('滚动到底部') }" />
+      <MessageScrollerButton behavior="auto" class="left-1/2 bottom-4 size-8 rounded-full shadow" v-bind="{ 'aria-label': t('滚动到底部') }" />
     </MessageScroller>
   </MessageScrollerProvider>
 </template>

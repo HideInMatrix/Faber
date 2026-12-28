@@ -2,7 +2,9 @@ import type { SecretUpdate } from "./types.js";
 
 export type ChatProviderKind = "ollama" | "openai-compatible";
 export type ChatToolMode = "off" | "readonly" | "plugins";
-export type ChatThinkingEffort = "default" | "none" | "low" | "medium" | "high";
+// Keep the legacy wire values for old turns, retries and clients.
+export type ChatThinkingLevel = "low" | "medium" | "high" | "xhigh";
+export type ChatThinkingEffort = "default" | "none" | ChatThinkingLevel;
 
 export interface ChatModel {
   provider: string;
@@ -95,6 +97,7 @@ export interface ChatToolActivity extends Activity {
   name: string;
   detail: string;
   output?: string;
+  terminal?: { truncated: boolean; redacted: boolean };
   count?: number;
   error?: string;
   approvals: ChatApproval[];
@@ -133,6 +136,7 @@ export interface ChatInput extends ChatModel {
 }
 
 export type ChatEvent =
+  | { type: "heartbeat" }
   | { type: "browser_profiles"; id: string; tabCounts: number[] }
   | { type: "start"; id: string }
   | { type: "text"; value: string }

@@ -47,3 +47,16 @@ export function sanitizeSecret(text: string, secret?: string): string {
   if (secret && secret.length >= 4) output = output.replaceAll(secret, "[REDACTED]");
   return output.slice(0, 300);
 }
+
+// Some fetch implementations leave a pending SSE read after aborting a
+// request whose headers have already arrived. Bind cancellation to the body
+// as well, so a silent relay cannot hold Pi (or the chat thread) open.
+export function streamingFetch(request: typeof fetch = fetch): typeof fetch {
+  return async (url, init) => {
+    const response = await request(url, init);
+    const signal = init?.signal;
+    if (!signal || !response.body) return response;
+    const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal });
+    return new Response(body, response);
+  };
+}

@@ -1,7 +1,8 @@
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
+import { getBuiltinModels, getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
 import type { ChatThinkingEffort } from "@micromatrix/control-plane";
 import type { Model } from "@earendil-works/pi-ai";
-import { normalizeBaseUrl, sanitizeSecret, uniqueStrings, type ChatProvider, type PiModelBinding } from "./provider.js";
+import { normalizeBaseUrl, sanitizeSecret, streamingFetch, uniqueStrings, type ChatProvider, type PiModelBinding } from "./provider.js";
 
 export interface OpenAICompatibleProviderConfig {
   id: string;
@@ -19,6 +20,19 @@ function normalizeOpenAIBaseUrl(raw: string): string {
     .replace(/\/chat\/completions$/i, "")
     .replace(/\/models$/i, "")
     .replace(/\/+$/, "");
+}
+
+// Keep custom providers independent of their display names. Some APIs use
+// "max" for the top level and silently interpret "xhigh" as ordinary high.
+function extraHighEffort(baseUrl: string, model: string) {
+  const endpoint = baseUrl.replace(/\/v1$/i, "");
+  for (const provider of getBuiltinProviders()) {
+    const match = getBuiltinModels(provider).find(entry =>
+      entry.api === "openai-completions" && entry.baseUrl.replace(/\/v1\/?$/i, "") === endpoint &&
+      (entry.id === model || entry.name.toLowerCase().replace(/\s+/g, "-") === model));
+    if (match) return match.thinkingLevelMap?.xhigh ?? match.thinkingLevelMap?.max ?? "xhigh";
+  }
+  return "xhigh";
 }
 
 function extractModelIds(payload: unknown): string[] {
@@ -83,6 +97,7 @@ export class OpenAICompatibleProvider implements ChatProvider {
   }
 
   async resolve(name: string, _withTools: boolean, _signal: AbortSignal, thinkingEffort: ChatThinkingEffort = "default"): Promise<PiModelBinding> {
+    const wireEffort = thinkingEffort === "xhigh" ? extraHighEffort(this.#baseUrl, name) : thinkingEffort;
     const model: Model<"openai-completions"> = {
       id: name,
       name,
@@ -108,8 +123,9 @@ export class OpenAICompatibleProvider implements ChatProvider {
         ...options,
         apiKey: this.#apiKey || "unused",
         maxRetries: 0,
+        fetch: streamingFetch(options?.fetch),
         maxTokens: model.maxTokens,
-        ...(thinkingEffort !== "default" ? { onPayload: (payload: unknown) => ({ ...(payload as object), reasoning_effort: thinkingEffort }) } : {}),
+        ...(wireEffort !== "default" ? { onPayload: (payload: unknown) => ({ ...(payload as object), reasoning_effort: wireEffort }) } : {}),
       }),
     };
   }

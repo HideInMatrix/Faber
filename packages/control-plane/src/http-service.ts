@@ -127,12 +127,19 @@ export class ControlPlaneHttpService {
         response.once("close", () => abort.abort());
         if (response.destroyed) return;
         response.setHeader("content-type", "application/x-ndjson; charset=utf-8");
-        await this.#options.chat.stream(command.args[0], abort.signal, async event => {
-          if (response.destroyed) return;
-          if (!response.write(JSON.stringify(event) + "\n")) {
-            await once(response, "drain", { signal: abort.signal });
-          }
-        });
+        // Local transport liveness is independent of model progress. Approval
+        // prompts, tool calls and private thinking can all be silent on this hop.
+        const heartbeat = setInterval(() => {
+          if (!response.destroyed && !response.writableNeedDrain) response.write('{"type":"heartbeat"}\n');
+        }, 15_000);
+        try {
+          await this.#options.chat.stream(command.args[0], abort.signal, async event => {
+            if (response.destroyed) return;
+            if (!response.write(JSON.stringify(event) + "\n")) {
+              await once(response, "drain", { signal: abort.signal });
+            }
+          });
+        } finally { clearInterval(heartbeat); }
         response.end();
         return;
       }

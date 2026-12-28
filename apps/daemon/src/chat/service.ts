@@ -188,13 +188,12 @@ export class ChatService implements ChatControl {
     const thinkingEffort: ChatThinkingEffort = data.thinkingEffort === undefined
       ? (data.retry && sameModel ? last.thinkingEffort ?? "default" : "default")
       : data.thinkingEffort;
-    if (!["default", "none", "low", "medium", "high"].includes(thinkingEffort)) throw new Error("Invalid thinking effort");
+    if (!["default", "none", "low", "medium", "high", "xhigh"].includes(thinkingEffort)) throw new Error("Invalid thinking effort");
     // Regeneration reuses the original content, irrespective of client input.
     const attachments = chatAttachments(data.retry ? last?.attachments : data.attachments);
     if (data.retry) history.pop();
     const stop = new AbortController();
-    const timeout = AbortSignal.timeout(300000);
-    const signal = AbortSignal.any([stop.signal, disconnected, timeout]);
+    const signal = AbortSignal.any([stop.signal, disconnected]);
     const turn: ChatTurn = { id: randomUUID(), prompt: data.prompt, answer: "", tools: [],
       ...(attachments.length ? { attachments } : {}),
       provider: provider.id, model: data.model, thinkingEffort, status: "stopped" };
@@ -247,7 +246,7 @@ export class ChatService implements ChatControl {
     } catch (error) {
       if (!disconnected.aborted && !stop.signal.aborted) {
         turn.status = "error";
-        turn.error = timeout.aborted ? "生成超时，请重试。" : error instanceof Error ? displayText(error.message) : "模型生成失败";
+        turn.error = error instanceof Error ? displayText(error.message) : "模型生成失败";
       }
     } finally {
       this.#active.delete(thread);

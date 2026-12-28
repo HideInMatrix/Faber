@@ -5,12 +5,12 @@ import {
   TraceDescription, TraceIcon, TraceLine, TraceTitle,
 } from '@/components/ui/trace'
 
-defineProps<{ expanded?: boolean; icon: Component; title: string; detail?: string; status: string; running: boolean; failed: boolean }>()
+defineProps<{ expanded?: boolean; terminal?: boolean; icon: Component; title: string; detail?: string; status: string; running: boolean; failed: boolean }>()
 </script>
 
 <template>
   <Trace>
-    <TraceCollapsible :default-open="!!expanded">
+    <TraceCollapsible v-slot="{ open }" :default-open="!!expanded">
       <TraceCollapsibleTrigger class="w-full px-2 py-2 hover:bg-accent">
         <TraceLine v-bind="failed ? {status: 'error' as const} : running ? {status: 'running' as const} : {}" class="w-full flex-1 text-xs">
           <TraceIcon>
@@ -18,7 +18,7 @@ defineProps<{ expanded?: boolean; icon: Component; title: string; detail?: strin
           </TraceIcon>
           <TraceTitle class="flex-1 whitespace-normal text-clip overflow-visible [overflow-wrap:anywhere]">
             <span class="font-medium text-foreground">{{ title }}</span>
-            <span v-if="detail" class="ml-1 font-mono" :title="detail">{{ detail }}</span>
+            <span v-if="detail" class="ml-1 font-mono" :class="{ 'sr-only': terminal && open, 'whitespace-pre-wrap': terminal }">{{ detail }}</span>
           </TraceTitle>
           <TraceDescription v-bind="{ role: 'status' }" :class="{ 'text-destructive': failed, 'motion-safe:animate-pulse': running }">{{ status }}</TraceDescription>
         </TraceLine>

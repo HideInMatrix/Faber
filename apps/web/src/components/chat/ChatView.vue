@@ -12,7 +12,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { desktopApi } from '@/api/desktop'
 import { FormField } from '@/components/ui/form'
 import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
-import { MessageScrollerItem } from '@/components/ui/message-scroller'
+import VirtualTurns from '../ai-elements/VirtualTurns.vue'
 import Conversation from '../ai-elements/Conversation.vue'
 import Message from '../ai-elements/Message.vue'
 import ToolCallGroup from '../ai-elements/ToolCallGroup.vue'
@@ -99,46 +99,43 @@ onBeforeUnmount(() => {
         <h2>{{ t('今天想聊点什么？') }}</h2>
         <p>{{ t('支持本机与自定义模型，并可调用已配置的 Faber 插件；对话记录保存在本机。') }}</p>
       </div>
-      <template v-else>
-        <MessageScrollerItem v-for="(turn, index) in turns" :key="turn.id || 'pending'"
-          :message-id="turn.id || 'pending'" scroll-anchor class="pb-7">
-          <Message role="user" :content="turn.prompt" :attachments="turn.attachments ?? []" />
-          <Message
-            role="assistant"
-            :content="turn.activities?.length ? '' : turn.answer"
-            :model="turn.model"
-            :streaming="sending && index === turns.length - 1"
-            :stopping="stopping"
-            :status="turn.status"
-            v-bind="turn.error ? { error: turn.error } : {}"
-          >
-            <ToolCallGroup v-if="turn.activities?.length" :activities="turn.activities" :answer="turn.answer" />
-            <template v-if="!turn.activities?.length && turn.tools.length" #tools>
-              <details class="min-w-0 text-xs text-muted-foreground">
-                <summary class="cursor-pointer">{{ t('{count} 步操作', { count: turn.tools.length }) }}</summary>
-                <div v-for="(step, i) in turn.tools" :key="i" class="mt-1 font-mono">{{ step }}</div>
-              </details>
-            </template>
-            <template #actions>
-              <Button v-if="turn.answer" size="icon" variant="ghost" class="size-7" :title="t('复制')" :aria-label="t('复制')" @click="copy(turn.answer)">
-                <Copy :size="14" />
-              </Button>
-              <Button
-                v-if="index === turns.length - 1"
-                size="icon"
-                variant="ghost"
-                class="size-7"
-                :disabled="busy || !model"
-                :title="t('重新生成')"
-                :aria-label="t('重新生成')"
-                @click="submit(true)"
-              >
-                <RotateCcw :size="14" />
-              </Button>
-            </template>
-          </Message>
-        </MessageScrollerItem>
-      </template>
+      <VirtualTurns v-else v-slot="{ turn, index }" :turns="turns">
+        <Message role="user" :content="turn.prompt" :attachments="turn.attachments ?? []" />
+        <Message
+          role="assistant"
+          :content="turn.activities?.length ? '' : turn.answer"
+          :model="turn.model"
+          :streaming="sending && index === turns.length - 1"
+          :stopping="stopping"
+          :status="turn.status"
+          v-bind="turn.error ? { error: turn.error } : {}"
+        >
+          <ToolCallGroup v-if="turn.activities?.length" :activities="turn.activities" :answer="turn.answer" :streaming="sending && index === turns.length - 1" />
+          <template v-if="!turn.activities?.length && turn.tools.length" #tools>
+            <details class="min-w-0 text-xs text-muted-foreground">
+              <summary class="cursor-pointer">{{ t('{count} 步操作', { count: turn.tools.length }) }}</summary>
+              <div v-for="(step, i) in turn.tools" :key="i" class="mt-1 font-mono">{{ step }}</div>
+            </details>
+          </template>
+          <template #actions>
+            <Button v-if="turn.answer" size="icon" variant="ghost" class="size-7" :title="t('复制')" :aria-label="t('复制')" @click="copy(turn.answer)">
+              <Copy :size="14" />
+            </Button>
+            <Button
+              v-if="index === turns.length - 1"
+              size="icon"
+              variant="ghost"
+              class="size-7"
+              :disabled="busy || !model"
+              :title="t('重新生成')"
+              :aria-label="t('重新生成')"
+              @click="submit(true)"
+            >
+              <RotateCcw :size="14" />
+            </Button>
+          </template>
+        </Message>
+      </VirtualTurns>
     </Conversation>
 
     <footer class="chat-footer">
@@ -259,13 +256,13 @@ onBeforeUnmount(() => {
 .history-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; margin-bottom: 4px; }
 .history-row:hover { background: oklch(var(--accent)); }
 :deep(.chat-markdown) { line-height: 1.75; font-size: 14.5px; }
-:deep(.chat-markdown p), :deep(.chat-markdown pre), :deep(.chat-markdown blockquote) { margin: .55em 0; }
+:deep(.chat-markdown p), :deep(.chat-markdown pre:not([data-slot])), :deep(.chat-markdown blockquote) { margin: .55em 0; }
 :deep(.chat-markdown :is(h3,h4,h5,h6)) { font-weight: 600; font-size: 1.08em; margin: .9em 0 .45em; }
 :deep(.chat-markdown ul) { list-style: disc; padding-left: 1.5em; }
 :deep(.chat-markdown ol) { list-style: decimal; padding-left: 1.5em; }
 :deep(.chat-markdown blockquote) { border-left: 3px solid oklch(var(--border)); padding-left: 12px; color: oklch(var(--muted-foreground)); }
 :deep(.chat-markdown code) { font-size: .88em; background: oklch(var(--qc-chat-tool)); border-radius: 5px; padding: 2px 5px; }
-:deep(.chat-markdown pre) { background: oklch(var(--qc-chat-tool)); border: 1px solid oklch(var(--border)); border-radius: 10px; padding: 12px 14px; overflow: auto; }
+:deep(.chat-markdown pre:not([data-slot])) { background: oklch(var(--qc-chat-tool)); border: 1px solid oklch(var(--border)); border-radius: 10px; padding: 12px 14px; overflow: auto; }
 :deep(.chat-markdown pre code) { padding: 0; background: transparent; border: 0; }
 :deep(.chat-markdown table) { border-collapse: collapse; font-size: 13.5px; margin: 10px 0; }
 :deep(.chat-markdown :is(th,td)) { border: 1px solid oklch(var(--border)); text-align: left; padding: 6px 12px; }

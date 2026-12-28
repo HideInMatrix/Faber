@@ -1,5 +1,6 @@
 import type { ChatToolActivity } from "@micromatrix/control-plane";
 
+import { shellCommand, shellResult } from "./terminal.js";
 import { openUrlError } from "./open-url.js";
 
 type Fields = Record<string, unknown>;
@@ -16,22 +17,9 @@ export function displayText(value: unknown): string {
   return value.length > 160 ? value.slice(0, 159) + "…" : value.trim();
 }
 
-function commandPreview(value: unknown) {
-  if (typeof value !== "string") return "";
-  const command = value.trim();
-  const executable = command.match(/^[\w.-]+(?=\s|$)/)?.[0];
-  if (!executable || sensitive.test(executable)) return "[REDACTED]";
-  const simple = /^(?:git|ls|pwd|find|rg|grep|cat|head|tail|wc|npm|pnpm|yarn|bun|node|python3?|cargo|go|make|cd|mkdir|du|df|which|whoami|date|uname|tree|tsc|sort|uniq)\b/;
-  const parts = command.split(/\s*(?:\||&&)\s*/);
-  if (!sensitive.test(command) && parts.every(part => simple.test(part) && /^[\w .@/:+*,'"\p{L}-]+$/u.test(part))) {
-    return displayText(command);
-  }
-  return executable + " …";
-}
-
 export function toolDetail(name: string, args: unknown) {
   const input = fields(args);
-  if (name === "bash") return commandPreview(input.command);
+  if (name === "bash") return shellCommand(input.command);
   if (name === "mcp_call") return [input.id, input.tool].map(displayText).filter(Boolean).join("/");
   if (name === "skills_read" || name === "mcp_connect") return displayText(input.id);
   if (name === "capabilities_search" || name === "faber_memory_search") return displayText(input.query);
@@ -50,10 +38,15 @@ export function toolDetail(name: string, args: unknown) {
   return [input.pattern, input.path].map(displayText).filter(Boolean).join(" · ").slice(0, 180);
 }
 
-export function toolResult(item: ChatToolActivity, result: unknown, failed: boolean) {
+export function toolResult(item: ChatToolActivity, result: unknown, failed: boolean, partial = false) {
   const parts = fields(result).content;
-  const text = Array.isArray(parts) ? parts.filter(part => part?.type === "text" && typeof part.text === "string")
-    .map(part => part.text as string).join("\n").slice(0, 24000) : "";
+  const raw = Array.isArray(parts) ? parts.filter(part => part?.type === "text" && typeof part.text === "string")
+    .map(part => part.text as string).join("\n") : "";
+  const text = raw.slice(0, 24000);
+  if (item.name === "bash" && !text.startsWith("Tool approval ")) {
+    const truncated = raw.length > text.length || !!fields(fields(result).details).truncation;
+    shellResult(item, text, partial, truncated);
+  }
   if (failed) {
     item.error = text.startsWith("Tool approval ") ? "操作未获批准"
       : item.name === "computer_open_url" ? openUrlError(text)
@@ -69,14 +62,6 @@ export function toolResult(item: ChatToolActivity, result: unknown, failed: bool
       const list = item.name === "computer_targets" ? data.targets : observation.interactive_elements;
       if (Array.isArray(list)) item.count = list.length;
     } catch { /* Never show a raw observation, image or partial response. */ }
-  } else if (item.name === "bash") {
-    // Partial output can split a secret between chunks. Only show known
-    // diagnostic forms. Other output is represented by a line count.
-    const lines = text.trimEnd().split("\n");
-    item.count = text && text !== "(no output)" ? lines.length : 0;
-    const safe = lines.slice(0, 16).filter(line => !sensitive.test(line) &&
-      /^(?:v?\d{1,4}(?:\.\d{1,5}){1,3}|(?:PASS|FAIL|ok|success|done|ready)|[ MADRCU?!]{2} [\w./-]+|(?:tests?|pass|fail|skipped|duration_ms)\s+\d+(?:\.\d+)?|\d+ (?:passed|failed|skipped))$/i.test(line));
-    if (safe.length) item.output = safe.join("\n").slice(0, 800);
   } else if (item.name === "faber_memory_search" || item.name === "capabilities_search") {
     try {
       const data = JSON.parse(text);

@@ -31,7 +31,7 @@ const icon = computed(() => {
 </script>
 
 <template>
-  <Trace :icon="icon" :title="toolLabel(item.name)"
+  <Trace :icon="icon" :title="toolLabel(item.name)" :terminal="item.name === 'bash'"
     :detail="item.detail" :status="status" :running="item.status === 'running'" :failed="item.status === 'error'">
     <div class="mb-1 flex flex-wrap justify-between gap-1">
       <code>{{ item.name }}</code>

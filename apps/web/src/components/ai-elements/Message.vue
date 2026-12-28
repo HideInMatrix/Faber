@@ -4,6 +4,7 @@ import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import { Paperclip } from '@lucide/vue'
 import type { ChatTurn } from '@micromatrix/control-plane'
 import { t } from '@/composables/useLocale'
+import MessageMedia from './MessageMedia.vue'
 import ChatMarkdown from '../chat/ChatMarkdown'
 
 defineProps<{
@@ -24,7 +25,8 @@ defineProps<{
       <Bubble align="end" variant="muted">
         <BubbleContent class="ai-message-user">
           <div v-for="(file, index) in attachments" :key="index" class="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Paperclip :size="13" class="shrink-0" /><span class="truncate" :title="file.name">{{ file.name }}</span>
+            <MessageMedia v-if="'data' in file" :media="{ kind: 'image', name: file.name, src: 'data:image/jpeg;base64,' + file.data }" />
+            <Paperclip v-else :size="13" class="shrink-0" /><span class="truncate" :title="file.name">{{ file.name }}</span>
           </div>
           <ChatMarkdown v-if="content" :source="content" />
           <slot v-else />
@@ -45,7 +47,7 @@ defineProps<{
       </MessageHeader>
       <slot name="tools" />
       <div class="ai-message-body">
-        <ChatMarkdown v-if="content" :source="content" />
+        <ChatMarkdown v-if="content" :source="content" :rich="!streaming" />
         <slot />
       </div>
       <div v-if="streaming" role="status" class="mt-2 flex items-center gap-2 text-xs text-muted-foreground">

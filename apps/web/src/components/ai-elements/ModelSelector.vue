@@ -13,7 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { InputGroupButton } from '@/components/ui/chat-input-group'
-import type { ChatModel, ChatThinkingEffort } from '@micromatrix/control-plane'
+import type { ChatModel, ChatThinkingEffort, ChatThinkingLevel } from '@micromatrix/control-plane'
 import { t } from '@/composables/useLocale'
 
 // Both menus are copied from shadcn-vue's ModelSelectorDemo.vue (see docs/shadcn-vue.md).
@@ -40,9 +40,9 @@ const providers = computed(() => {
   return [...groups.values()]
 })
 const effortLabels = {
-  default: '默认', none: '关闭思考', low: '低', medium: '中', high: '高',
-} satisfies Record<ChatThinkingEffort, string>
-const efforts = computed(() => (Object.keys(effortLabels) as ChatThinkingEffort[])
+  low: '低', medium: '中', high: '高', xhigh: '极高',
+} satisfies Record<ChatThinkingLevel, string>
+const efforts = computed(() => (Object.keys(effortLabels) as ChatThinkingLevel[])
   .filter(id => !props.allowedEfforts || props.allowedEfforts.includes(id))
   .map(id => ({ id, name: t(effortLabels[id]) })))
 // Reka also emits non-string values. Accept only entries in the active menu.
@@ -61,7 +61,11 @@ const effort = computed<ChatThinkingEffort, AcceptableValue>({
   },
 })
 const currentModel = computed(() => props.options.find(item => item.value === model.value))
-const currentEffort = computed(() => t(effortLabels[effort.value] ?? '默认'))
+const currentEffort = computed(() => {
+  if (effort.value === 'default') return t('默认')
+  if (effort.value === 'none') return t('关')
+  return t(effortLabels[effort.value])
+})
 const modelTitle = computed(() => {
   const item = currentModel.value
   return item ? (item.providerName || item.provider) + ' · ' + item.model : t('选择模型')
@@ -80,12 +84,12 @@ const modelLabel = computed(() => {
     <DropdownMenuTrigger as-child>
       <InputGroupButton
         size="sm"
-        variant="outline"
+        variant="ghost"
         :aria-label="t('选择模型')"
         :title="modelTitle"
         v-bind="{ 'aria-description': modelTitle }"
         :disabled="disabled || refreshing"
-        class="ai-model-select ml-auto min-w-0 max-w-[min(220px,100%)]"
+        class="ai-model-select ml-auto min-w-0 max-w-[min(220px,100%)] rounded-full text-muted-foreground hover:text-foreground"
       >
         <span class="truncate">{{ modelLabel }}</span>
         <ChevronDownIcon :size="13" />
@@ -111,35 +115,39 @@ const modelLabel = computed(() => {
       </DropdownMenuRadioGroup>
     </DropdownMenuContent>
   </DropdownMenu>
-  <DropdownMenu>
+  <DropdownMenu v-if="efforts.length">
     <DropdownMenuTrigger as-child>
       <InputGroupButton
         size="sm"
-        variant="outline"
-        :aria-label="t('思考程度')"
-        :title="t('思考程度（需模型支持）')"
+        variant="ghost"
+        :aria-label="t('思考强度')"
         v-bind="{ 'aria-description': currentEffort }"
-        :disabled="disabled || refreshing || allowedEfforts?.length === 0"
-        class="ai-effort-select min-w-0"
+        :disabled="disabled || refreshing"
+        class="ai-effort-select min-w-0 rounded-full text-muted-foreground hover:text-foreground"
       >
-        <span v-if="effort !== 'none'" class="text-muted-foreground">{{ t('思考') }}</span>
         {{ currentEffort }}
         <ChevronDownIcon :size="13" />
       </InputGroupButton>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="start" :collision-padding="8" class="qc-menu w-36 max-h-[50vh] overflow-y-auto">
-      <DropdownMenuGroup>
-        <DropdownMenuLabel>{{ t('思考程度') }}</DropdownMenuLabel>
-        <DropdownMenuRadioGroup v-model="effort">
-          <DropdownMenuRadioItem
-            v-for="item in efforts"
-            :key="item.id"
-            :value="item.id"
-          >
-            {{ item.name }}
-          </DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-      </DropdownMenuGroup>
+      <DropdownMenuRadioGroup v-model="effort" v-bind="{ 'aria-label': t('思考强度') }">
+        <DropdownMenuRadioItem
+          v-for="item in efforts"
+          :key="item.id"
+          :value="item.id"
+        >
+          {{ item.name }}
+        </DropdownMenuRadioItem>
+      </DropdownMenuRadioGroup>
     </DropdownMenuContent>
   </DropdownMenu>
 </template>
+
+<style scoped>
+:is(.ai-model-select, .ai-effort-select):focus-visible {
+  color: oklch(var(--foreground));
+  background: oklch(var(--accent));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+</style>

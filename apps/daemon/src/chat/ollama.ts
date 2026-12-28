@@ -1,9 +1,21 @@
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
-import type { ChatThinkingEffort } from "@micromatrix/control-plane";
+import type { ChatThinkingEffort, ChatThinkingLevel } from "@micromatrix/control-plane";
 import type { Model } from "@earendil-works/pi-ai";
-import { normalizeBaseUrl, sanitizeSecret, uniqueStrings, type ChatProvider, type PiModelBinding } from "./provider.js";
+import { normalizeBaseUrl, sanitizeSecret, streamingFetch, uniqueStrings, type ChatProvider, type PiModelBinding } from "./provider.js";
 
 const DEFAULT_ORIGIN = "http://127.0.0.1:11434";
+
+// /api/show may declare named levels, a boolean toggle, or no metadata.
+// Only advertise levels we can send back under their exact wire names.
+function namedLevels(values: unknown): Partial<Record<ChatThinkingLevel, string>> | undefined {
+  if (!Array.isArray(values)) return undefined;
+  const levels: Partial<Record<ChatThinkingLevel, string>> = {};
+  for (const level of ["low", "medium", "high", "xhigh"] as const) {
+    if (values.includes(level)) levels[level] = level;
+  }
+  if (!levels.xhigh && values.includes("max")) levels.xhigh = "max";
+  return levels;
+}
 
 export interface OllamaProviderConfig {
   id?: string;
@@ -76,26 +88,32 @@ export class OllamaProvider implements ChatProvider {
 
   async #capabilities(name: string, signal: AbortSignal) {
     try {
-      const info = await this.#request("show", signal, { model: name }) as { capabilities?: string[] };
-      if (Array.isArray(info?.capabilities)) return info.capabilities;
+      const info = await this.#request("show", AbortSignal.any([signal, AbortSignal.timeout(8000)]), { model: name }) as {
+        capabilities?: string[]; thinking?: { values?: unknown };
+      };
+      const capabilities = Array.isArray(info?.capabilities) ? info.capabilities : undefined;
+      const levels = namedLevels(info?.thinking?.values) ?? (capabilities && !capabilities.includes("thinking") ? {} : undefined);
+      return { capabilities, levels };
     } catch {
       // Remote/proxied Ollama models may not support /api/show.
     }
-    return undefined;
+    return { capabilities: undefined, levels: undefined };
   }
 
   async thinkingEfforts(name: string, signal: AbortSignal): Promise<ChatThinkingEffort[] | null> {
-    const capabilities = await this.#capabilities(name, signal);
-    if (!capabilities) return null;
-    return capabilities.includes("thinking") ? ["default", "none", "low", "medium", "high"] : ["default", "none"];
+    const { levels } = await this.#capabilities(name, signal);
+    return levels ? ["default", "none", ...Object.keys(levels) as ChatThinkingLevel[]] : null;
   }
 
   async resolve(name: string, _withTools: boolean, signal: AbortSignal, thinkingEffort: ChatThinkingEffort = "default"): Promise<PiModelBinding> {
-    const capabilities = await this.#capabilities(name, signal);
+    const { capabilities, levels } = await this.#capabilities(name, signal);
     const supportsVision = this.#vision || Boolean(capabilities?.includes("vision"));
-    const supportsThinking = Boolean(capabilities?.includes("thinking"));
-    if (capabilities && !supportsThinking && thinkingEffort !== "default" && thinkingEffort !== "none") {
-      throw new Error("当前模型不支持思考程度，请选择默认或关闭。");
+    let wireEffort: string | undefined;
+    if (thinkingEffort === "none") {
+      if (!capabilities || capabilities.includes("thinking")) wireEffort = "none";
+    } else if (thinkingEffort !== "default") {
+      wireEffort = levels ? levels[thinkingEffort] : thinkingEffort;
+      if (!wireEffort) throw new Error("当前模型不支持所选思考强度，请刷新模型列表。");
     }
     const model: Model<"openai-completions"> = {
       id: name,
@@ -124,10 +142,10 @@ export class OllamaProvider implements ChatProvider {
         apiKey: this.#apiKey || "ollama",
         maxRetries: 0,
         maxTokens: model.maxTokens,
-        fetch: (url, init) => fetch(url, { ...init, redirect: "error" }),
+        fetch: streamingFetch((url, init) => (options?.fetch ?? fetch)(url, { ...init, redirect: "error" })),
         onPayload: payload => ({
           ...(payload as object),
-          ...(thinkingEffort !== "default" && (supportsThinking || !capabilities) ? { reasoning_effort: thinkingEffort } : {}),
+          ...(wireEffort ? { reasoning_effort: wireEffort } : {}),
         }),
       }),
     };

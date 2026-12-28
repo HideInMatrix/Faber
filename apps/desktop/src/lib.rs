@@ -58,6 +58,25 @@ fn runtime_saved_secrets(app: tauri::AppHandle) -> Result<saved_secrets::SavedSe
   saved_secrets::read(&config_file, &std::env::vars().collect())
 }
 
+// Only the native save dialog chooses the destination. Never accept a path
+// from a model response or grant the webview a general file-writing API.
+#[tauri::command]
+async fn save_chat_artifact(window: tauri::WebviewWindow, name: String, content: String) -> Result<bool, String> {
+  use tauri_plugin_dialog::DialogExt;
+  if window.label() != "main" || name.chars().count() > 80 || name.starts_with('.')
+    || !name.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    || !matches!(name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).as_deref(),
+      Some("txt" | "json" | "md" | "diff" | "patch" | "log" | "css" | "yaml" | "yml" | "csv")) {
+    return Err("Invalid file name".into());
+  }
+  let Some(file) = window.dialog().file().set_parent(&window).set_file_name(name).blocking_save_file() else {
+    return Ok(false);
+  };
+  let path = file.into_path().map_err(|_| "Invalid file path")?;
+  std::fs::write(path, content).map_err(|_| "Cannot save file")?;
+  Ok(true)
+}
+
 #[tauri::command]
 fn open_authorization_url(url: String) -> Result<(), String> {
   let parsed = tauri::Url::parse(&url).map_err(|_| "Invalid OAuth URL")?;
@@ -84,7 +103,7 @@ pub fn run() {
     .plugin(tauri_plugin_shell::init())
     .plugin(tauri_plugin_updater::Builder::new().build())
     .plugin(tauri_plugin_process::init())
-    .invoke_handler(tauri::generate_handler![desktop_service_error, show_permission_prompt, clear_permission_prompt, runtime_saved_secrets, open_authorization_url, open_computer_use_settings,
+    .invoke_handler(tauri::generate_handler![desktop_service_error, show_permission_prompt, clear_permission_prompt, runtime_saved_secrets, save_chat_artifact, open_authorization_url, open_computer_use_settings,
       update_preferences::get_update_preferences, update_preferences::save_update_preferences, update_preferences::check_update_with_prefix])
     .setup(|app| {
       let service = Arc::new(Mutex::new(ServiceState::default()));

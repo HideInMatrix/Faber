@@ -263,14 +263,28 @@ async function send(retry = false) {
   if (retry) turns.value.pop()
   turns.value.push(pending)
   const turn = turns.value.at(-1)!
+  // Coalesce token bursts without reordering activity offsets or final status.
+  let buffer = ''
+  let frame: number | undefined
+  function flush() {
+    if (frame !== undefined) window.cancelAnimationFrame(frame)
+    frame = undefined
+    if (buffer) turn.answer += buffer
+    buffer = ''
+  }
   try {
     await chatApi.stream(input, event => {
+      if (event.type === 'text') {
+        buffer += event.value
+        frame ??= window.requestAnimationFrame(flush)
+        return
+      }
+      flush()
       if (event.type === 'browser_profiles') browserChoice.value = event
       if (event.type === 'start') {
         turn.id = event.id
         if (stopping.value) void chatApi.stop(thread.value).catch(() => { stopping.value = false })
       }
-      if (event.type === 'text') turn.answer += event.value
       if (event.type === 'tool') turn.tools.push(event.value)
       if ((event.type === 'tool' || event.type === 'activity') && event.activity) {
         turn.activities ??= []
@@ -286,6 +300,7 @@ async function send(retry = false) {
       }
     })
   } catch (e) {
+    flush()
     error.value = message(e)
     if (!retry && !draft.value) { draft.value = prompt; attachments.value = files }
     try { turns.value = await chatApi.history(thread.value) }

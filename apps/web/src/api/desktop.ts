@@ -219,31 +219,45 @@ export const chatApi = {
   deactivatePlugins: () => call<ChatPluginStatus>('chat_deactivate_plugins'),
   async stream(input: ChatInput, onEvent: (event: ChatEvent) => void) {
     await waitForDesktopControl()
-    const response = await fetch(`${controlUrl}/api/desktop`, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ method: 'chat_stream', args: [input] }),
-      signal: AbortSignal.timeout(310000),
-    })
-    if (!response.ok) throw new Error((await response.json()).error)
-    if (!response.body) throw new Error('模型响应中断')
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    try {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) throw new Error('模型响应中断')
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop()!
-        for (const line of lines) {
-          const event = JSON.parse(line) as ChatEvent
-          onEvent(event)
-          if (event.type === 'finish') return
-        }
-      }
-    } finally {
-      await reader.cancel().catch(() => {})
+    const controller = new AbortController()
+    let timer: number | undefined
+    function touch() {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => controller.abort(), 90_000)
     }
+    touch()
+    try {
+      const response = await fetch(`${controlUrl}/api/desktop`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ method: 'chat_stream', args: [input] }),
+        signal: controller.signal,
+      })
+      if (!response.ok) throw new Error((await response.json()).error)
+      if (!response.body) throw new Error('模型响应中断')
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) throw new Error('模型响应中断')
+          touch()
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split('\n')
+          buffer = lines.pop()!
+          for (const line of lines) {
+            const event = JSON.parse(line) as ChatEvent
+            if (event.type === 'heartbeat') continue
+            onEvent(event)
+            if (event.type === 'finish') return
+          }
+        }
+      } finally {
+        await reader.cancel().catch(() => {})
+      }
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error('与本机对话服务的连接已超时，请重试。')
+      throw error
+    } finally { window.clearTimeout(timer) }
   },
 }

@@ -6,7 +6,7 @@ import Reasoning from './Reasoning.vue'
 import Task from './Task.vue'
 import Tool from './Tool.vue'
 
-const props = defineProps<{ answer: string; activities: ChatActivity[] }>()
+const props = defineProps<{ answer: string; streaming: boolean; activities: ChatActivity[] }>()
 const parts = computed(() => {
   const list: Array<string | ChatActivity | ChatToolActivity[]> = []
   let cursor = 0
@@ -30,7 +30,7 @@ const parts = computed(() => {
 <template>
   <div class="grid min-w-0 grid-cols-1 gap-1">
     <template v-for="(part, index) in parts" :key="index">
-      <ChatMarkdown v-if="typeof part === 'string'" :source="part" />
+      <ChatMarkdown v-if="typeof part === 'string'" :source="part" :rich="!streaming || index < parts.length - 1" />
       <Task v-else-if="Array.isArray(part)" :items="part" />
       <Reasoning v-else-if="part.kind === 'reasoning'" :item="part" />
       <Tool v-else :item="part" />
