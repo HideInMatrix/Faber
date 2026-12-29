@@ -37,7 +37,7 @@ export function assertComputerUsePackage(directory) {
   if (hasRdp) required.push(computerUseRdpFile, ...computerUseRdpNotices)
   for (const file of required) if (!files.includes(file)) throw new Error(`Computer Use package missing: ${file}`)
   const pkg = JSON.parse(readFileSync(path.join(directory, 'package.json'), 'utf8'))
-  if (pkg.name !== '@hideinmatrix/computer-use' || pkg.version !== '0.14.1'
+  if (pkg.name !== '@hideinmatrix/computer-use' || pkg.version !== '0.14.2'
     || pkg.repository?.url !== 'git+https://github.com/HideInMatrix/computer-use.git'
     || pkg.license !== 'SEE LICENSE IN LICENSE'
     || pkg.scripts || pkg.devDependencies
