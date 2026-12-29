@@ -1,11 +1,14 @@
+import { diagnosticText } from "./diagnostics.js";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { ChatThinkingEffort } from "@micromatrix/control-plane";
 import type { Api, Model } from "@earendil-works/pi-ai";
 
+type HttpFailure = (status: number, body: string) => void;
+
 export interface PiModelBinding {
   model: Model<Api>;
   supportsTools?: boolean;
-  stream: StreamFn;
+  stream: (...args: [...Parameters<StreamFn>, onFailure?: HttpFailure]) => ReturnType<StreamFn>;
 }
 
 export interface ChatProvider {
@@ -45,18 +48,25 @@ export function uniqueStrings(items: readonly string[]): string[] {
 export function sanitizeSecret(text: string, secret?: string): string {
   let output = text;
   if (secret && secret.length >= 4) output = output.replaceAll(secret, "[REDACTED]");
-  return output.slice(0, 300);
+  return diagnosticText(output);
 }
 
 // Some fetch implementations leave a pending SSE read after aborting a
 // request whose headers have already arrived. Bind cancellation to the body
 // as well, so a silent relay cannot hold Pi (or the chat thread) open.
-export function streamingFetch(request: typeof fetch = fetch): typeof fetch {
+export function streamingFetch(request: typeof fetch = fetch, onFailure?: HttpFailure): typeof fetch {
   return async (url, init) => {
     const response = await request(url, init);
     const signal = init?.signal;
-    if (!signal || !response.body) return response;
-    const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal });
+    if (!response.body) return response;
+    const readable = signal
+      ? new Response(response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal }), response)
+      : response;
+    if (response.ok || !onFailure) return readable;
+    // Pi normalizes provider errors and shortens their bodies. Keep the original
+    // HTTP error for this turn only, without buffering successful SSE responses.
+    const body = await readable.text();
+    onFailure(response.status, body);
     return new Response(body, response);
   };
 }

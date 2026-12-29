@@ -293,9 +293,11 @@ async function send(retry = false) {
       if (event.type === 'finish') {
         turn.status = event.status
         if (event.error) turn.error = event.error
+        if (event.errorDetail) turn.errorDetail = event.errorDetail
         if (retry && previous && (event.status === 'error' || event.status === 'stopped')) {
           turns.value.splice(-1, 1, previous)
-          toast.info(t(event.error ?? '已停止'))
+          if (event.status === 'error') error.value = [t(event.error ?? '模型生成失败'), event.errorDetail].filter(Boolean).join('\n')
+          else toast.info(t('已停止'))
         }
       }
     })

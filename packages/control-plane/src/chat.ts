@@ -96,6 +96,7 @@ export interface ChatToolActivity extends Activity {
   kind: "tool";
   name: string;
   detail: string;
+  input?: string;
   output?: string;
   terminal?: { truncated: boolean; redacted: boolean };
   count?: number;
@@ -120,6 +121,7 @@ export interface ChatTurn extends ChatModel {
   tools: string[];
   status: "complete" | "stopped" | "error" | "length";
   error?: string;
+  errorDetail?: string;
 }
 
 export interface ChatInput extends ChatModel {
@@ -142,7 +144,7 @@ export type ChatEvent =
   | { type: "text"; value: string }
   | { type: "tool"; value: string; activity?: ChatToolActivity }
   | { type: "activity"; activity: ChatActivity }
-  | { type: "finish"; status: ChatTurn["status"]; error?: string };
+  | { type: "finish"; status: ChatTurn["status"]; error?: string; errorDetail?: string };
 
 export interface ChatControl {
   models(): Promise<ChatModel[]>;

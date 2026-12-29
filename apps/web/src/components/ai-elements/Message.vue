@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Message, MessageContent, MessageFooter, MessageHeader } from '@/components/ui/message'
+import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import { Paperclip } from '@lucide/vue'
 import type { ChatTurn } from '@micromatrix/control-plane'
@@ -16,6 +17,7 @@ defineProps<{
   stopping?: boolean
   status?: ChatTurn['status']
   error?: string
+  errorDetail?: string
 }>()
 </script>
 
@@ -55,7 +57,12 @@ defineProps<{
         {{ stopping ? t('正在停止…') : t('正在生成…') }}
       </div>
       <template v-else>
-        <p v-if="status === 'error'" role="alert" class="mt-2 text-sm text-destructive">{{ t(error || '模型生成失败') }}</p>
+        <div v-if="status === 'error'" role="alert" class="mt-2 min-w-0 text-sm text-destructive">
+          <p class="whitespace-pre-wrap [overflow-wrap:anywhere]">{{ t(error || '模型生成失败') }}</p>
+          <CodeBlock v-if="errorDetail" variant="destructive" size="sm" class="mt-2">
+            <CodeBlockContent wrap class="max-h-[45vh] whitespace-pre-wrap [overflow-wrap:anywhere]">{{ errorDetail }}</CodeBlockContent>
+          </CodeBlock>
+        </div>
         <p v-else-if="status && status !== 'complete'" class="mt-2 text-xs text-muted-foreground">
           {{ status === 'length' ? t('已达到输出上限') : t('已停止') }}
         </p>

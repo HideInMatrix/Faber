@@ -5,7 +5,7 @@ import { isIP } from "node:net";
 import { DesktopCommandRouter, UnsupportedDesktopCommandError } from "./commands.js";
 import type { ControlPlaneOptions, DesktopApiRequest } from "./types.js";
 
-const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const ALLOWED_ORIGINS = new Set([
   "http://127.0.0.1:5173",
   "http://localhost:5173",

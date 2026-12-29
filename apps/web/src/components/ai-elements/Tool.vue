@@ -38,14 +38,23 @@ const icon = computed(() => {
       <span v-if="item.durationMs !== undefined">{{ elapsedLabel(item.durationMs) }}</span>
     </div>
     <Terminal v-if="item.name === 'bash'" :item="item" />
-    <CodeBlock v-else-if="item.detail" size="sm" class="mb-1 bg-secondary">
-      <CodeBlockContent wrap class="max-h-32 whitespace-pre-wrap [overflow-wrap:anywhere]">{{ item.detail }}</CodeBlockContent>
-    </CodeBlock>
+    <template v-if="item.input || (item.name !== 'bash' && item.detail)">
+      <div class="my-1 font-medium">{{ t('调用参数') }}</div>
+      <CodeBlock size="sm" class="mb-1 bg-secondary">
+        <CodeBlockContent wrap class="max-h-[40vh] whitespace-pre-wrap [overflow-wrap:anywhere]">{{ item.input || item.detail }}</CodeBlockContent>
+      </CodeBlock>
+    </template>
     <p v-if="item.count !== undefined && item.name.startsWith('computer_')">
       {{ t(item.name === 'computer_targets' ? '发现 {count} 个目标' : '识别到 {count} 个交互元素', { count: item.count }) }}
     </p>
     <p v-else-if="item.count !== undefined && item.name !== 'bash' && !item.name.endsWith('_search')">{{ t('返回 {count} 行', {count: item.count}) }}</p>
     <p v-if="item.error" class="my-1 text-destructive">{{ t(item.error) }}</p>
+    <template v-if="item.name !== 'bash' && item.output">
+      <div class="my-1 font-medium">{{ t(item.error ? '错误详情' : '工具结果') }}</div>
+      <CodeBlock size="sm" class="mb-1 bg-secondary">
+        <CodeBlockContent wrap class="max-h-[55vh] whitespace-pre-wrap [overflow-wrap:anywhere]">{{ item.output }}</CodeBlockContent>
+      </CodeBlock>
+    </template>
     <Item v-for="(approval,i) in item.approvals" :key="i" variant="outline" size="sm" class="mt-1 gap-1.5 p-2 text-xs">
       <ItemMedia><ShieldCheck :size="14" aria-hidden="true" /></ItemMedia>
       <ItemContent>{{ t(approval.source === 'ai' ? 'AI 审核' : '人工审批') }} · {{ t(approvals[approval.status]) }}</ItemContent>

@@ -175,12 +175,12 @@ export class ChatService implements ChatControl {
     const workspace = this.workspace();
     const provider = this.#findProvider(data.provider);
     if (!provider || typeof data.model !== "string" || !data.model.trim() || typeof data.prompt !== "string" || !data.prompt.trim()
-      || data.prompt.length > 6000 || typeof data.retry !== "boolean") {
+      || typeof data.retry !== "boolean") {
       throw new Error("Invalid chat request");
     }
     const requestedMode = resolveToolMode(data);
     if (this.#active.has(thread)) throw new Error("请先停止生成");
-    const history = this.store.history(workspace, thread, 64);
+    const history = this.store.history(workspace, thread);
     const last = history.at(-1);
     if (workspace !== data.workspace || (last?.id ?? null) !== data.previous ||
       (data.retry && last?.prompt !== data.prompt)) throw new Error("对话已变更，请重新打开。");
@@ -255,6 +255,7 @@ export class ChatService implements ChatControl {
         this.store.save(workspace, thread, turn, data.retry ? data.previous : null);
       }
     }
-    await emit({ type: "finish", status: turn.status, ...(turn.error ? { error: turn.error } : {}) });
+    await emit({ type: "finish", status: turn.status, ...(turn.error ? { error: turn.error } : {}),
+      ...(turn.errorDetail ? { errorDetail: turn.errorDetail } : {}) });
   }
 }

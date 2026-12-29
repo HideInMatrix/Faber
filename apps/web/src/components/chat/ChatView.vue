@@ -108,7 +108,7 @@ onBeforeUnmount(() => {
           :streaming="sending && index === turns.length - 1"
           :stopping="stopping"
           :status="turn.status"
-          v-bind="turn.error ? { error: turn.error } : {}"
+          v-bind="{ ...(turn.error && { error: turn.error }), ...(turn.errorDetail && { errorDetail: turn.errorDetail }) }"
         >
           <ToolCallGroup v-if="turn.activities?.length" :activities="turn.activities" :answer="turn.answer" :streaming="sending && index === turns.length - 1" />
           <template v-if="!turn.activities?.length && turn.tools.length" #tools>
@@ -140,7 +140,7 @@ onBeforeUnmount(() => {
 
     <footer class="chat-footer">
       <div v-if="error || modelError" class="mb-2 flex items-center gap-2 text-sm text-destructive" role="alert">
-        <span class="min-w-0 flex-1">{{ t(error || modelError) }}</span>
+        <span class="max-h-[30vh] min-w-0 flex-1 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{{ t(error || modelError) }}</span>
         <Button v-if="modelError && !options.length" variant="outline" size="sm" :disabled="busy" @click="router.push({ name: 'settings' })">
           {{ t('去设置模型') }}
         </Button>

@@ -487,8 +487,6 @@ defineExpose({ focus })
             <RefreshCw :size="14" :class="{ 'animate-spin': refreshingModels }" />
           </Button>
 
-          <span v-if="modelValue.length > 5000" class="text-[11px] leading-none text-muted-foreground">{{ modelValue.length }}/6000</span>
-
           <InputGroupButton
             v-if="sending"
             type="button"

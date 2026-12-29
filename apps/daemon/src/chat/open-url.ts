@@ -13,11 +13,12 @@ const errors = {
   scope: "网址或跳转目标不在允许访问的网站范围内。",
   denied: "当前浏览器权限不允许新建标签页。",
   stale: "浏览器状态已变化，本次操作未执行。",
+  recovery: "浏览器上一次会话未正常结束，请重连浏览器扩展或重启插件后重试。",
+  closed: "浏览器控制服务已停止，请重新启用插件。",
   unconfirmed: "无法确认新标签页的最终状态，请先检查浏览器，避免重复打开。",
 } as const;
 
-// Pi also reports schema validation failures as tool_execution_end. Only
-// project known categories, never echo validation arguments or MCP payloads.
+// Short localized heading. The tool card carries the separate response text.
 export function openUrlError(text: string) {
   if (text.startsWith('Validation failed for tool "computer_open_url"')) return errors.invalid;
   if (Object.hasOwn(errors, text)) return errors[text as keyof typeof errors];
@@ -27,10 +28,13 @@ export function openUrlError(text: string) {
     if (details?.outcome === "dispatched_unverified" || details?.created_target) return errors.unconfirmed;
     if (error === "BROWSER_EXTENSION_NOT_CONNECTED") return errors.disconnected;
     if (error === "BROWSER_USER_PAUSED" || error === "USER_RESUME_REQUIRED") return errors.paused;
+    if (error === "BROWSER_RECOVERY_REQUIRED" || error === "CONTROL_DRAIN_TIMEOUT") return errors.recovery;
+    if (error === "BUSY") return details?.batch_phase !== undefined ? errors.busy : errors.recovery;
     if (error === "BROWSER_BUSY") return errors.busy;
+    if (error === "CLOSED") return errors.closed;
     if (error === "STALE_OBSERVATION" && details?.outcome === "not_dispatched") return errors.stale;
     if (error === "READ_ONLY" || error === "CAPABILITY_DISABLED") return errors.denied;
-  } catch { /* No arbitrary exception text in the transcript. */ }
+  } catch { /* Plain text errors use the fallback heading. */ }
   return errors.unconfirmed;
 }
 

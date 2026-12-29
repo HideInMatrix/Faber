@@ -1,6 +1,7 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { ApprovalEvent } from "@micromatrix/approval";
 import type { ChatActivity, ChatEvent, ChatReasoning, ChatToolActivity, ChatTurn } from "@micromatrix/control-plane";
+import { toolInput } from "./diagnostics.js";
 import { shellDisplayState } from "./terminal.js";
 import { VisibleText } from "./visible-text.js";
 import { displayText, toolDetail, toolResult } from "./tool-display.js";
@@ -86,6 +87,10 @@ export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promis
       const name = displayText(event.toolName);
       const detail = toolDetail(name, event.args);
       tool = { ...start(), kind: "tool", name, detail, approvals: [] };
+      const args = event.args;
+      if (name !== "bash" || Object.keys(args ?? {}).some(key => key !== "command")) {
+        tool.input = toolInput(args);
+      }
       if (name === "bash") tool.terminal = shellDisplayState(detail);
       timeline.push(tool);
       const value = [name, detail].filter(Boolean).join(" ");

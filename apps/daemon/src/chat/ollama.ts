@@ -4,6 +4,50 @@ import type { Model } from "@earendil-works/pi-ai";
 import { normalizeBaseUrl, sanitizeSecret, streamingFetch, uniqueStrings, type ChatProvider, type PiModelBinding } from "./provider.js";
 
 const DEFAULT_ORIGIN = "http://127.0.0.1:11434";
+const DEFAULT_CONTEXT_WINDOW = 32768;
+const MIN_CONTEXT_WINDOW = 2048;
+const MIN_OUTPUT_TOKENS = 1024;
+const MAX_OUTPUT_TOKENS = 32768;
+
+function positiveInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+export function ollamaTokenLimits(info?: { model_info?: Record<string, unknown>; parameters?: string }): {
+  contextWindow: number;
+  maxTokens: number;
+} {
+  let modelInfoCtx: number | undefined;
+  const modelInfo = info?.model_info;
+  if (modelInfo && typeof modelInfo === "object") {
+    const arch = typeof modelInfo["general.architecture"] === "string" ? modelInfo["general.architecture"] : undefined;
+    if (arch) modelInfoCtx = positiveInt(modelInfo[`${arch}.context_length`]);
+    if (modelInfoCtx === undefined) {
+      for (const [key, value] of Object.entries(modelInfo)) {
+        if (!key.endsWith(".context_length")) continue;
+        const parsed = positiveInt(value);
+        if (parsed !== undefined) {
+          modelInfoCtx = parsed;
+          break;
+        }
+      }
+    }
+  }
+  const params = typeof info?.parameters === "string" ? info.parameters : "";
+  const numCtxMatch = params.match(/^\s*num_ctx\s+(\d+)\b/m);
+  const numCtx = numCtxMatch ? positiveInt(Number(numCtxMatch[1])) : undefined;
+  const rawContext = numCtx !== undefined && modelInfoCtx !== undefined
+    ? Math.min(numCtx, modelInfoCtx)
+    : (numCtx ?? modelInfoCtx ?? DEFAULT_CONTEXT_WINDOW);
+  const contextWindow = Math.max(MIN_CONTEXT_WINDOW, rawContext);
+  const derived = Math.max(MIN_OUTPUT_TOKENS, Math.min(MAX_OUTPUT_TOKENS, Math.floor(contextWindow / 2)));
+  const numPredictMatch = params.match(/^\s*num_predict\s+(-?\d+)\b/m);
+  const numPredict = numPredictMatch ? Number(numPredictMatch[1]) : undefined;
+  const maxTokens = numPredict !== undefined && Number.isSafeInteger(numPredict) && numPredict > 0
+    ? Math.max(MIN_OUTPUT_TOKENS, Math.min(derived, numPredict))
+    : derived;
+  return { contextWindow, maxTokens };
+}
 
 // /api/show may declare named levels, a boolean toggle, or no metadata.
 // Only advertise levels we can send back under their exact wire names.
@@ -63,11 +107,11 @@ export class OllamaProvider implements ChatProvider {
       ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
     }).catch((error: unknown) => {
       const detail = error instanceof Error ? sanitizeSecret(error.message, this.#apiKey) : "";
-      throw new Error(detail ? `无法连接 Ollama（${this.#origin}），请检查服务地址和网络状态。` : "无法连接 Ollama，请启动 Ollama 后刷新。");
+      throw new Error(detail ? `无法连接 Ollama（${this.#origin}）\n${detail}` : "无法连接 Ollama，请启动 Ollama 后刷新。");
     });
     if (!response.ok) {
-      await response.body?.cancel();
-      throw new Error(`Ollama 请求失败（HTTP ${response.status}），请检查模型和工具支持情况。`);
+      const body = sanitizeSecret(await response.text().catch(() => ""), this.#apiKey);
+      throw new Error(`Ollama 请求失败（HTTP ${response.status}）\n${body}`.trimEnd());
     }
     return response.json();
   }
@@ -89,15 +133,18 @@ export class OllamaProvider implements ChatProvider {
   async #capabilities(name: string, signal: AbortSignal) {
     try {
       const info = await this.#request("show", AbortSignal.any([signal, AbortSignal.timeout(8000)]), { model: name }) as {
-        capabilities?: string[]; thinking?: { values?: unknown };
+        capabilities?: string[];
+        thinking?: { values?: unknown };
+        model_info?: Record<string, unknown>;
+        parameters?: string;
       };
       const capabilities = Array.isArray(info?.capabilities) ? info.capabilities : undefined;
       const levels = namedLevels(info?.thinking?.values) ?? (capabilities && !capabilities.includes("thinking") ? {} : undefined);
-      return { capabilities, levels };
+      return { capabilities, levels, ...ollamaTokenLimits(info) };
     } catch {
       // Remote/proxied Ollama models may not support /api/show.
     }
-    return { capabilities: undefined, levels: undefined };
+    return { capabilities: undefined, levels: undefined, ...ollamaTokenLimits() };
   }
 
   async thinkingEfforts(name: string, signal: AbortSignal): Promise<ChatThinkingEffort[] | null> {
@@ -106,7 +153,7 @@ export class OllamaProvider implements ChatProvider {
   }
 
   async resolve(name: string, _withTools: boolean, signal: AbortSignal, thinkingEffort: ChatThinkingEffort = "default"): Promise<PiModelBinding> {
-    const { capabilities, levels } = await this.#capabilities(name, signal);
+    const { capabilities, levels, contextWindow, maxTokens } = await this.#capabilities(name, signal);
     const supportsVision = this.#vision || Boolean(capabilities?.includes("vision"));
     let wireEffort: string | undefined;
     if (thinkingEffort === "none") {
@@ -123,8 +170,8 @@ export class OllamaProvider implements ChatProvider {
       api: "openai-completions",
       input: supportsVision ? ["text", "image"] : ["text"],
       reasoning: false,
-      contextWindow: 32768,
-      maxTokens: 4096,
+      contextWindow,
+      maxTokens,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       compat: {
         supportsStore: false,
@@ -137,12 +184,12 @@ export class OllamaProvider implements ChatProvider {
     return {
       model,
       ...(capabilities ? { supportsTools: capabilities.includes("tools") } : {}),
-      stream: (_, context, options) => streamSimple(model, context, {
+      stream: (_, context, options, onFailure) => streamSimple(model, context, {
         ...options,
         apiKey: this.#apiKey || "ollama",
         maxRetries: 0,
         maxTokens: model.maxTokens,
-        fetch: streamingFetch((url, init) => (options?.fetch ?? fetch)(url, { ...init, redirect: "error" })),
+        fetch: streamingFetch((url, init) => (options?.fetch ?? fetch)(url, { ...init, redirect: "error" }), onFailure),
         onPayload: payload => ({
           ...(payload as object),
           ...(wireEffort ? { reasoning_effort: wireEffort } : {}),

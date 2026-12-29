@@ -1,5 +1,6 @@
 import type { ChatToolActivity } from "@micromatrix/control-plane";
 
+import { diagnosticText } from "./diagnostics.js";
 import { shellCommand, shellResult } from "./terminal.js";
 import { openUrlError } from "./open-url.js";
 
@@ -8,15 +9,11 @@ function fields(value: unknown): Fields {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Fields : {};
 }
 
-// The transcript is also persisted. Do not copy complete tool inputs, returned
-// documents, screen contents, environment variables or links with credentials.
-const sensitive = /(?:password|passwd|secret|token|api[-_ ]?key|private[-_ ]?key|authorization|cookie|bearer|credential|\.env\b|sk-|gh[pousr]_|AKIA|[\w+=-]{40,}|[<>]|&lt;|[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069])/i;
 export function displayText(value: unknown): string {
-  if (typeof value !== "string" || !value.trim()) return "";
-  if (sensitive.test(value) || /:\/\/|[^\s]+@[^\s]+/.test(value)) return "[REDACTED]";
-  return value.length > 160 ? value.slice(0, 159) + "…" : value.trim();
+  return diagnosticText(value).trim();
 }
 
+// A short label for the collapsed row. The expanded row retains all inputs.
 export function toolDetail(name: string, args: unknown) {
   const input = fields(args);
   if (name === "bash") return shellCommand(input.command);
@@ -38,21 +35,46 @@ export function toolDetail(name: string, args: unknown) {
   return [input.pattern, input.path].map(displayText).filter(Boolean).join(" · ").slice(0, 180);
 }
 
+export function classifyToolError(name: string, text: string): string {
+  if (text.startsWith("Tool approval ")) return "操作未获批准";
+  if (name === "computer_open_url") return openUrlError(text);
+  if (text.startsWith("Validation failed for tool ")) return "工具参数无效";
+  try {
+    const data = fields(JSON.parse(text));
+    const error = typeof data.error === "string" ? data.error : "";
+    const details = fields(data.details);
+    if (error === "BROWSER_EXTENSION_NOT_CONNECTED") return "浏览器扩展未连接";
+    if (error === "BROWSER_USER_PAUSED" || error === "USER_RESUME_REQUIRED" || error === "STALE_PAUSE") return "浏览器控制已暂停";
+    if (error === "BROWSER_RECOVERY_REQUIRED" || error === "CONTROL_DRAIN_TIMEOUT") return "浏览器会话未正常释放，请重连扩展或重启插件";
+    if (error === "BUSY") return details.batch_phase !== undefined ? "浏览器或桌面正忙" : "浏览器控制状态挂起，请重连扩展或重启插件";
+    if (error === "BROWSER_BUSY" || error === "DESKTOP_BUSY" || error === "DESKTOP_LEASE_UNAVAILABLE" || error === "INPUT_BUSY") return "浏览器或桌面正忙";
+    if (error === "BROWSER_OPERATION_TIMEOUT" || error === "BROWSER_EXTENSION_TIMEOUT" || error === "SCRIPT_TIMEOUT" || error === "NATIVE_TIMEOUT") return "执行超时";
+    if (error === "BROWSER_TRANSITION_PENDING" || error === "BROWSER_NAVIGATION_PENDING") return "页面仍在切换或加载中";
+    if (error === "STALE_OBSERVATION") return "界面状态已变化";
+    if (error === "STALE_SESSION") return "会话状态已变更";
+    if (error === "CLOSED" || error === "NATIVE_DISCONNECTED" || error === "HELPER_MISSING") return "电脑控制服务未连接";
+    if (error === "OUT_OF_SCOPE" || error === "INVALID_SCOPE" || error === "UNSUPPORTED_SCOPE") return "目标不在允许范围内";
+    if (error === "READ_ONLY" || error === "CAPABILITY_DISABLED" || error === "DESKTOP_ACCESS_REQUIRED"
+      || error.endsWith("PERMISSION_REQUIRED") || error.startsWith("POLICY_")) return "权限不足";
+    if (error === "INVALID_ARGUMENT" || error === "INVALID_ACTION") return "工具参数无效";
+    if (error === "TARGET_GONE" || error === "AMBIGUOUS_WINDOW") return "目标窗口不可用";
+  } catch { /* Non-JSON tool error falls through to category regexes. */ }
+  return /ENOENT|not found|no such file/i.test(text) ? "未找到文件或命令"
+    : /EACCES|permission denied/i.test(text) ? "权限不足"
+    : /timed? out/i.test(text) ? "执行超时" : "工具执行失败";
+}
+
 export function toolResult(item: ChatToolActivity, result: unknown, failed: boolean, partial = false) {
   const parts = fields(result).content;
-  const raw = Array.isArray(parts) ? parts.filter(part => part?.type === "text" && typeof part.text === "string")
+  const text = Array.isArray(parts) ? parts.filter(part => part?.type === "text" && typeof part.text === "string")
     .map(part => part.text as string).join("\n") : "";
-  const text = raw.slice(0, 24000);
-  if (item.name === "bash" && !text.startsWith("Tool approval ")) {
-    const truncated = raw.length > text.length || !!fields(fields(result).details).truncation;
-    shellResult(item, text, partial, truncated);
+  if (item.name === "bash") {
+    shellResult(item, text, partial, !!fields(fields(result).details).truncation || text.endsWith("...(truncated)"));
+  } else if (text) {
+    item.output = diagnosticText(text);
   }
   if (failed) {
-    item.error = text.startsWith("Tool approval ") ? "操作未获批准"
-      : item.name === "computer_open_url" ? openUrlError(text)
-      : /ENOENT|not found|no such file/i.test(text) ? "未找到文件或命令"
-      : /EACCES|permission denied/i.test(text) ? "权限不足"
-      : /timed? out/i.test(text) ? "执行超时" : "工具执行失败";
+    item.error = classifyToolError(item.name, text);
     return;
   }
   if (item.name.startsWith("computer_")) {
@@ -61,7 +83,7 @@ export function toolResult(item: ChatToolActivity, result: unknown, failed: bool
       const observation = data.observation ?? data;
       const list = item.name === "computer_targets" ? data.targets : observation.interactive_elements;
       if (Array.isArray(list)) item.count = list.length;
-    } catch { /* Never show a raw observation, image or partial response. */ }
+    } catch { /* No count for unstructured output. */ }
   } else if (item.name === "faber_memory_search" || item.name === "capabilities_search") {
     try {
       const data = JSON.parse(text);
