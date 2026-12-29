@@ -197,7 +197,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     const desktop = new DesktopProxy(desktopPlatform(), computerUseHelperPath());
     try {
       // Check only the fixed helper's trust/desktop status; never read app contents.
-      const result = await desktop.permissions(request) as Record<string, unknown>;
+      const result = await desktop.permissions(request, "accessibility", AbortSignal.timeout(15_000)) as Record<string, unknown>;
       this.#computerPermission = computerPermissionSnapshot(result,status.platform as "macos" | "windows" | "linux",status.helperPath,"probe");
       this.#computerPermissionCheckedAt = Date.now(); this.#computerPermissionError = "";
       if (this.#computerPermission.accessibility && this.#computerPermission.screenRecording) {

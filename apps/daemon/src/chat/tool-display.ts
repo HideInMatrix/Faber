@@ -49,6 +49,7 @@ export function classifyToolError(name: string, text: string): string {
     if (error === "BUSY") return details.batch_phase !== undefined ? "浏览器或桌面正忙" : "浏览器控制状态挂起，请重连扩展或重启插件";
     if (error === "BROWSER_BUSY" || error === "DESKTOP_BUSY" || error === "DESKTOP_LEASE_UNAVAILABLE" || error === "INPUT_BUSY") return "浏览器或桌面正忙";
     if (error === "BROWSER_OPERATION_TIMEOUT" || error === "BROWSER_EXTENSION_TIMEOUT" || error === "SCRIPT_TIMEOUT" || error === "NATIVE_TIMEOUT") return "执行超时";
+    if (error === "WAIT_CANCELLED" || error === "BROWSER_OPERATION_CANCELLED" || error === "QUEUE_CANCELLED" || error === "SCRIPT_CANCELLED") return "操作已取消";
     if (error === "BROWSER_TRANSITION_PENDING" || error === "BROWSER_NAVIGATION_PENDING") return "页面仍在切换或加载中";
     if (error === "STALE_OBSERVATION") return "界面状态已变化";
     if (error === "STALE_SESSION") return "会话状态已变更";

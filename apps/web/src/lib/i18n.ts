@@ -69,6 +69,7 @@ export const englishMessages: Readonly<Record<string, string>> = {
   '未找到文件或命令': 'File or command not found',
   '权限不足': 'Permission denied',
   '执行超时': 'Execution timed out',
+  '操作已取消': 'Operation cancelled',
   '工具执行失败': 'Tool execution failed',
   '工具参数无效': 'Invalid tool arguments',
   '浏览器控制已暂停': 'Browser control is paused',

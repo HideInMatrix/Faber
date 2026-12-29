@@ -186,6 +186,11 @@ class LiveStream {
       state === "ready" ? this.#jpeg : undefined);
   }
 
+  pauseForCorrection() {
+    this.session?.pauseForCorrection();
+    if (this.session) this.#sync();
+  }
+
   control(command: Record<string, unknown>) {
     const session = this.session;
     if (!session || !this.active) throw new Error("Stream unavailable");
@@ -410,7 +415,7 @@ export class ComputerStreamHost {
 
   async targets() {
     if (this.#disposed || !this.enabled()) throw new Error("Computer Use unavailable");
-    const groups = await Promise.allSettled(["desktop-visual", "remote-desktop"].map(adapter => this.#list(adapter)));
+    const groups = await Promise.allSettled(["desktop-visual", "remote-desktop"].map(adapter => this.#list(adapter, this.#lifetime.signal)));
     const targets = groups.flatMap(group => group.status === "fulfilled" ? group.value : []);
     const failure = groups.find(group => group.status === "rejected");
     if (!targets.length && failure) throw failure.reason;
@@ -592,11 +597,15 @@ export class ComputerStreamHost {
         if (wait_for_frame) {
           const parsed = streamAction.parse(action);
           const turn = stream.session.beginTurn();
+          const onAbort = () => { stream.pauseForCorrection(); };
+          signal.addEventListener("abort", onAbort, { once: true });
           try {
             const evidence = await turn.pushAndWait(parsed);
             return stream.status({ accepted: true, action_id: parsed.action_id, post_frame_seq: evidence.frame.frame_seq, verified: false });
           } catch {
             throw new Error("No confirmed post-action frame. Inspect stream status before continuing. Do not replay the action.");
+          } finally {
+            signal.removeEventListener("abort", onAbort);
           }
         }
         const sent = stream.session.pushAction(action);

@@ -38,7 +38,7 @@ export function openUrlError(text: string) {
   return errors.unconfirmed;
 }
 
-interface Tab { target: string; profile?: string; owned?: boolean; url?: string }
+interface Tab { target: string; profile?: string; owned?: boolean; url?: string | null; status?: string | null; pending?: boolean }
 interface Session {
   meta: { observation_id: string };
   environment: { tabs: Tab[]; profiles?: string[]; last_created_target?: string };
@@ -102,18 +102,26 @@ export function openUrlTool(targets: AgentTool, observe: AgentTool, act: AgentTo
       let tab = after?.tabs?.find(tab => tab.target === target);
       // Recheck only a receipt-bound target, never infer success from an
       // unrelated new tab or from the last-created pointer alone.
-      if (!tab && result.execution === "executed") {
+      if ((!tab || (tab.pending === true && tab.url === null)) && result.execution === "executed") {
         await delay(180, undefined, { signal });
         tab = (await inspect()).environment.tabs.find(tab => tab.target === target);
       }
       if (!tab || (profile && (tab.profile !== profile || tab.owned !== true))) throw new Error("unconfirmed");
+      if (tab.url === null && tab.pending === true && tab.owned === true) {
+        return { content: [{ type: "text", text: JSON.stringify({ opened: true, target, pending: true, ...(tab.status ? { status: tab.status } : {}) }) }], details: {} };
+      }
       const destination = tab.url && URL.parse(tab.url);
       if ((profile || result.execution === "executed") && (!destination || !["http:", "https:"].includes(destination.protocol))) {
         throw new Error("unconfirmed");
       }
       // Session URLs are origins, not page contents or full redirect chains.
       const redirected = destination && destination.origin !== url.origin;
-      return { content: [{ type: "text", text: JSON.stringify({ opened: true, target, ...(redirected ? { redirected: true } : {}) }) }], details: {} };
+      return { content: [{ type: "text", text: JSON.stringify({
+        opened: true, target,
+        ...(tab.pending === true ? { pending: true } : {}),
+        ...(tab.pending === true && tab.status ? { status: tab.status } : {}),
+        ...(redirected ? { redirected: true } : {}),
+      }) }], details: {} };
     },
   };
 }

@@ -3,8 +3,8 @@ import { ComputerUseError } from "@hideinmatrix/computer-use";
 import type { ComputerLiveStreamView } from "@micromatrix/control-plane";
 
 export interface DisplayCapture {
-  primary(): Promise<string>;
-  read(scope: string): Promise<string>;
+  primary(signal?: AbortSignal): Promise<string>;
+  read(scope: string, signal?: AbortSignal): Promise<string>;
   close(): Promise<void>;
 }
 
@@ -19,6 +19,7 @@ export class ComputerVideo {
     state: "connecting", fps: 8, quality: 0.65,
   };
   #capture?: DisplayCapture;
+  #abort = new AbortController();
   #timer?: NodeJS.Timeout;
   #closing?: Promise<void>;
   #sequence = 0;
@@ -74,11 +75,11 @@ export class ComputerVideo {
     let interval = 1000 / this.view.fps;
     try {
       if (!this.view.target.scope) {
-        const scope = await capture.primary();
+        const scope = await capture.primary(this.#abort.signal);
         if (this.#closing || !this.enabled()) return this.close();
         this.view.target = { scope, label: "" };
       }
-      const jpeg = await capture.read(this.view.target.scope);
+      const jpeg = await capture.read(this.view.target.scope, this.#abort.signal);
       if (this.#closing || !this.enabled()) return this.close();
       if (generation === this.#generation) {
         this.#misses = 0;
@@ -113,6 +114,7 @@ export class ComputerVideo {
   close(error?: string): Promise<void> {
     if (this.#closing) return this.#closing;
     clearTimeout(this.#timer);
+    this.#abort.abort();
     this.view.state = "closed";
     if (error) this.view.error = error;
     this.#jpeg = undefined;

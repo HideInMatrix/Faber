@@ -68,14 +68,14 @@ export function createDisplayCapture(): DisplayCapture {
   const desktop = new DesktopProxy(desktopPlatform(), computerUseHelperPath());
   const display = new RemoteDesktopAdapter(desktop);
   return {
-    async primary() {
-      const targets = await display.targets();
+    async primary(signal) {
+      const targets = await display.targets(undefined, signal);
       const primary = targets.find(item => item.primary) ?? targets[0];
       if (!primary) throw new ComputerUseError("TARGETS_EMPTY", "No display available");
       return primary.target;
     },
-    async read(scope) {
-      const state = await display.observe(scope);
+    async read(scope, signal) {
+      const state = await display.observe(scope, undefined, signal);
       const image = display.image(state.revision);
       if (!image) throw new ComputerUseError("CAPTURE_UNAVAILABLE", "Missing display frame");
       return image.data;
