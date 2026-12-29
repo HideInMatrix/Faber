@@ -1,3 +1,4 @@
+import { browserChat } from "./chat/computer-turn.js";
 import { ComputerVideo, type DisplayCapture } from "./computer-use-video.js";
 import type { ComputerPermission } from "@micromatrix/approval";
 import { randomUUID } from "node:crypto";
@@ -238,6 +239,7 @@ export class ComputerStreamHost {
   #operations = 0;
   #disposed = false;
   #applications = false;
+  #browserRoute = false;
   #lifetime = new AbortController();
   constructor(readonly upstream: Call, readonly enabled: () => boolean, readonly onRevoke: () => void = () => {},
     readonly mode: ComputerUseMode = "full", readonly createCapture?: () => DisplayCapture) {}
@@ -266,6 +268,7 @@ export class ComputerStreamHost {
   }
 
   #abortInFlight() {
+    this.#browserRoute = false;
     void this.stopVideo();
     this.#clearPreview();
     this.#lifetime.abort();
@@ -384,7 +387,7 @@ export class ComputerStreamHost {
         return { ...tool,
           inputSchema: { ...tool.inputSchema, properties: { ...props,
             replace_stream_id: { type: "string", description: "Exact current ready agent stream to retire before switching targets." } } },
-          description: privacy + "Choose the intended window from computer_targets yourself. " +
+          description: privacy + "Desktop streaming only. For web tasks use the Faber browser extension first, including same-tab /visual. Choose the intended window from computer_targets yourself. " +
           (this.#applications ? "If needed, use computer_application list and launch first. Opening a window focuses it automatically. " : "Opening an existing window uses its advertised focus actions. ") +
           "Keep this stream open across tool calls and reasoning. Use replace_stream_id to switch apps. Returns a new hosted stream_id and first image. " +
           "Use computer_stream_status and computer_stream_push instead of act/run/batch. Always computer_stream_close when done or handing back." };
@@ -392,7 +395,7 @@ export class ComputerStreamHost {
       if (tool.name === "computer_stream_status") return { ...tool, description:
         privacy + "Get the latest ready image, security_epoch, frame_seq, state and recent action receipts for your hosted stream_id. After any interruption inspect a fresh frame before deciding." };
       if (tool.name === "computer_session") return { ...tool, description:
-        (tool.description ?? "") + " Faber automatically previews the desktop locally. Keep the session active across steps. End it explicitly with a top-level computer_session operation=end only when finished or handing control back, even after discovery alone." };
+        (tool.description ?? "") + " Faber previews native desktop work locally. Browser tasks use the browser extension first. Keep the session active across steps. End it explicitly with a top-level computer_session operation=end only when finished or handing control back, even after discovery alone." };
       if (tool.name === "computer_targets" || tool.name === "computer_observe" || tool.name === "computer_act") {
         const description = tool.description ?? tool.name;
         return description.includes("Ignore unrelated private content") ? tool : { ...tool, description: privacy + description };
@@ -639,9 +642,18 @@ export class ComputerStreamHost {
         return ended;
       } finally { this.#operations--; }
     }
-    // Reached only after the tool gate has granted computer access. Session
-    // management alone must never re-open a stopped display.
-    if (name !== "computer_session" || args.operation === "resume") this.#startVideo();
+    // 网页由浏览器插件操作。即使开启完整控制，也不因浏览器发现、观察、
+    // 后续动作或恢复而采集整个桌面。/visual 仍使用插件返回的当前标签页图像。
+    // Only explicit desktop work switches back. This flag controls preview
+    // only, never tool access or the validity of an observation.
+    if (args.adapter === "browser" || (typeof args.target === "string" && /^(page:|browser:)/.test(args.target))) {
+      this.#browserRoute = true;
+      await this.stopVideo();
+    } else if (name === "computer_application" || name === "computer_batch" ||
+      ["desktop", "desktop-visual", "remote-desktop"].includes(String(args.adapter))) {
+      this.#browserRoute = false;
+    }
+    if (!this.#browserRoute && !browserChat.getStore() && name !== "computer_session") this.#startVideo();
     const changingApp = name === "computer_application" && args.operation !== "list";
     if (changingApp && !this.enabled()) throw new Error("Computer Use unavailable");
     if (changingApp || (name === "computer_session" && args.operation === "cancel_batch")) this.#previewRevision++;

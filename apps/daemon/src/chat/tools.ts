@@ -1,3 +1,4 @@
+import type { ChatComputerTurn } from "./computer-turn.js";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import type { ToolExecutionGate } from "@micromatrix/approval";
@@ -79,10 +80,24 @@ export function chatWorkspaceTools(workspace: string, thread: string, registry: 
   }));
 }
 
+// Older Computer Use packages expose session inputs only under oneOf.
+// Mirror the operation and fields for clients that read top-level properties.
+// Keep the original branches intact for Pi and server-side validation.
+function sessionParameters(schema: AgentTool["parameters"]) {
+  const input = schema as { properties?: unknown; oneOf?: { properties: { operation: { const: string } } }[] };
+  if (input.properties || !Array.isArray(input.oneOf) || !input.oneOf.length) return schema;
+  const fields = input.oneOf.map(branch => branch?.properties);
+  if (!fields.every(field => typeof field?.operation?.const === "string")) return schema;
+  return { ...schema, required: ["operation"], properties: {
+    ...Object.assign({}, ...fields),
+    operation: { type: "string", enum: fields.map(field => field.operation.const) },
+  } } as AgentTool["parameters"];
+}
+
 // Project all registered Faber tools into local Chat mode, reusing the exact
 // approval policy, computer-use classification, and mcp_call gateway checks.
 export function chatPluginTools(_workspace: string, thread: string, registry: PluginRegistry,
-  gate: ToolExecutionGate, isCurrent: () => boolean, browserMode?: string, chooseProfile?: ChooseBrowserProfile): AgentTool[] {
+  gate: ToolExecutionGate, isCurrent: () => boolean, browserMode?: string, chooseProfile?: ChooseBrowserProfile, computer?: ChatComputerTurn): AgentTool[] {
   const context = {
     authentication: "anonymous" as const,
     subjectId: "faber-local",
@@ -91,6 +106,8 @@ export function chatPluginTools(_workspace: string, thread: string, registry: Pl
   };
   const project = (tool: AgentTool, internal = false): AgentTool => ({
     ...tool,
+    ...(tool.name === "computer_session" && registry.ownerOf(tool.name) === "mcp:computer_use"
+      ? { parameters: sessionParameters(tool.parameters) } : {}),
     async execute(id, raw, signal, update): Promise<AgentToolResult> {
       signal?.throwIfAborted();
       if (!isCurrent() || registry.getTool(tool.name) !== tool) throw new Error("对话已变更，请重新打开。");
@@ -105,7 +122,10 @@ export function chatPluginTools(_workspace: string, thread: string, registry: Pl
       if (!isCurrent() || registry.getTool(tool.name) !== tool) throw new Error("对话已变更，请重新打开。");
       gateway?.assertCurrent();
       try {
-        const result = await target.execute(id, args, signal, update);
+        const execute = () => target.execute(id, args, signal, update);
+        const result = computer && registry.ownerOf(targetName) === "mcp:computer_use"
+          ? await computer.execute(registry, isCurrent, targetName, args, execute)
+          : await execute();
         return internal ? result : { content: normalizeContent(result.content), details: {} };
       } catch (error) {
         if (error instanceof ExternalMcpError) {

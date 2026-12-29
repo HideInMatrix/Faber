@@ -24,6 +24,7 @@ export function openUrlError(text: string) {
   if (Object.hasOwn(errors, text)) return errors[text as keyof typeof errors];
   try {
     const { error, details } = JSON.parse(text);
+    if (error === "BROWSER_TAB_LOAD_PENDING") return "标签页已创建，页面仍在加载，请勿重复打开。";
     if (error === "OUT_OF_SCOPE") return errors.scope;
     if (details?.outcome === "dispatched_unverified" || details?.created_target) return errors.unconfirmed;
     if (error === "BROWSER_EXTENSION_NOT_CONNECTED") return errors.disconnected;
@@ -55,7 +56,7 @@ function read<T>(result: AgentToolResult): T {
 export function openUrlTool(targets: AgentTool, observe: AgentTool, act: AgentTool, choose?: ChooseBrowserProfile): AgentTool {
   return {
     name: "computer_open_url", label: "Open URL",
-    description: "Open a new HTTP(S) tab. Supply only url. Faber asks the user to choose between connected browser profiles. Do not guess a profile or repeat the action.",
+    description: "Open a new HTTP(S) tab. Supply only url. Reuse the returned target directly with computer_observe and adapter=browser. Pending means still loading. Faber asks the user to choose between connected browser profiles. Do not guess a profile or repeat the action.",
     parameters: { type: "object", properties: { url: { type: "string", minLength: 1, maxLength: 4096 } },
       required: ["url"], additionalProperties: false } as AgentTool["parameters"],
     async execute(_id, input, signal) {

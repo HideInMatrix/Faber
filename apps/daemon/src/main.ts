@@ -33,11 +33,11 @@ async function main(): Promise<void> {
       observeApproval: listener => chatHost.approval.observe(listener),
       setWorkspace: workspace => chatHost.setWorkspace(workspace),
       setPermissionMode: mode => chatHost.setPermissionMode(mode),
-      pluginTools: async (workspace, thread, reviewer, chooseProfile) => {
+      pluginTools: async (workspace, thread, reviewer, chooseProfile, computer) => {
         await chatHost.ensureLocalPlugins();
         const { registry, gate, isCurrent, capabilities } = chatHost.piToolScope(workspace, reviewer);
         return {
-          tools: chatPluginTools(workspace, thread, registry, gate, isCurrent, chatHost.computerUseStatus().browser?.mode, chooseProfile),
+          tools: chatPluginTools(workspace, thread, registry, gate, isCurrent, chatHost.computerUseStatus().browser?.mode, chooseProfile, computer),
           capabilities: capabilities(),
           plugins: chatHost.chatPluginStatus().plugins,
         };

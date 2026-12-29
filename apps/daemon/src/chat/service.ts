@@ -1,3 +1,4 @@
+import { ChatComputerTurn } from "./computer-turn.js";
 import { chatAttachments } from "@micromatrix/control-plane/attachments";
 import { randomUUID } from "node:crypto";
 import type {
@@ -43,7 +44,7 @@ function resolveToolMode(data: ChatInput): ChatToolMode {
 
 export interface ChatPluginHooks {
   observeApproval?: RunAgentOptions["observeApproval"];
-  pluginTools?: (workspace: string, thread: string, reviewer?: ApprovalReviewer, chooseProfile?: ChooseBrowserProfile) => Promise<{
+  pluginTools?: (workspace: string, thread: string, reviewer?: ApprovalReviewer, chooseProfile?: ChooseBrowserProfile, computer?: ChatComputerTurn) => Promise<{
     tools: AgentTool[];
     capabilities: readonly CapabilityEntry[];
     plugins?: readonly ChatPluginItem[];
@@ -197,6 +198,7 @@ export class ChatService implements ChatControl {
     const turn: ChatTurn = { id: randomUUID(), prompt: data.prompt, answer: "", tools: [],
       ...(attachments.length ? { attachments } : {}),
       provider: provider.id, model: data.model, thinkingEffort, status: "stopped" };
+    const computer = new ChatComputerTurn();
     this.#active.set(thread, stop);
     try {
       await emit({ type: "start", id: turn.id });
@@ -234,7 +236,7 @@ export class ChatService implements ChatControl {
             this.#choices.delete(thread);
           }
         };
-        const loaded = await this.plugins.pluginTools(workspace, thread, modelApprovalReviewer(binding, turn.prompt, thread), chooseProfile);
+        const loaded = await this.plugins.pluginTools(workspace, thread, modelApprovalReviewer(binding, turn.prompt, thread), chooseProfile, computer);
         tools = loaded.tools;
         capabilities = loaded.capabilities;
         plugins = loaded.plugins ?? [];
@@ -249,6 +251,13 @@ export class ChatService implements ChatControl {
         turn.error = error instanceof Error ? displayText(error.message) : "模型生成失败";
       }
     } finally {
+      // Hold the thread until release settles, even on stop, disconnect or a tool limit.
+      try { await computer.finish(); }
+      catch {
+        const warning = "未能确认电脑控制已退出，请检查电脑控制状态。";
+        turn.error = turn.error ? turn.error + " " + warning : warning;
+        if (turn.status !== "stopped") turn.status = "error";
+      }
       this.#active.delete(thread);
       // Do not discard the original answer on a failed or cancelled regeneration.
       if (!data.retry || turn.status === "complete" || turn.status === "length") {
