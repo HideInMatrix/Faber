@@ -57,7 +57,7 @@ export function classifyToolError(name: string, text: string): string {
     if (error === "OUT_OF_SCOPE" || error === "INVALID_SCOPE" || error === "UNSUPPORTED_SCOPE") return "目标不在允许范围内";
     if (error === "READ_ONLY" || error === "CAPABILITY_DISABLED" || error === "DESKTOP_ACCESS_REQUIRED"
       || error.endsWith("PERMISSION_REQUIRED") || error.startsWith("POLICY_")) return "权限不足";
-    if (error === "INVALID_ARGUMENT" || error === "INVALID_ACTION") return "工具参数无效";
+    if (error === "INVALID_ARGUMENT" || error === "INVALID_ACTION" || error === "UNSUPPORTED_ADAPTER") return "工具参数无效";
     if (error === "TARGET_GONE" || error === "AMBIGUOUS_WINDOW") return "目标窗口不可用";
   } catch { /* Non-JSON tool error falls through to category regexes. */ }
   return /ENOENT|not found|no such file/i.test(text) ? "未找到文件或命令"
