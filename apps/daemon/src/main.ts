@@ -1,6 +1,6 @@
 import { chatPluginTools, chatWorkspaceTools } from "./chat/tools.js";
 import { ChatService } from "./chat/service.js";
-import { ChatProviderRegistry } from "./chat/providers.js";
+import { ChatProviderRegistry } from "@micromatrix/chat-providers";
 import { SqliteChatStore } from "./chat/store.js";
 import { parseComputerUseMode } from "./builtin-computer-use.js";
 import { BufferedPluginLogger, ControlPlaneHttpService } from "@micromatrix/control-plane";

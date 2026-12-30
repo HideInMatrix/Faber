@@ -7,6 +7,8 @@
     "tsBuildInfoFile": "dist/.tsbuildinfo"
   },
   "references": [
+    { "path": "../../packages/chat-providers" },
+    { "path": "../../packages/chat-engine" },
     { "path": "../../packages/approval" },
     { "path": "../../packages/plugin-kit" },
     { "path": "../../packages/control-plane" },

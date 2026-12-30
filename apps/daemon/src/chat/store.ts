@@ -73,6 +73,9 @@ export class SqliteChatStore implements ChatStore {
           }
           checkFiles(workspace, thread, turn.attachments);
         }
+        for (const item of turn.activities ?? []) {
+          if (item.kind === "reasoning") delete item.tokens;
+        }
         if (!turn.activities) {
           turn.answer = publicAnswer(turn.answer);
           turn.tools = turn.tools.map(displayText);

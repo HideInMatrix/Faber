@@ -16,8 +16,7 @@ import type {
 } from "@micromatrix/control-plane";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { CapabilityEntry } from "../capabilities.js";
-import type { ChatProvider } from "./provider.js";
-import type { ChatProviderManager } from "./providers.js";
+import type { ChatProvider, ChatProviderManager } from "@micromatrix/chat-providers";
 import type { ChatStore } from "./store.js";
 import { runAgent, type RunAgentOptions } from "./agent.js";
 import type { ChooseBrowserProfile } from "./open-url.js";
@@ -207,6 +206,7 @@ export class ChatService implements ChatControl {
       const models = await provider.models(AbortSignal.any([signal, AbortSignal.timeout(8000)]));
       if (!models.includes(data.model)) throw new Error("模型不可用，请刷新模型列表。");
       const binding = await provider.resolve(data.model, requestedMode !== "off", signal, thinkingEffort);
+      if (binding.model.contextWindow >= 65536) computer.observationChars = Math.min(96_000, binding.model.contextWindow);
       if (!binding.model.input.includes("image") && attachments.some(file => "data" in file)) {
         throw new Error("当前模型不支持图片，请选择支持视觉输入的模型。");
       }

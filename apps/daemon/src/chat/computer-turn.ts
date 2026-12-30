@@ -12,6 +12,9 @@ export const browserChat = new AsyncLocalStorage<boolean>();
 // including the private targets/observe/act sequence inside computer_open_url.
 const owners = new WeakMap<PluginRegistry, ChatComputerTurn>();
 export class ChatComputerTurn {
+  // Keep more detail for large models. The final per-request budget is computed
+  // separately after Pi has collected all tool results for this step.
+  observationChars = 24_000;
   #registry?: PluginRegistry;
   #end?: AgentTool;
   #current?: () => boolean;
@@ -35,7 +38,8 @@ export class ChatComputerTurn {
     if ((name === "computer_session" && args.operation === "end") || name === "computer_stream_close") {
       this.#needsEnd = false;
       this.#session = undefined;
-    } else if (name === "computer_observe" || name === "computer_act" || name === "computer_session") {
+    } else if (["computer_observe", "computer_act", "computer_batch", "computer_wait",
+      "computer_stream_act", "computer_stream_batch", "computer_session"].includes(name)) {
       const part = result.content[0];
       if (part?.type === "text") {
         try {

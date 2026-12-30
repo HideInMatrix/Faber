@@ -3,7 +3,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import {
   actionInput, applicationInput, componentVersion, ComputerUseError, frameMeta, inspectInput, nativeProtocol,
-  observationInput, semanticBatchInput, sessionInput, streamIdInput, streamOpenInput, targetsInput,
+  observationDetail, observationInput, semanticBatchInput, sessionInput, streamIdInput, streamOpenInput, targetsInput,
   waitInput, type ComputerUseHost,
 } from "@hideinmatrix/computer-use";
 import { z } from "zod";
@@ -52,9 +52,9 @@ export function createHostedServer(host: ComputerUseHost, version: string, manag
       (): object => ({ ...host.capabilities(), contract })),
     tool("computer_targets", "Find existing tabs or windows. Explicit browser discovery can launch a managed browser. Reuse the intended target.", targetsInput, !managed,
       (args, signal) => runtime.targets(args, signal)),
-    tool("computer_observe", "Use adapter=browser and the exact page ID from computer_targets for web tasks. Prefer WebMCP then DOM then same-tab /visual. Desktop returns controls, desktop-visual a window image, remote-desktop an entire display. Re-observe after activation.", observationInput, true,
+    tool("computer_observe", "Use adapter=browser and the exact page ID from computer_targets for web tasks. Prefer WebMCP then DOM then same-tab /visual. Desktop returns controls, desktop-visual a window image, remote-desktop an entire display. Use detail=summary for large windows or pages, then computer_inspect. Re-observe after activation.", observationInput, true,
       (args, signal) => runtime.observe(args, signal)),
-    tool("computer_inspect", "Search a cached observation by label, ID, role or action without recapture. Resolve ambiguity before acting.", inspectInput, true,
+    tool("computer_inspect", "Search a cached observation by label, ID, role or action without recapture. Page with offset=next_offset using the same filters. Resolve ambiguity before acting.", inspectInput, true,
       (args, signal) => runtime.inspect(args, signal)),
     tool("computer_validate", "Check action support and observation freshness without execution.", actionInput, true,
       (args, signal) => runtime.validate(args, signal)),
@@ -85,8 +85,9 @@ export function createHostedServer(host: ComputerUseHost, version: string, manag
       (args, signal) => runtime.streamSignal("stream_open", s => desktop.streamOpen(args, s), signal, args)),
     tool("computer_stream_status", "Read stream status.", streamIdInput, true,
       (args, signal) => runtime.streamSignal("stream_status", s => desktop.streamStatus(args, s), signal, args)),
-    tool("computer_stream_inspect", "Read native controls for the current stream frame. Controls and pixels are separate samples.", streamFrame, true,
-      (args, signal) => runtime.inspectStreamFrame(args.stream_id, args.frame, signal)),
+    tool("computer_stream_inspect", "Read native controls for the current stream frame. Controls and pixels are separate samples.",
+      streamFrame.extend({ detail: observationDetail.optional() }), true,
+      (args, signal) => runtime.inspectStreamFrame(args.stream_id, args.frame, signal, args.detail)),
     tool("computer_stream_act", "Use a window control returned by computer_stream_inspect. Supply its frame_seq and security_epoch. Check the outcome before continuing.",
       streamFrame.extend({ step: streamStep }), false,
       (args, signal) => runtime.actOnStream(args.stream_id, args.frame, args.step, signal)),

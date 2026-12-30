@@ -1,6 +1,6 @@
 import type { SecretUpdate } from "./types.js";
 
-export type ChatProviderKind = "ollama" | "openai-compatible";
+export type ChatProviderKind = "ollama" | "openai-compatible" | "anthropic-messages" | "google-generative-ai" | "openai-responses";
 export type ChatToolMode = "off" | "readonly" | "plugins";
 // Keep the legacy wire values for old turns, retries and clients.
 export type ChatThinkingLevel = "low" | "medium" | "high" | "xhigh";
@@ -107,6 +107,8 @@ export interface ChatToolActivity extends Activity {
 
 export interface ChatReasoning extends Activity {
   kind: "reasoning";
+  summary?: string;
+  /** Legacy stored turns only. */
   tokens?: number;
 }
 

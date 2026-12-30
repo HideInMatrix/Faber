@@ -1,3 +1,4 @@
+import { observationError, observationText } from "./computer-observation.js";
 import type { ChatComputerTurn } from "./computer-turn.js";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
@@ -127,7 +128,16 @@ export function chatPluginTools(_workspace: string, thread: string, registry: Pl
         const result = computer && registry.ownerOf(targetName) === "mcp:computer_use"
           ? await computer.execute(registry, isCurrent, targetName, args, execute)
           : await execute();
-        return internal ? result : { content: normalizeContent(result.content), details: {} };
+        if (internal) return result;
+        const first = result.content[0];
+        if (registry.ownerOf(targetName) === "mcp:computer_use" && first?.type === "text") {
+          const text = observationText(targetName, first.text, "full", computer?.observationChars ?? MAX_TOOL_TEXT_CHARS);
+          if (text !== undefined) {
+            const images = result.content.filter(part => part.type === "image").slice(0, MAX_TOOL_IMAGES);
+            return { content: [{ type: "text", text }, ...images], details: { computerObservation: targetName } };
+          }
+        }
+        return { content: normalizeContent(result.content), details: {} };
       } catch (error) {
         if (error instanceof ExternalMcpError) {
           const content = Array.isArray(error.result.content) ? error.result.content : [];
@@ -135,9 +145,11 @@ export function chatPluginTools(_workspace: string, thread: string, registry: Pl
             .map(part => part && typeof part === "object" && Reflect.get(part, "type") === "text" && typeof Reflect.get(part, "text") === "string"
               ? String(Reflect.get(part, "text")) : "")
             .filter(Boolean)
-            .join("\n")
-            .slice(0, MAX_TOOL_TEXT_CHARS);
-          throw new Error(text || "外部 MCP 工具调用失败");
+            .join("\n");
+          if (text && registry.ownerOf(targetName) === "mcp:computer_use") {
+            throw new Error(observationError(text, MAX_TOOL_TEXT_CHARS));
+          }
+          throw new Error(text.slice(0, MAX_TOOL_TEXT_CHARS) || "外部 MCP 工具调用失败");
         }
         throw error;
       }

@@ -1,6 +1,8 @@
 {
   "files": [],
   "references": [
+    { "path": "packages/chat-providers" },
+    { "path": "packages/chat-engine" },
     { "path": "packages/plugin-kit" },
     { "path": "packages/pi-body" },
     { "path": "packages/approval" },

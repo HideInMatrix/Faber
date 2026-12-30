@@ -83,7 +83,7 @@ export function toolResult(item: ChatToolActivity, result: unknown, failed: bool
       const data = JSON.parse(text);
       const observation = data.observation ?? data;
       const list = item.name === "computer_targets" ? data.targets : observation.interactive_elements;
-      if (Array.isArray(list)) item.count = list.length;
+      if (Array.isArray(list)) item.count = observation.meta?.presentation?.total_matches ?? list.length;
     } catch { /* No count for unstructured output. */ }
   } else if (item.name === "faber_memory_search" || item.name === "capabilities_search") {
     try {

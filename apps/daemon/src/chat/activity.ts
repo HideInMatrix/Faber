@@ -1,9 +1,8 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { ApprovalEvent } from "@micromatrix/approval";
 import type { ChatActivity, ChatEvent, ChatReasoning, ChatToolActivity, ChatTurn } from "@micromatrix/control-plane";
-import { toolInput } from "./diagnostics.js";
+import { publicSummary, toolInput, VisibleText } from "@micromatrix/chat-providers";
 import { shellDisplayState } from "./terminal.js";
-import { VisibleText } from "./visible-text.js";
 import { displayText, toolDetail, toolResult } from "./tool-display.js";
 
 // Pi executes the tools sequentially. ChatService admits one live turn per
@@ -70,14 +69,14 @@ export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promis
       const part = event.assistantMessageEvent;
       if (part.type === "text_delta") filter.push(part.delta, write, reasoning);
       if (part.type === "thinking_start" || part.type === "thinking_delta") reasoning(true);
-      if (part.type === "thinking_end") reasoning(false);
+      if (part.type === "thinking_end") {
+        const summary = publicSummary(part);
+        if (thought && summary) thought.summary = summary;
+        reasoning(false);
+      }
     } else if (event.type === "message_end" && event.message.role === "assistant") {
       const { stopReason, usage } = event.message;
-      const tokens = usage?.reasoning;
-      if (tokens && Number.isSafeInteger(tokens) && tokens > 0) {
-        if (!recentThought) reasoning(true);
-        if (recentThought) { recentThought.tokens = tokens; if (!thought) publish(recentThought); }
-      }
+      if (!recentThought && usage?.reasoning && usage.reasoning > 0) reasoning(true);
       reasoning(false, stopReason === "error" ? "error" : stopReason === "aborted" ? "stopped" : "complete");
       recentThought = undefined;
       write(filter.end());
