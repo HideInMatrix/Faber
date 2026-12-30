@@ -74,9 +74,10 @@ export interface ChatThread extends ChatModel {
   updated: number;
 }
 
-export type ChatAttachment =
+export type ChatAttachment = { path?: string; missing?: boolean } & (
+  | { name: string; kind: "file" | "video"; poster?: string }
   | { name: string; text: string }
-  | { name: string; mimeType: "image/jpeg"; data: string };
+  | { name: string; mimeType: "image/jpeg"; data: string });
 
 export interface ChatApproval {
   source: "human" | "ai";
@@ -125,6 +126,7 @@ export interface ChatTurn extends ChatModel {
 }
 
 export interface ChatInput extends ChatModel {
+  originals?: string[];
   thinkingEffort?: ChatThinkingEffort;
   attachments?: ChatAttachment[];
   workspace: string;
@@ -140,7 +142,7 @@ export interface ChatInput extends ChatModel {
 export type ChatEvent =
   | { type: "heartbeat" }
   | { type: "browser_profiles"; id: string; tabCounts: number[] }
-  | { type: "start"; id: string }
+  | { type: "start"; id: string; paths?: string[] }
   | { type: "text"; value: string }
   | { type: "tool"; value: string; activity?: ChatToolActivity }
   | { type: "activity"; activity: ChatActivity }
@@ -149,7 +151,7 @@ export type ChatEvent =
 export interface ChatControl {
   models(): Promise<ChatModel[]>;
   thinkingEfforts?(provider: unknown, model: unknown): Promise<ChatThinkingEffort[] | null>;
-  list(): { workspace: string; threads: ChatThread[] };
+  list(query?: string): { workspace: string; threads: ChatThread[] };
   history(thread: unknown): ChatTurn[];
   remove(thread: unknown): void;
   chooseBrowserProfile?(thread: unknown, id: unknown, index: unknown): boolean;

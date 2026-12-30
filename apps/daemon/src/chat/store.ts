@@ -1,3 +1,4 @@
+import { archiveFiles, checkFiles, removeFiles } from "./files.js";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { publicAnswer } from "./visible-text.js";
@@ -6,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { ChatThread, ChatTurn } from "@micromatrix/control-plane";
 
 export interface ChatStore {
-  list(workspace: string): ChatThread[];
+  list(workspace: string, query?: string): ChatThread[];
   history(workspace: string, thread: string, limit?: number): ChatTurn[];
   save(workspace: string, thread: string, turn: ChatTurn, replace: string | null): void;
   remove(workspace: string, thread: string): void;
@@ -35,19 +36,43 @@ export class SqliteChatStore implements ChatStore {
     return this.#db;
   }
 
-  list(workspace: string): ChatThread[] {
+  list(workspace: string, query = ""): ChatThread[] {
+    const term = query.trim();
+    const filter = term ? `HAVING max(
+          instr(lower(json_extract(payload, '$.prompt')), lower($query)) OR
+          instr(lower(json_extract(payload, '$.answer')), lower($query)) OR
+          instr(lower(json_extract(payload, '$.tools')), lower($query)) OR
+          EXISTS (SELECT 1 FROM json_each(payload, '$.attachments') f
+            WHERE instr(lower(json_extract(f.value, '$.name')), lower($query))
+               OR instr(lower(json_extract(f.value, '$.path')), lower($query))
+               OR instr(lower(json_extract(f.value, '$.text')), lower($query)))
+        )` : "";
     return this.db.prepare(`
       SELECT thread AS id, title, updated, json_extract(payload, '$.model') AS model,
              json_extract(payload, '$.provider') AS provider
-      FROM turns WHERE rowid IN (SELECT max(rowid) FROM turns WHERE workspace=? GROUP BY thread)
+      FROM turns WHERE rowid IN (
+        SELECT max(rowid) FROM turns WHERE workspace=? GROUP BY thread
+        ${filter}
+      )
       ORDER BY updated DESC, rowid DESC
-    `).all(workspace) as unknown as ChatThread[];
+    `).all(term ? { $query: term } : {}, workspace) as unknown as ChatThread[];
   }
 
   history(workspace: string, thread: string, limit = -1): ChatTurn[] {
     return this.db.prepare("SELECT payload FROM turns WHERE workspace=? AND thread=? ORDER BY rowid DESC LIMIT ?")
       .all(workspace, thread, limit).reverse().map(row => {
         const turn = JSON.parse(String(row.payload)) as ChatTurn;
+        if (turn.attachments?.length) {
+          const legacy = turn.attachments.filter(file => !file.path);
+          if (legacy.length) {
+            try {
+              archiveFiles(workspace, thread, legacy);
+              this.db.prepare("UPDATE turns SET payload=? WHERE workspace=? AND thread=? AND id=?")
+                .run(JSON.stringify(turn), workspace, thread, turn.id);
+            } catch { /* Read-only projects can still use the inline content. */ }
+          }
+          checkFiles(workspace, thread, turn.attachments);
+        }
         if (!turn.activities) {
           turn.answer = publicAnswer(turn.answer);
           turn.tools = turn.tools.map(displayText);
@@ -71,6 +96,11 @@ export class SqliteChatStore implements ChatStore {
   }
 
   remove(workspace: string, thread: string) {
+    const paths = this.db.prepare(`
+      SELECT json_extract(f.value, '$.path') AS path
+      FROM turns, json_each(payload, '$.attachments') f WHERE workspace=? AND thread=?
+    `).all(workspace, thread).flatMap(row => typeof row.path === "string" ? [row.path] : []);
+    removeFiles(workspace, thread, paths);
     this.db.prepare("DELETE FROM turns WHERE workspace=? AND thread=?").run(workspace, thread);
   }
 }

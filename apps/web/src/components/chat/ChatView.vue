@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Copy, FolderOpen, History, Plus, RotateCcw, Trash2 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
@@ -9,7 +9,7 @@ import SideDrawer from '@/components/ui/drawer/SideDrawer.vue'
 import { dateLocale, t } from '@/composables/useLocale'
 import { useChat } from '@/composables/useChat'
 import { isTauri } from '@tauri-apps/api/core'
-import { desktopApi } from '@/api/desktop'
+import { chatApi, desktopApi } from '@/api/desktop'
 import { FormField } from '@/components/ui/form'
 import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import VirtualTurns from '../ai-elements/VirtualTurns.vue'
@@ -28,6 +28,21 @@ const {
 } = useChat()
 
 const historyVisible = ref(false)
+const query = ref('')
+const results = ref<typeof threads.value>()
+watch([query, historyVisible, threads], ([value, visible], _, cleanup) => {
+  if (!visible) query.value = ''
+  results.value = undefined
+  if (!visible || !value.trim()) return
+  let cancelled = false
+  const timer = window.setTimeout(async () => {
+    try {
+      const data = await chatApi.list(value)
+      if (!cancelled && data.workspace === workspace.value) results.value = data.threads
+    } catch (error) { if (!cancelled) toast.error(String(error)) }
+  }, 200)
+  cleanup(() => { cancelled = true; window.clearTimeout(timer) })
+})
 const workspaceVisible = ref(false)
 const directory = ref('')
 const deleting = ref('')
@@ -100,7 +115,7 @@ onBeforeUnmount(() => {
         <p>{{ t('支持本机与自定义模型，并可调用已配置的 Faber 插件；对话记录保存在本机。') }}</p>
       </div>
       <VirtualTurns v-else v-slot="{ turn, index }" :turns="turns">
-        <Message role="user" :content="turn.prompt" :attachments="turn.attachments ?? []" />
+        <Message role="user" :content="turn.prompt" :attachments="turn.attachments ?? []" @copy-path="path => copy(workspace + '/' + path)" />
         <Message
           role="assistant"
           :content="turn.activities?.length ? '' : turn.answer"
@@ -203,7 +218,11 @@ onBeforeUnmount(() => {
     <SideDrawer v-if="historyVisible" :title="t('历史对话')" :busy="busy" @close="historyVisible = false">
       <div class="mb-4 truncate text-xs text-muted-foreground" :title="workspace">{{ workspace }}</div>
       <p v-if="!threads.length" class="text-sm text-muted-foreground">{{ t('暂无历史对话') }}</p>
-      <div v-for="item in threads" :key="item.id" class="history-row" :class="{ 'bg-muted': item.id === thread }">
+      <InputGroup v-if="threads.length" class="mb-3">
+        <InputGroupInput v-model="query" type="search" :placeholder="t('搜索对话内容或文件名')" :aria-label="t('搜索对话内容或文件名')" />
+      </InputGroup>
+      <p v-if="results && !results.length" class="text-sm text-muted-foreground">{{ t('未找到匹配的对话') }}</p>
+      <div v-for="item in results ?? threads" :key="item.id" class="history-row" :class="{ 'bg-muted': item.id === thread }">
         <button type="button" class="min-w-0 flex-1 cursor-pointer text-left" :disabled="busy" @click="open(item); historyVisible = false">
           <div class="truncate text-sm font-medium">{{ item.title }}</div>
           <div class="mt-1 truncate text-xs text-muted-foreground">{{ new Date(item.updated).toLocaleString(dateLocale) }} · {{ item.model }}</div>

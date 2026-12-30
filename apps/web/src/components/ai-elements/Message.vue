@@ -2,10 +2,13 @@
 import { Message, MessageContent, MessageFooter, MessageHeader } from '@/components/ui/message'
 import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
-import { Paperclip } from '@lucide/vue'
+import { Copy } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
 import type { ChatTurn } from '@micromatrix/control-plane'
 import { t } from '@/composables/useLocale'
-import MessageMedia from './MessageMedia.vue'
+import AttachmentPreview from './AttachmentPreview.vue'
+
+defineEmits<{ copyPath: [path: string] }>()
 import ChatMarkdown from '../chat/ChatMarkdown'
 
 defineProps<{
@@ -27,8 +30,12 @@ defineProps<{
       <Bubble align="end" variant="muted">
         <BubbleContent class="ai-message-user">
           <div v-for="(file, index) in attachments" :key="index" class="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <MessageMedia v-if="'data' in file" :media="{ kind: 'image', name: file.name, src: 'data:image/jpeg;base64,' + file.data }" />
-            <Paperclip v-else :size="13" class="shrink-0" /><span class="truncate" :title="file.name">{{ file.name }}</span>
+            <AttachmentPreview :file="file" />
+            <span v-if="file.missing">{{ t('文件已移动或修改') }}</span>
+            <Button v-else-if="file.path" size="icon" variant="ghost" class="size-6 shrink-0"
+              :title="t('复制文件路径') + ' · ' + file.path" :aria-label="t('复制文件路径')" @click="$emit('copyPath', file.path)">
+              <Copy :size="13" />
+            </Button>
           </div>
           <ChatMarkdown v-if="content" :source="content" />
           <slot v-else />

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import {
-  ArrowUp, FolderOpen, Monitor, Plug, Plus, FileUp, Paperclip, X,
+  ArrowUp, FolderOpen, Monitor, Plug, Plus, FileUp, X,
   RefreshCw, ShieldCheck, Square,
 } from '@lucide/vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import type { ChatAttachment, ChatModel, ChatPluginItem, ChatPluginStatus, ChatThinkingEffort } from '@micromatrix/control-plane'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupButton } from '@/components/ui/chat-input-group'
+import AttachmentPreview from './AttachmentPreview.vue'
 import ModelSelector from './ModelSelector.vue'
 import { Select } from '@/components/ui/select'
 import { t } from '@/composables/useLocale'
@@ -366,14 +367,14 @@ defineExpose({ focus })
       <input ref="filePicker" type="file" multiple hidden :disabled="disabled" @change="selectedFiles" />
       <InputGroupAddon align="block-start" v-if="attachments.length || readingFiles" class="flex flex-wrap items-center gap-2 px-3 pt-3">
         <span v-for="(file, index) in attachments" :key="index"
-          class="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-background py-1 pl-2 pr-1 text-xs">
-          <Paperclip :size="13" class="shrink-0 text-muted-foreground" />
-          <span class="max-w-44 truncate" :title="file.name">{{ file.name }}</span>
+          class="relative inline-flex max-w-full items-center gap-1.5 text-xs"
+          :class="'data' in file || ('poster' in file && file.poster) ? '' : 'rounded-lg border border-border bg-background py-1 pl-2 pr-1'">
+          <AttachmentPreview :file="file" compact />
           <Button type="button" size="icon" variant="ghost" class="size-5 shrink-0" :disabled="disabled"
+            :class="{ 'absolute -right-1 -top-1 rounded-full border bg-background shadow-xs': 'data' in file || ('poster' in file && file.poster) }"
             :aria-label="t('移除 {name}', { name: file.name })" @click="emit('removeFile', index)"><X :size="13" /></Button>
         </span>
         <span v-if="readingFiles" role="status" class="text-xs text-muted-foreground">{{ t('正在读取文件…') }}</span>
-        <span v-else class="basis-full text-xs text-muted-foreground">{{ t('发送后，附件内容会交给所选模型并保存在本机对话记录中。') }}</span>
       </InputGroupAddon>
       <div
         data-slot="input-group-control"

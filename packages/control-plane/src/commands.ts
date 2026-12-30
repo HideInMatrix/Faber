@@ -150,7 +150,7 @@ export class DesktopCommandRouter {
       switch (request.method) {
         case "chat_models": return chat.models();
         case "chat_thinking_efforts": return chat.thinkingEfforts?.(request.args[0], request.args[1]) ?? null;
-        case "chat_list": return chat.list();
+        case "chat_list": return chat.list(typeof request.args[0] === "string" ? request.args[0] : "");
         case "chat_history": return chat.history(request.args[0]);
         case "chat_delete": return chat.remove(request.args[0]);
         case "chat_choose_browser_profile": return chat.chooseBrowserProfile?.(request.args[0], request.args[1], request.args[2]) ?? false;

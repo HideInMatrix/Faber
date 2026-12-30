@@ -1,3 +1,4 @@
+import { archiveFiles } from "./files.js";
 import { ChatComputerTurn } from "./computer-turn.js";
 import { chatAttachments } from "@micromatrix/control-plane/attachments";
 import { randomUUID } from "node:crypto";
@@ -146,9 +147,9 @@ export class ChatService implements ChatControl {
     return results.flatMap(r => r.status === "fulfilled" ? r.value : []);
   }
 
-  list() {
+  list(query?: string) {
     const workspace = this.workspace();
-    return { workspace, threads: this.store.list(workspace) };
+    return { workspace, threads: this.store.list(workspace, query) };
   }
 
   chooseBrowserProfile(thread: unknown, id: unknown, index: unknown) {
@@ -191,7 +192,8 @@ export class ChatService implements ChatControl {
       : data.thinkingEffort;
     if (!["default", "none", "low", "medium", "high", "xhigh"].includes(thinkingEffort)) throw new Error("Invalid thinking effort");
     // Regeneration reuses the original content, irrespective of client input.
-    const attachments = chatAttachments(data.retry ? last?.attachments : data.attachments);
+    const attachments = data.retry ? last?.attachments ?? [] : chatAttachments(data.attachments);
+    if (!data.retry && attachments.length) archiveFiles(workspace, thread, attachments, data.originals);
     if (data.retry) history.pop();
     const stop = new AbortController();
     const signal = AbortSignal.any([stop.signal, disconnected]);
@@ -201,7 +203,7 @@ export class ChatService implements ChatControl {
     const computer = new ChatComputerTurn();
     this.#active.set(thread, stop);
     try {
-      await emit({ type: "start", id: turn.id });
+      await emit({ type: "start", id: turn.id, ...(attachments.length ? { paths: attachments.map(file => file.path ?? "") } : {}) });
       const models = await provider.models(AbortSignal.any([signal, AbortSignal.timeout(8000)]));
       if (!models.includes(data.model)) throw new Error("模型不可用，请刷新模型列表。");
       const binding = await provider.resolve(data.model, requestedMode !== "off", signal, thinkingEffort);

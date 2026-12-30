@@ -25,13 +25,13 @@ function writeJson(response: ServerResponse, status: number, value: unknown): vo
   response.end(body);
 }
 
-async function readRequest(request: IncomingMessage): Promise<DesktopApiRequest> {
+async function readRequest(request: IncomingMessage, limit: number): Promise<DesktopApiRequest> {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of request) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buffer.length;
-    if (size > MAX_BODY_BYTES) throw new Error("Desktop API request is too large");
+    if (size > limit) throw new Error("Desktop API request is too large");
     chunks.push(buffer);
   }
   const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
@@ -110,7 +110,8 @@ export class ControlPlaneHttpService {
       return;
     }
     if ((request.method === "GET" || request.method === "HEAD") && this.#serveWeb(url.pathname, request, response)) return;
-    if (url.pathname !== "/api/desktop" || request.method !== "POST") {
+    const upload = url.pathname === "/api/desktop/chat-upload";
+    if ((!upload && url.pathname !== "/api/desktop") || request.method !== "POST") {
       writeJson(response, 404, { error: "not_found" });
       return;
     }
@@ -121,7 +122,9 @@ export class ControlPlaneHttpService {
       writeJson(response, 415, { error: "json_same_site_required" }); return;
     }
     try {
-      const command = await readRequest(request);
+      // Only a chat upload may carry up to five base64-encoded 10 MiB originals.
+      const command = await readRequest(request, upload ? 72 * 1024 * 1024 : MAX_BODY_BYTES);
+      if (upload && command.method !== "chat_stream") throw new Error("Invalid chat upload");
       if (command.method === "chat_stream" && this.#options.chat) {
         const abort = new AbortController();
         response.once("close", () => abort.abort());

@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue'
+import { computed, ref, toRaw, watch } from 'vue'
 import type {
   ChatAttachment,
   ChatEvent,
@@ -24,6 +24,16 @@ const turns = ref<ChatTurn[]>([])
 const thread = ref<string>(crypto.randomUUID())
 const draft = ref('')
 const attachments = ref<ChatAttachment[]>([])
+// Original bytes travel only on the first send, never in the rendered history.
+const originals = new WeakMap<ChatAttachment, string>()
+function readOriginal(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(reader.error)
+    reader.onload = () => resolve(String(reader.result).split(',')[1]!)
+    reader.readAsDataURL(file)
+  })
+}
 const readingFiles = ref(false)
 const models = ref<ChatModel[]>([])
 const providers = ref<ChatProviderView[]>([])
@@ -143,7 +153,10 @@ async function addFiles(files: File[]) {
       try {
         const item = await readChatFile(file)
         if (thread.value !== current) return
-        attachments.value = chatAttachments([...attachments.value, item])
+        chatAttachments([...attachments.value, item])
+        originals.set(item, await readOriginal(file))
+        if (thread.value !== current) return
+        attachments.value.push(item)
       } catch (error) {
         toast.error(file.name + ' · ' + t(message(error)))
       }
@@ -242,7 +255,7 @@ async function send(retry = false) {
     previous: previous?.id ?? null,
     retry,
     prompt,
-    ...(!retry && files.length ? { attachments: files } : {}),
+    ...(!retry && files.length ? { attachments: files, originals: files.map(file => originals.get(toRaw(file))!) } : {}),
   }
   sending.value = true
   stopping.value = false
@@ -283,6 +296,10 @@ async function send(retry = false) {
       if (event.type === 'browser_profiles') browserChoice.value = event
       if (event.type === 'start') {
         turn.id = event.id
+        event.paths?.forEach((path, i) => {
+          const file = turn.attachments?.[i]
+          if (file && path) file.path = path
+        })
         if (stopping.value) void chatApi.stop(thread.value).catch(() => { stopping.value = false })
       }
       if (event.type === 'tool') turn.tools.push(event.value)
@@ -291,6 +308,7 @@ async function send(retry = false) {
         turn.activities[event.activity.id] = event.activity
       }
       if (event.type === 'finish') {
+        for (const file of files) originals.delete(toRaw(file))
         turn.status = event.status
         if (event.error) turn.error = event.error
         if (event.errorDetail) turn.errorDetail = event.errorDetail

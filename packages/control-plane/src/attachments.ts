@@ -14,6 +14,14 @@ export function chatAttachments(input: unknown): ChatAttachment[] {
   return input.map(item => {
     if (!item || typeof item !== "object" || typeof item.name !== "string" || !item.name.trim()
       || item.name.length > 255 || /[\\/\x00-\x1f\x7f]/.test(item.name)) throw new Error("文件名无效。");
+    if (item.kind === "file" || item.kind === "video") {
+      if (item.kind === "video" && item.poster !== undefined) {
+        if (typeof item.poster !== "string" || item.poster.length > 128 * 1024 ||
+            !/^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(item.poster)) throw new Error("附件格式不支持。");
+        return { name: item.name, kind: "video", poster: item.poster };
+      }
+      return { name: item.name, kind: item.kind };
+    }
     if (typeof item.text === "string" && !("data" in item)) {
       if (!item.text.trim() || item.text.includes("\0")) throw new Error("文件没有可读取的文字。");
       characters += item.text.length;

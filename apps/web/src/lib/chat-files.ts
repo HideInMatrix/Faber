@@ -91,19 +91,55 @@ async function imageAttachment(file: File): Promise<ChatAttachment> {
   } finally { image.close() }
 }
 
+async function videoAttachment(file: File): Promise<ChatAttachment> {
+  const video = document.createElement('video')
+  const url = URL.createObjectURL(file)
+  video.muted = true
+  video.playsInline = true
+  video.preload = 'auto'
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(reject, 6000)
+      video.onloadeddata = () => { window.clearTimeout(timer); resolve() }
+      video.onerror = () => { window.clearTimeout(timer); reject() }
+      video.src = url
+    })
+    const canvas = document.createElement('canvas')
+    const scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight))
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
+    canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height)
+    return { name: file.name, kind: 'video', poster: canvas.toDataURL('image/jpeg', 0.78).split(',')[1]! }
+  } catch {
+    return { name: file.name, kind: 'video' }
+  } finally {
+    video.removeAttribute('src')
+    URL.revokeObjectURL(url)
+  }
+}
+
 export async function readChatFile(file: File): Promise<ChatAttachment> {
   if (file.size > 10 * 1024 * 1024) throw new Error('单个文件不能超过 10 MB。')
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
-  if (/^(png|jpe?g|webp|gif)$/.test(ext)) return imageAttachment(file)
+  if (!file.size) throw new Error(unreadable)
+  if (file.type.startsWith('video/') || /^(mp4|m4v|mov|webm|mkv|avi)$/.test(ext)) return videoAttachment(file)
+  if (file.type.startsWith('image/') || /^(png|jpe?g|webp|gif|avif|bmp|heic)$/.test(ext)) {
+    return imageAttachment(file).catch(() => ({ name: file.name, kind: 'file' as const }))
+  }
+  const opaque = { name: file.name, kind: 'file' as const }
   const bytes = new Uint8Array(await file.arrayBuffer())
   let text = ''
-  if (ext === 'pdf') text = await pdfText(bytes)
-  else if (/^(docx|xlsx|pptx)$/.test(ext)) text = await officeText(bytes, ext)
-  else {
+  if (/^(pdf|docx|xlsx|pptx)$/.test(ext)) {
+    try { text = ext === 'pdf' ? await pdfText(bytes) : await officeText(bytes, ext) }
+    catch (error) {
+      if (error instanceof Error && error.message === textSizeError) throw error
+      return opaque
+    }
+  } else {
     try { text = new TextDecoder('utf-8', {fatal: true}).decode(bytes) }
-    catch { throw new Error('附件格式不支持。') }
-    if (/[\x00-\x08\x0e-\x1f]/.test(text)) throw new Error('附件格式不支持。')
+    catch { return opaque }
+    if (/[\x00-\x08\x0e-\x1f]/.test(text)) return opaque
   }
-  if (!text.trim()) throw new Error(unreadable)
+  if (!text.trim()) return opaque
   return { name: file.name, text: text.trim() }
 }

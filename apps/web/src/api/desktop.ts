@@ -202,7 +202,7 @@ export const chatApi = {
   models: () => call<ChatModel[]>('chat_models'),
   thinkingEfforts: (provider: string, model: string) =>
     call<ChatThinkingEffort[] | null>('chat_thinking_efforts', provider, model),
-  list: () => call<{ workspace: string; threads: ChatThread[] }>('chat_list'),
+  list: (query = '') => call<{ workspace: string; threads: ChatThread[] }>('chat_list', query),
   history: (id: string) => call<ChatTurn[]>('chat_history', id),
   remove: (id: string) => call<void>('chat_delete', id),
   chooseBrowserProfile: (thread: string, id: string, index: number) =>
@@ -227,7 +227,7 @@ export const chatApi = {
     }
     touch()
     try {
-      const response = await fetch(`${controlUrl}/api/desktop`, {
+      const response = await fetch(`${controlUrl}/api/desktop${input.originals ? '/chat-upload' : ''}`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ method: 'chat_stream', args: [input] }),
         signal: controller.signal,
