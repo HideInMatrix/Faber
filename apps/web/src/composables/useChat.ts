@@ -72,8 +72,8 @@ watch(model, async (current, _, onCleanup) => {
   onCleanup(() => { stale = true })
   const levels = await chatApi.thinkingEfforts(current.provider, current.model).catch(() => null)
   if (stale) return
-  allowedEfforts.value = levels?.length ? levels : null
-  if (levels?.length && !levels.includes(thinkingEffort.value)) thinkingEffort.value = 'default'
+  allowedEfforts.value = levels
+  if (levels && !levels.includes(thinkingEffort.value)) thinkingEffort.value = 'default'
 }, { flush: 'sync' })
 const message = (e: unknown) => e instanceof Error ? e.message : '操作失败，请重试。'
 

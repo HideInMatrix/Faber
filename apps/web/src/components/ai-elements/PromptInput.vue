@@ -275,6 +275,9 @@ function onPaste(e: ClipboardEvent) {
   updateMentionState()
 }
 
+const showStop = computed(() => props.sending && (!props.canSend || props.stopping))
+const actionLabel = computed(() => showStop.value ? t('停止生成') : props.sending ? t('加入待发送列表') : t('发送'))
+
 function onKeydown(e: KeyboardEvent) {
   if (e.isComposing || isComposing.value || e.keyCode === 229) return
 
@@ -300,6 +303,12 @@ function onKeydown(e: KeyboardEvent) {
       mentionOpen.value = false
       return
     }
+  }
+
+  if (e.key === 'Escape' && props.sending && !props.stopping && !e.repeat) {
+    e.preventDefault()
+    emit('stop')
+    return
   }
 
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && editor.value) {
@@ -499,28 +508,16 @@ defineExpose({ focus })
           </Button>
 
           <InputGroupButton
-            v-if="sending"
             type="button"
             size="icon-sm" variant="default"
             class="ml-0.5 size-8 rounded-full"
-            :disabled="stopping"
-            :aria-label="t('停止生成')"
-            :title="t('停止生成')"
-            @click="emit('stop')"
+            :disabled="showStop ? stopping : !canSend"
+            :aria-label="actionLabel"
+            :title="sending && !showStop ? t('加入待发送列表，按 Esc 停止生成') : actionLabel"
+            @click="showStop ? emit('stop') : emit('submit')"
           >
-            <Square :size="13" fill="currentColor" />
-          </InputGroupButton>
-          <InputGroupButton
-            v-if="!sending || canSend"
-            type="button"
-            size="icon-sm" variant="default"
-            class="ml-0.5 size-8 rounded-full"
-            :disabled="!canSend"
-            :aria-label="t('发送')"
-            :title="t('发送')"
-            @click="emit('submit')"
-          >
-            <ArrowUp :size="17" />
+            <Square v-if="showStop" :size="13" fill="currentColor" />
+            <ArrowUp v-else :size="17" />
           </InputGroupButton>
         </div>
       </InputGroupAddon>

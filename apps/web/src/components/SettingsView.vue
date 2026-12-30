@@ -43,12 +43,19 @@ const form = ref({
 
 const kindOptions = computed(() => [
   { value: 'openai-compatible' as ChatProviderKind, label: t('OpenAI 兼容') },
+  { value: 'openai-responses' as ChatProviderKind, label: 'OpenAI Responses' },
+  { value: 'anthropic-messages' as ChatProviderKind, label: 'Anthropic Messages' },
+  { value: 'google-generative-ai' as ChatProviderKind, label: 'Google Gemini' },
   { value: 'ollama' as ChatProviderKind, label: 'Ollama' },
 ])
 
-const baseUrlPlaceholder = computed(() =>
-  form.value.kind === 'ollama' ? 'http://127.0.0.1:11434' : 'https://api.example.com/v1',
-)
+const baseUrlPlaceholder = computed(() => ({
+  'ollama': 'http://127.0.0.1:11434',
+  'openai-compatible': 'https://api.example.com/v1',
+  'openai-responses': 'https://api.openai.com/v1',
+  'anthropic-messages': 'https://api.anthropic.com',
+  'google-generative-ai': 'https://generativelanguage.googleapis.com/v1beta',
+})[form.value.kind])
 
 function parseModels(text: string): string[] {
   return [...new Set(text.split(/[\n,]/).map(item => item.trim()).filter(Boolean))]
@@ -233,7 +240,7 @@ onMounted(refresh)
               <div class="flex flex-wrap items-center gap-1.5">
                 <strong class="font-semibold">{{ item.name }}</strong>
                 <span class="rounded bg-secondary px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
-                  {{ item.kind === 'ollama' ? 'Ollama' : t('OpenAI 兼容') }}
+                  {{ kindOptions.find(option => option.value === item.kind)?.label }}
                 </span>
                 <span v-if="item.hasApiKey" class="rounded bg-secondary px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
                   {{ t('已配置 API Key') }}
@@ -282,7 +289,7 @@ onMounted(refresh)
     </ListSection>
 
     <p class="mt-3 text-xs leading-5 text-muted-foreground">
-      {{ t('支持本机或远程 Ollama，以及任意 OpenAI 兼容接口。API Key 仅保存在本机配置文件中。') }}
+      {{ t('支持 Ollama、OpenAI 兼容接口、Responses、Anthropic Messages 和 Google Gemini。API Key 仅保存在本机配置文件中。') }}
     </p>
 
     <SideDrawer

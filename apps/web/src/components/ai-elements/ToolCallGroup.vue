@@ -25,6 +25,15 @@ const parts = computed(() => {
   if (cursor < props.answer.length) list.push(props.answer.slice(cursor))
   return list
 })
+
+function publicContext(next: (typeof parts.value)[number] | undefined) {
+  if (typeof next === 'string') {
+    const line = next.trim().split('\n', 1)[0] ?? ''
+    return { excerpt: line.length > 160 ? line.slice(0, 160) + '…' : line }
+  }
+  const tool = Array.isArray(next) ? next[0] : next
+  return tool?.kind === 'tool' ? { nextTool: tool.name } : {}
+}
 </script>
 
 <template>
@@ -32,7 +41,7 @@ const parts = computed(() => {
     <template v-for="(part, index) in parts" :key="index">
       <ChatMarkdown v-if="typeof part === 'string'" :source="part" :rich="!streaming || index < parts.length - 1" />
       <Task v-else-if="Array.isArray(part)" :items="part" />
-      <Reasoning v-else-if="part.kind === 'reasoning'" :item="part" />
+      <Reasoning v-else-if="part.kind === 'reasoning'" :item="part" v-bind="publicContext(parts[index + 1])" />
       <Tool v-else :item="part" />
     </template>
   </div>
