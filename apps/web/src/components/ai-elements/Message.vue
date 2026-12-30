@@ -7,13 +7,14 @@ import { Button } from '@/components/ui/button'
 import type { ChatTurn } from '@micromatrix/control-plane'
 import { t } from '@/composables/useLocale'
 import AttachmentPreview from './AttachmentPreview.vue'
+import ChatMarkdown from '../chat/ChatMarkdown'
 
 defineEmits<{ copyPath: [path: string] }>()
-import ChatMarkdown from '../chat/ChatMarkdown'
 
 defineProps<{
   role: 'user' | 'assistant'
   content?: string
+  mentionLabels?: ReadonlyMap<string, string>
   attachments?: ChatTurn['attachments']
   model?: string
   streaming?: boolean
@@ -37,7 +38,7 @@ defineProps<{
               <Copy :size="13" />
             </Button>
           </div>
-          <ChatMarkdown v-if="content" :source="content" />
+          <ChatMarkdown v-if="content" :source="content" :mention-labels="mentionLabels" />
           <slot v-else />
         </BubbleContent>
       </Bubble>

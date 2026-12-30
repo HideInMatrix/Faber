@@ -15,6 +15,7 @@ import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/i
 import VirtualTurns from '../ai-elements/VirtualTurns.vue'
 import Conversation from '../ai-elements/Conversation.vue'
 import Message from '../ai-elements/Message.vue'
+import { MENTION_PATTERN } from '../ai-elements/wysiwyg'
 import ToolCallGroup from '../ai-elements/ToolCallGroup.vue'
 import PromptInput from '../ai-elements/PromptInput.vue'
 
@@ -26,6 +27,13 @@ const {
   load, newThread, open, remove, refreshModels, refreshPluginStatus,
   attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, stop,
 } = useChat()
+
+const mentionLabels = computed(() => new Map(
+  pluginStatus.value?.plugins.map(item => ['@' + item.mention, '@' + (item.name || item.mention)]),
+))
+function threadTitle(title: string) {
+  return title.replace(MENTION_PATTERN, (_, prefix, mention) => prefix + (mentionLabels.value.get(mention) ?? mention))
+}
 
 const historyVisible = ref(false)
 const query = ref('')
@@ -115,7 +123,7 @@ onBeforeUnmount(() => {
         <p>{{ t('支持本机与自定义模型，并可调用已配置的 Faber 插件；对话记录保存在本机。') }}</p>
       </div>
       <VirtualTurns v-else v-slot="{ turn, index }" :turns="turns">
-        <Message role="user" :content="turn.prompt" :attachments="turn.attachments ?? []" @copy-path="path => copy(workspace + '/' + path)" />
+        <Message role="user" :content="turn.prompt" :mention-labels="mentionLabels" :attachments="turn.attachments ?? []" @copy-path="path => copy(workspace + '/' + path)" />
         <Message
           role="assistant"
           :content="turn.activities?.length ? '' : turn.answer"
@@ -224,7 +232,7 @@ onBeforeUnmount(() => {
       <p v-if="results && !results.length" class="text-sm text-muted-foreground">{{ t('未找到匹配的对话') }}</p>
       <div v-for="item in results ?? threads" :key="item.id" class="history-row" :class="{ 'bg-muted': item.id === thread }">
         <button type="button" class="min-w-0 flex-1 cursor-pointer text-left" :disabled="busy" @click="open(item); historyVisible = false">
-          <div class="truncate text-sm font-medium">{{ item.title }}</div>
+          <div class="truncate text-sm font-medium">{{ threadTitle(item.title) }}</div>
           <div class="mt-1 truncate text-xs text-muted-foreground">{{ new Date(item.updated).toLocaleString(dateLocale) }} · {{ item.model }}</div>
         </button>
         <template v-if="deleting === item.id">

@@ -1,6 +1,6 @@
 import { marked, type Token } from 'marked'
 
-const MENTION_PATTERN = /(^|[\s(（【\[])(@[A-Za-z0-9_\u4e00-\u9fff:-]{1,48})/g
+export const MENTION_PATTERN = /(^|[\s(（【\[])(@[A-Za-z0-9_\u4e00-\u9fff:-]{1,48})/g
 const ZERO_WIDTH = '\u200B'
 
 export function createMentionElement(label: string, canonical?: string, doc: Document = document): HTMLSpanElement {
@@ -126,9 +126,7 @@ function serializeInline(node: Node): string {
   if (node.nodeType !== Node.ELEMENT_NODE) return ''
   const el = node as HTMLElement
   const tag = el.tagName.toLowerCase()
-  if (el.hasAttribute('data-mention')) {
-    return (el.textContent ?? '').replaceAll(ZERO_WIDTH, '')
-  }
+  if (el.dataset.mention) return '@' + el.dataset.mention
   if (tag === 'br') return '\n'
   if (tag === 'hr') return '\n---\n'
   if (tag === 'pre') {
@@ -154,9 +152,7 @@ function serializeBlock(node: Node): string[] {
   if (node.nodeType !== Node.ELEMENT_NODE) return []
   const el = node as HTMLElement
   const tag = el.tagName.toLowerCase()
-  if (el.hasAttribute('data-mention')) {
-    return [(el.textContent ?? '').replaceAll(ZERO_WIDTH, '')]
-  }
+  if (el.dataset.mention) return [serializeInline(el)]
   if (tag === 'br') return ['']
   if (tag === 'pre') {
     const content = (el.textContent ?? '').replaceAll(ZERO_WIDTH, '').replace(/\n$/, '')

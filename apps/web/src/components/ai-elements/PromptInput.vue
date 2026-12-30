@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   ArrowUp, FolderOpen, Monitor, Plug, Plus, FileUp, X,
   RefreshCw, ShieldCheck, Square,
@@ -108,20 +108,33 @@ watch(filteredMentions, list => {
   if (mentionIndex.value >= list.length) mentionIndex.value = 0
 })
 
+function labelMentions(root: ParentNode) {
+  for (const chip of root.querySelectorAll<HTMLElement>('[data-mention]')) {
+    const id = chip.dataset.mention!
+    const name = props.pluginStatus?.plugins.find(item => item.mention === id)?.name || id
+    if (chip.textContent !== '@' + name) chip.textContent = '@' + name
+  }
+}
+
+function restoreDraft(value: string) {
+  const el = editor.value
+  if (!el) return
+  el.replaceChildren(markdownToFragment(value))
+  labelMentions(el)
+  mentionOpen.value = false
+}
+
+onMounted(() => restoreDraft(props.modelValue))
+watch(() => props.pluginStatus, () => {
+  if (editor.value) labelMentions(editor.value)
+})
+
 watch(() => props.modelValue, value => {
   if (syncingFromEditor) {
     syncingFromEditor = false
     return
   }
-  const el = editor.value
-  if (!el) return
-  if (!value) {
-    el.innerHTML = ''
-    mentionOpen.value = false
-    return
-  }
-  el.innerHTML = ''
-  el.appendChild(markdownToFragment(value))
+  restoreDraft(value)
 })
 
 function syncModel() {
@@ -174,9 +187,7 @@ function insertMentionChip(item: ChatPluginItem, fromMenu = false) {
   const el = editor.value
   if (!el) return
   el.focus()
-  const useChinese = !fromMenu && /[\u4e00-\u9fff]/.test(mentionQuery.value) && item.aliases.some(a => /[\u4e00-\u9fff]/.test(a))
-  const label = useChinese ? (item.aliases.find(a => /[\u4e00-\u9fff]/.test(a)) ?? item.mention) : item.mention
-  const chip = createMentionElement(label, item.mention)
+  const chip = createMentionElement(item.name || item.mention, item.mention)
   const space = document.createTextNode(' ')
   const selection = window.getSelection()
 
@@ -243,6 +254,7 @@ function onPaste(e: ClipboardEvent) {
   if (!el || !text) return
   e.preventDefault()
   const fragment = markdownToFragment(text)
+  labelMentions(fragment)
   const selection = window.getSelection()
   if (selection && selection.rangeCount > 0) {
     const range = selection.getRangeAt(0)
@@ -356,7 +368,6 @@ defineExpose({ focus })
           <span class="flex min-w-0 items-center gap-1.5 overflow-hidden">
             <span class="min-w-0 flex-1 truncate text-sm font-medium text-foreground" :title="item.name">{{ item.name }}</span>
             <span v-if="item.kind === 'computer'" class="shrink-0 text-xs text-muted-foreground">{{ t('电脑') }}</span>
-            <span class="min-w-0 max-w-[42%] shrink-0 truncate font-mono text-[11px] text-muted-foreground" :title="'@' + item.mention">@{{ item.mention }}</span>
           </span>
           <span class="mt-0.5 block truncate text-xs text-muted-foreground">{{ t(item.description) }}</span>
         </span>
@@ -419,7 +430,6 @@ defineExpose({ focus })
                       <span class="block truncate font-medium" :title="item.name">{{ item.name }}</span>
                       <span class="block truncate text-xs text-muted-foreground">{{ t(item.description) }}</span>
                     </span>
-                    <span class="max-w-28 truncate font-mono text-xs text-muted-foreground" :title="'@' + item.mention">@{{ item.mention }}</span>
                   </button>
                 </template>
               </PopoverContent>
