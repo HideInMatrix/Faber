@@ -38,7 +38,6 @@ defineEmits<{ check: []; install: []; restart: []; savePrefix: [] }>()
           <p v-if="update.phase === 'installing'">{{ t('正在停止 Runtime / Tunnel 并安装更新…') }}</p>
           <p v-if="update.phase === 'installed'">{{ t('更新已安装，重启应用后生效。') }}</p>
           <p v-if="update.error" role="alert" class="whitespace-pre-wrap text-destructive [overflow-wrap:anywhere]">{{ t('更新失败：') }}{{ update.error }}</p>
-          <p v-if="update.version && update.phase !== 'current'" class="max-w-[65ch] text-xs leading-5 text-muted-foreground">{{ t('点击更新后，下载及签名验证成功才停止 Runtime 与 Tunnel，再安装并重启。请先保存工作；系统授权仍须完成，重启后需手动启动 Runtime。') }}</p>
           <Disclosure v-if="update.notes" class="border-y border-border" :title="t('版本说明')">
             <pre class="max-h-48 overflow-auto whitespace-pre-wrap font-sans text-xs">{{ update.notes }}</pre>
           </Disclosure>

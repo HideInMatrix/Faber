@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { Select } from '@/components/ui/select'
 import Disclosure from '@/components/ui/workbench/Disclosure.vue'
-import { Activity } from '@lucide/vue'
+import { Switch } from '@/components/ui/switch'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import SideDrawer from '@/components/ui/drawer/SideDrawer.vue'
 import { Button } from '@/components/ui/button'
-import { LogIn, Plus, RefreshCw, Save, Trash2, X } from '@lucide/vue'
+import {
+  Activity, Braces, KeyRound, List, ListPlus, LogIn, Plug, Plus, RefreshCw, Save,
+  Server, Settings2, SlidersHorizontal, SquareTerminal, Trash2, Wrench, X,
+} from '@lucide/vue'
 import { FormField, FormGrid } from '@/components/ui/form'
 import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { desktopApi } from '../../api/desktop'
@@ -128,11 +131,10 @@ async function perform(operation:'save'|'test'|'login') {
   } catch (failure) { error.value = failure instanceof Error ? failure.message : String(failure) }
   finally { busy.value = false }
 }
-function toggleAdvanced(event: Event) {
-  const requested = (event.target as HTMLInputElement).checked
+function toggleAdvanced(requested: boolean) {
   if (requested) {
     try { headersJson.value = JSON.stringify(headerConfiguration(),null,2); values.value = updates() }
-    catch (failure) { error.value = String(failure); (event.target as HTMLInputElement).checked = false; return }
+    catch (failure) { error.value = String(failure); return }
     argsJson.value = JSON.stringify(args.value.map(row => row.value),null,2)
     envJson.value = JSON.stringify(Object.fromEntries(env.value.filter(row => row.name.trim()).map(row => [row.name.trim(),row.reference || `ENV_${row.name.trim()}`])),null,2)
   } else {
@@ -140,7 +142,7 @@ function toggleAdvanced(event: Event) {
       args.value = (JSON.parse(argsJson.value) as string[]).map(value => ({value}))
       env.value = Object.entries(JSON.parse(envJson.value) as Record<string,string>).map(([name,reference]) => ({name,reference,value:values.value[reference] ?? ''}))
       headers.value = headerRows(JSON.parse(headersJson.value) as Record<string,string>)
-    } catch (failure) { error.value = String(failure); (event.target as HTMLInputElement).checked = true; return }
+    } catch (failure) { error.value = String(failure); return }
   }
   advanced.value = requested
 }
@@ -151,12 +153,12 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
 <template>
   <SideDrawer :title="t(initial ? '编辑 MCP 服务' : '添加 MCP 服务')" :busy="busy" @close="emit('cancel')">
     <p v-if="loading" class="mb-3 text-xs text-muted-foreground">{{ t('正在读取已保存的配置…') }}</p>
-    <div v-if="loadError" class="mb-3 text-xs"><p role="alert" class="text-destructive">{{ loadError }}</p><Button size="sm" variant="outline" @click="load" :aria-label="t('重新加载配置')"><RefreshCw :size="15" aria-hidden="true" />{{ t('重载') }}</Button></div>
-    <fieldset :disabled="locked || busy || loading || Boolean(loadError)" class="disabled:opacity-60">
-      <h3 class="mb-3 text-sm font-semibold">{{ t('基本信息') }}</h3>
+    <div v-if="loadError" class="mb-3 flex items-center justify-between gap-3 text-xs"><p role="alert" class="min-w-0 break-words text-destructive">{{ loadError }}</p><Button size="sm" variant="outline" @click="load" :aria-label="t('重新加载配置')"><RefreshCw :size="15" aria-hidden="true" />{{ t('重载') }}</Button></div>
+    <fieldset :disabled="locked || busy || loading || Boolean(loadError)" class="min-w-0 disabled:opacity-60">
+      <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold"><Server :size="16" aria-hidden="true" />{{ t('基本信息') }}</h3>
       <FormGrid>
-        <FormField :label="t('名称')" span="2"><input v-model="draft.name" :placeholder="t('文档服务')" type="text" /></FormField>
-        <FormField :label="t('启动方式')" span="2">
+        <FormField :label="t('名称')" class="col-span-2 min-w-0 sm:col-span-1"><input v-model="draft.name" :placeholder="t('文档服务')" type="text" /></FormField>
+        <FormField :label="t('启动方式')" class="col-span-2 min-w-0 sm:col-span-1">
           <Select
             v-model="draft.startup"
             :options="[
@@ -164,11 +166,10 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
               { value: 'on_start', label: t('随对话或 Runtime 启动') },
             ]"
           />
-          <p class="mt-1 text-xs text-muted-foreground">{{ t('按需启动时，AI 先搜索能力，再连接所需服务；搜索本身不会启动服务。') }}</p>
         </FormField>
-        <FormField :label="t('用途说明（可选）')" span="2"><textarea v-model="draft.description" maxlength="2048" :placeholder="t('例如：读取 Figma 设计稿、导出图片。首次连接前也能按用途搜索到服务。')" class="min-h-16" /></FormField>
+        <FormField :label="t('用途说明（可选）')" span="2"><textarea v-model="draft.description" maxlength="2048" :placeholder="t('读取 Figma 设计稿、导出图片')" rows="2" class="resize-y" /></FormField>
       </FormGrid>
-      <h3 class="mb-3 mt-6 border-t border-border pt-4 text-sm font-semibold">{{ t('连接设置') }}</h3>
+      <h3 class="mb-3 mt-6 border-t border-border pt-4 flex items-center gap-2 text-sm font-semibold"><Plug :size="16" aria-hidden="true" />{{ t('连接设置') }}</h3>
       <FormGrid>
         <FormField :label="t('传输')" :span="remote ? '1' : '2'">
           <Select
@@ -197,9 +198,12 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
           <FormField v-if="draft.auth === 'bearer' || draft.auth === 'api_key'" :label="draft.auth === 'bearer' ? 'Token' : 'API Key'" span="2">
             <InputGroup><InputGroupInput v-model="token" type="text" autocomplete="off" :placeholder="t('填写自己的服务密钥')" @update:model-value="tokenCleared = false" /><InputGroupButton :aria-label="t('清除')" @click="token = ''; tokenCleared = true"><Trash2 :size="15" /></InputGroupButton></InputGroup>
           </FormField>
-          <div v-if="draft.auth === 'oauth'" class="col-span-2 space-y-3">
-            <p class="text-xs leading-5 text-muted-foreground">{{ t('自动发现授权方式。已有客户端可填写下面的信息；无需统一托管 CIMD 文档。') }}</p>
-            <Disclosure class="text-xs" :title="t('OAuth 客户端配置（按服务要求填写）')">
+          <div v-if="draft.auth === 'oauth'" class="col-span-2 grid min-w-0 gap-2">
+            <div class="flex items-center justify-between gap-3">
+              <span class="inline-flex items-center gap-2 text-xs text-muted-foreground"><KeyRound :size="15" aria-hidden="true" />{{ t('自动发现授权方式') }}</span>
+              <Button size="sm" variant="outline" @click="perform('login')" :aria-label="t('授权登录')"><LogIn :size="15" aria-hidden="true" />{{ t('登录') }}</Button>
+            </div>
+            <Disclosure class="text-xs" :title="t('OAuth 客户端（可选）')">
               <FormGrid>
                 <FormField :label="'Client ID ' + t('（可选）')" span="2"><input v-model="draft.oauthClientId" type="text" /></FormField>
                 <FormField :label="'Client Secret ' + t('（可选）')" span="2"><InputGroup><InputGroupInput v-model="clientSecret" type="text" autocomplete="off" @update:model-value="secretCleared = false" /><InputGroupButton :aria-label="t('清除')" @click="clientSecret = ''; secretCleared = true"><Trash2 :size="15" /></InputGroupButton></InputGroup></FormField>
@@ -219,32 +223,63 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
                 <FormField :label="t('CIMD 文档 URL（可选）')" span="2"><input v-model="draft.clientMetadataUrl" type="text" placeholder="https://your-domain.example/oauth/client.json" /></FormField>
               </FormGrid>
             </Disclosure>
-            <Button size="sm" variant="outline" @click="perform('login')" :aria-label="t('授权登录')"><LogIn :size="15" aria-hidden="true" />{{ t('登录') }}</Button>
           </div>
-          <div v-if="!advanced" class="col-span-2 space-y-2">
-            <span class="text-[11px] font-medium">{{ t('额外 Header') }}</span>
-            <InputGroup v-for="(row,index) in headers" :key="index"><InputGroupInput v-model="row.name" :aria-label="t('Header 名称')" placeholder="Header" type="text" /><InputGroupInput v-model="row.value" :aria-label="t('Header 值')" class="border-l border-border" type="text" /><InputGroupButton :aria-label="t('移除')" @click="row.reference && removedEnv.add(row.reference); headers.splice(index,1)"><Trash2 :size="15" /></InputGroupButton></InputGroup>
-            <Button variant="outline" size="sm" @click="headers.push({name:'',value:'',reference:''})" :aria-label="t('添加 Header')"><Plus :size="15" aria-hidden="true" />{{ t('添加') }}</Button>
+          <div v-if="!advanced" class="col-span-2 grid min-w-0 gap-2">
+            <div class="flex items-center justify-between gap-3">
+              <span class="inline-flex items-center gap-2 text-xs font-medium"><ListPlus :size="15" aria-hidden="true" />{{ t('额外 Header') }}</span>
+              <Button class="shrink-0 gap-1.5" variant="outline" size="sm" @click="headers.push({name:'',value:'',reference:''})" :aria-label="t('添加 Header')"><Plus :size="15" aria-hidden="true" />{{ t('添加') }}</Button>
+            </div>
+            <InputGroup v-for="(row,index) in headers" :key="index">
+              <InputGroupInput v-model="row.name" :aria-label="t('Header 名称')" placeholder="Header" type="text" />
+              <InputGroupInput v-model="row.value" :aria-label="t('Header 值')" class="border-l border-border" type="text" />
+              <InputGroupButton :aria-label="t('移除')" @click="row.reference && removedEnv.add(row.reference); headers.splice(index,1)"><Trash2 :size="15" /></InputGroupButton>
+            </InputGroup>
           </div>
         </template>
         <template v-else>
           <FormField :label="t('可执行程序')" span="2"><input v-model="draft.command" type="text" :placeholder="t('npx 或绝对路径（不是 shell 命令）')" /></FormField>
           <template v-if="!advanced">
-            <div class="col-span-2 space-y-2"><span class="text-[11px] font-medium">{{ t('启动参数') }}</span><InputGroup v-for="(row,index) in args" :key="index"><InputGroupInput v-model="row.value" :aria-label="t('参数值')" type="text" /><InputGroupButton :aria-label="t('移除')" @click="args.splice(index,1)"><Trash2 :size="15" /></InputGroupButton></InputGroup><Button variant="outline" size="sm" @click="args.push({value:''})" :aria-label="t('添加参数')"><Plus :size="15" aria-hidden="true" />{{ t('添加') }}</Button></div>
-            <div class="col-span-2 space-y-2"><span class="text-[11px] font-medium">{{ t('环境变量') }}</span><InputGroup v-for="(row,index) in env" :key="index"><InputGroupInput v-model="row.name" :aria-label="t('环境变量名称')" placeholder="API_KEY" type="text" /><InputGroupInput v-model="row.value" :aria-label="t('环境变量值')" class="border-l border-border" :placeholder="row.reference ? '${' + row.reference + '}' : t('值')" type="text" /><InputGroupButton :aria-label="t('移除')" @click="row.reference && removedEnv.add(row.reference); env.splice(index,1)"><Trash2 :size="15" /></InputGroupButton></InputGroup><Button variant="outline" size="sm" @click="env.push({name:'',value:'',reference:''})" :aria-label="t('添加环境变量')"><Plus :size="15" aria-hidden="true" />{{ t('添加') }}</Button></div>
+            <div class="col-span-2 grid min-w-0 gap-2">
+              <div class="flex items-center justify-between gap-3">
+                <span class="inline-flex items-center gap-2 text-xs font-medium"><SquareTerminal :size="15" aria-hidden="true" />{{ t('启动参数') }}</span>
+                <Button class="shrink-0 gap-1.5" variant="outline" size="sm" @click="args.push({value:''})" :aria-label="t('添加参数')"><Plus :size="15" aria-hidden="true" />{{ t('添加') }}</Button>
+              </div>
+              <InputGroup v-for="(row,index) in args" :key="index">
+                <InputGroupInput v-model="row.value" :aria-label="t('参数值')" type="text" />
+                <InputGroupButton :aria-label="t('移除')" @click="args.splice(index,1)"><Trash2 :size="15" /></InputGroupButton>
+              </InputGroup>
+            </div>
+            <div class="col-span-2 grid min-w-0 gap-2">
+              <div class="flex items-center justify-between gap-3">
+                <span class="inline-flex items-center gap-2 text-xs font-medium"><Braces :size="15" aria-hidden="true" />{{ t('环境变量') }}</span>
+                <Button class="shrink-0 gap-1.5" variant="outline" size="sm" @click="env.push({name:'',value:'',reference:''})" :aria-label="t('添加环境变量')"><Plus :size="15" aria-hidden="true" />{{ t('添加') }}</Button>
+              </div>
+              <InputGroup v-for="(row,index) in env" :key="index">
+                <InputGroupInput v-model="row.name" :aria-label="t('环境变量名称')" placeholder="API_KEY" type="text" />
+                <InputGroupInput v-model="row.value" :aria-label="t('环境变量值')" class="border-l border-border" :placeholder="row.reference ? '${' + row.reference + '}' : t('值')" type="text" />
+                <InputGroupButton :aria-label="t('移除')" @click="row.reference && removedEnv.add(row.reference); env.splice(index,1)"><Trash2 :size="15" /></InputGroupButton>
+              </InputGroup>
+            </div>
           </template>
         </template>
-        <Disclosure class="border-y border-border col-span-2 text-sm" :title="t('高级配置')">
+        <Disclosure class="col-span-2 border-t border-border text-sm">
+          <template #title><Settings2 :size="16" aria-hidden="true" />{{ t('高级配置') }}</template>
           <FormGrid>
             <FormField label="ID" span="2"><input v-model="draft.id" :disabled="Boolean(initial)" type="text" /></FormField>
-            <label class="col-span-2 flex items-center gap-2"><input type="checkbox" :checked="advanced" @change="toggleAdvanced" />{{ t('使用高级 JSON 配置') }}</label>
+            <label class="col-span-2 flex items-center justify-between gap-3 text-xs font-medium">
+              <span class="inline-flex items-center gap-2"><SlidersHorizontal :size="15" aria-hidden="true" />{{ t('JSON 编辑') }}</span>
+              <Switch :model-value="advanced" :disabled="locked || busy || loading || Boolean(loadError)" :aria-label="t('JSON 编辑')" @update:model-value="toggleAdvanced" />
+            </label>
             <template v-if="advanced"><FormField v-if="!remote" :label="t('参数 JSON 数组')" span="2"><textarea v-model="argsJson" class="h-20" /></FormField><FormField v-if="!remote" :label="t('环境变量引用 JSON')" span="2"><textarea v-model="envJson" class="h-20" /></FormField><FormField v-if="remote" :label="t('Header 引用 JSON')" span="2"><textarea v-model="headersJson" class="h-20" /></FormField></template>
           </FormGrid>
         </Disclosure>
         <FormField v-for="reference in referenceNames" :key="reference" :label="reference" span="2"><InputGroup><InputGroupInput :model-value="values[reference] ?? ''" type="text" autocomplete="off" :placeholder="t('留空保留 / 使用服务环境变量')" @update:model-value="values[reference] = $event" /><InputGroupButton :aria-label="t('清除')" @click="values[reference] = null"><Trash2 :size="15" /></InputGroupButton></InputGroup></FormField>
       </FormGrid>
       <p v-if="error" role="alert" class="mt-3 whitespace-pre-wrap break-words text-xs text-destructive">{{ error }}</p>
-      <div v-if="result" role="status" class="mt-3 rounded-md bg-card p-3 text-xs"><p>{{ t('发现 {value0} 个工具。',{value0:result.length}) }}</p><ul class="mt-2 max-h-40 overflow-auto font-mono"><li v-for="name in result" :key="name">{{ name }}</li></ul></div>
+      <Disclosure v-if="result" class="mt-3 text-xs">
+        <template #title><Wrench :size="15" aria-hidden="true" /><span role="status">{{ t('发现 {value0} 个工具。',{value0:result.length}) }}</span></template>
+        <ul class="max-h-40 overflow-auto break-all font-mono"><li v-for="name in result" :key="name">{{ name }}</li></ul>
+      </Disclosure>
     </fieldset>
     <template #footer="{ dismiss, closing }">
       <Button variant="outline" :disabled="busy || closing" @click="dismiss" :aria-label="t('取消')"><X :size="15" aria-hidden="true" />{{ t('取消') }}</Button>

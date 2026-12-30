@@ -127,7 +127,7 @@ export function generateDependencyNotices(root = process.cwd(), { cargo = true, 
   if (!existsSync(metadataFile)) throw Error('Build the service first; notice inventory must use actual esbuild inputs')
   const metadata = json(metadataFile)
   const inputs = Object.keys(metadata.inputs).map(file => path.resolve(root, file))
-  inputs.push(computerUseRequire.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'), computerUseRequire.resolve('playwright-core/package.json'))
+  inputs.push(computerUseRequire.resolve('playwright-core/package.json'))
   const packages = npmEntries(inputs, root)
   const web = json(path.join(root, 'apps/web/dist/third-party-notices.json'))
   for (const entry of web.packages) if (!packages.some(pkg => pkg.ecosystem === entry.ecosystem && pkg.name === entry.name && pkg.version === entry.version)) packages.push(entry)
@@ -149,7 +149,7 @@ export function generateDependencyNotices(root = process.cwd(), { cargo = true, 
   // only for the exact compiler release+commit, not "latest" or another SDK.
   const rustNotice = rustRoot ? rustStandardLibraryNotice(root, rustRoot, execFileSync('rustc', ['-vV'], { encoding: 'utf8' })) : undefined
   if (rustNotice && existsSync(rustNotice)) writeFileSync(path.join(output, 'RUST_LIBRARY_COPYRIGHT.html'), readFileSync(rustNotice))
-  const manifest = { schema: 1, reviewWarnings: [...new Set(['Prebuilt cloudflared transitive modules and QuickJS WASM toolchain runtime still require separate notice review; package metadata and files alone do not establish full legal compliance.', ...packages.flatMap(pkg => pkg.notices.flatMap(notice => notice.reviewWarning ? [notice.reviewWarning] : []))])], rustStandardLibraryNotice: Boolean(rustNotice && existsSync(rustNotice)), scope: 'Actual esbuild/Vite npm modules and copied Playwright/WASM; Cargo target resolve graph is a conservative superset including build dependencies. Node, cloudflared, ASIL and reviewed automation notices are separately bundled. Native SDK obligations and opaque prebuilt dependencies are outside this graph.',
+  const manifest = { schema: 1, reviewWarnings: [...new Set(['Prebuilt cloudflared transitive modules still require separate notice review; package metadata and files alone do not establish full legal compliance.', ...packages.flatMap(pkg => pkg.notices.flatMap(notice => notice.reviewWarning ? [notice.reviewWarning] : []))])], rustStandardLibraryNotice: Boolean(rustNotice && existsSync(rustNotice)), scope: 'Actual esbuild/Vite npm modules and copied Playwright; Cargo target resolve graph is a conservative superset including build dependencies. Node, cloudflared, ASIL and reviewed automation notices are separately bundled. Native SDK obligations and opaque prebuilt dependencies are outside this graph.',
     inventoryNoticeFilesComplete: cargo && missing.length === 0 && Boolean(rustNotice && existsSync(rustNotice)), legalReviewComplete: false, cargoIncluded: cargo, missingNotices: missing, packages }
   // No build-machine paths or private registry credentials in shipped metadata.
   const rendered = renderDependencyLicenseFiles(manifest)

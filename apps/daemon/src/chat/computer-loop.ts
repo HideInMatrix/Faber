@@ -35,7 +35,7 @@ export class ComputerLoop {
       let data: {error?: string; recovery?: {action_outcome?: string}} | undefined;
       try { data = JSON.parse(text); } catch { /* Pi validation errors are plain text. */ }
       const code = data?.error;
-      if (this.#last && ["computer_act", "computer_run", "computer_batch", "computer_stream_push", "computer_application"].includes(name)
+      if (this.#last && ["computer_act", "computer_batch", "computer_stream_push", "computer_stream_act", "computer_stream_batch", "computer_application"].includes(name)
           && !text.startsWith("Validation failed for tool ") && data?.recovery?.action_outcome !== "not_dispatched") {
         this.#uncertain.push(this.#last);
       }

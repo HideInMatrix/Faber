@@ -23,6 +23,8 @@ const threads = ref<ChatThread[]>([])
 const turns = ref<ChatTurn[]>([])
 const thread = ref<string>(crypto.randomUUID())
 const draft = ref('')
+type FollowUp = { prompt: string; files: ChatAttachment[] }
+const queued = ref<FollowUp[]>([])
 const attachments = ref<ChatAttachment[]>([])
 // Documents and videos need separate originals. Images already contain the full file.
 const originals = new WeakMap<ChatAttachment, string>()
@@ -56,6 +58,7 @@ const stopping = ref(false)
 const error = ref('')
 const modelError = ref('')
 const busy = computed(() => loading.value || sending.value || readingFiles.value)
+const inputDisabled = computed(() => loading.value || readingFiles.value || stopping.value)
 const key = (m: Pick<ChatModel, 'provider' | 'model'>) => m.provider + '/' + m.model
 const model = computed(() => models.value.find(m => key(m) === selected.value))
 const options = computed(() => models.value.map(m => ({ ...m, value: key(m) })))
@@ -133,7 +136,7 @@ async function setPermissionMode(mode: 'safe' | 'trusted' | 'dangerous') {
 }
 
 async function addFiles(files: File[]) {
-  if (busy.value || !files.length) return
+  if (inputDisabled.value || !files.length) return
   const current = thread.value
   readingFiles.value = true
   try {
@@ -167,6 +170,7 @@ async function changeWorkspace(path: string) {
 }
 
 function newThread() {
+  queued.value = []
   thinkingEffort.value = 'default'
   attachments.value = []
   thread.value = crypto.randomUUID()
@@ -234,7 +238,28 @@ async function send(retry = false) {
   const previous = turns.value.at(-1)
   const files = retry ? previous?.attachments ?? [] : attachments.value
   const prompt = retry ? previous?.prompt : draft.value.trim() || (files.length ? t('请阅读并概括附件内容。') : '')
-  if (!prompt || !model.value || busy.value || !workspace.value) return
+  if (!prompt || !model.value || inputDisabled.value || !workspace.value || (retry && sending.value)) return
+  if (!retry) {
+    draft.value = ''
+    attachments.value = []
+    if (sending.value || queued.value.length) {
+      queued.value.push({ prompt, files })
+      return
+    }
+  }
+  await generate({ prompt, files }, retry)
+}
+
+// Resolve the previous turn only after its stream has finished and been saved.
+function sendNext() {
+  if (sending.value || loading.value || !model.value || !workspace.value) return
+  const next = queued.value.shift()
+  if (next) return generate(next, false)
+}
+
+async function generate({ prompt, files }: FollowUp, retry: boolean) {
+  if (!model.value) return
+  const previous = turns.value.at(-1)
   const input = {
     provider: model.value.provider,
     model: model.value.model,
@@ -249,7 +274,6 @@ async function send(retry = false) {
   sending.value = true
   stopping.value = false
   error.value = ''
-  if (!retry) { draft.value = ''; attachments.value = [] }
   const pending: ChatTurn = {
     provider: model.value.provider,
     ...(model.value.providerName ? { providerName: model.value.providerName } : {}),
@@ -311,7 +335,10 @@ async function send(retry = false) {
   } catch (e) {
     flush()
     error.value = message(e)
-    if (!retry && !draft.value) { draft.value = prompt; attachments.value = files }
+    if (!retry && !queued.value.length && !draft.value && !attachments.value.length && !readingFiles.value) {
+      draft.value = prompt
+      attachments.value = files
+    } else if (!retry) queued.value.unshift({ prompt, files })
     try { turns.value = await chatApi.history(thread.value) }
     catch {
       turns.value.pop()
@@ -320,8 +347,11 @@ async function send(retry = false) {
   } finally {
     browserChoice.value = null
     try { await Promise.all([list(), refreshPluginStatus()]) } catch (e) { error.value = message(e) }
+    const advance = !stopping.value && !error.value && thread.value === input.thread
+      && (turn.status === 'complete' || turn.status === 'length')
     sending.value = false
     stopping.value = false
+    if (advance) void sendNext()
   }
 }
 
@@ -332,6 +362,9 @@ export function useChat() {
     thread,
     turns,
     draft,
+    queued,
+    sendNext,
+    inputDisabled,
     attachments,
     addFiles,
     readingFiles,

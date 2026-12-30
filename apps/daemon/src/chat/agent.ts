@@ -77,7 +77,7 @@ function buildSystemPrompt(tools: AgentTool[], currentPrompt: string, options: R
       "网页任务优先使用 Faber 浏览器插件。先用 WebMCP 或 DOM，需要图像时只观察同一标签页的 /visual。不要改用桌面视频流、应用激活或系统输入。",
       names.has("computer_open_url") ? '打开网址只调用一次 computer_open_url({"url":"https://..."})。只要求打开时确认 opened 即可。后续操作直接复用返回的 target。' : "",
       names.has("computer_observe") ? 'Use computer_observe({"adapter":"browser","target":"<returned page ID>"}). If unknown, discover once via computer_targets({"adapter":"browser"}). Do not invent IDs. Reuse observations from computer_act. Verify the requested result, then finish.' : "",
-      names.has("computer_stream_open") ? "Use input streams only for desktop streaming tasks. Never mix with act, batch or run. Close your stream on handoff." : "",
+      names.has("computer_stream_open") ? "Use input streams only for desktop streaming tasks. Use computer_stream_inspect for controls. Close the stream before using computer_act or computer_batch, or when handing back control." : "",
       names.has("computer_session") ? 'Keep control between steps. Faber releases control at turn end. For browser status use computer_session({"operation":"status","adapter":"browser"}). To release now use computer_session({"operation":"end"}), then stop.' : "",
       "On continuation, retain the previous user goal and any corrections. Recheck current state before acting. History is not permission to resume or replay input. Trace cannot recover a user goal. Correct invalid arguments instead of repeating a failed call.",
       names.has("computer_act") ? "" : "Computer is read-only. Do not attempt actions.",

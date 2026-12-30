@@ -4,10 +4,10 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isSea } from "node:sea";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { createHostedServer } from "./computer-use-tools.js";
 import { computerUseBrowserDataDirectory } from "./computer-use-browser.js";
 import {
-  BrowserAdapter, ComputerUseError, ComputerUseRuntime, DesktopProxy, JsonDocumentAdapter,
-  RemoteDesktopAdapter, VisualDesktopAdapter, createComputerUseServer,
+  ComputerUseError, DesktopProxy, RemoteDesktopAdapter, createComputerUseHost, presets,
   desktopPlatform, type BrowserConfiguration,
 } from "@hideinmatrix/computer-use";
 
@@ -41,18 +41,18 @@ export async function startHostedComputerUseMcp(options: {
   browser?: BrowserConfiguration;
 }): Promise<void> {
   const desktop = new DesktopProxy(desktopPlatform(), computerUseHelperPath());
-  const runtime = new ComputerUseRuntime([
-    desktop, new RemoteDesktopAdapter(desktop), new VisualDesktopAdapter(desktop),
-    new JsonDocumentAdapter(options.workspace),
-    ...(options.browser ? [new BrowserAdapter(options.browser, options.browser.mode === "managed"
-      ? { dataDirectory: computerUseBrowserDataDirectory(options.workspace) } : options.browser.mode === "extension" ? { extensionDirectory: computerUseBrowserDataDirectory(options.workspace) } : {})] : []),
-  ], options.mode === "full", options.mode === "browser-only" ? { capabilities: { browser: "write" } } : {});
-  const server = createComputerUseServer(runtime, desktop, options.version);
-  let stopping = false;
+  const host = createComputerUseHost({
+    desktop, capabilities: presets[options.mode],
+    ...(options.browser ? { browser: options.browser } : {}),
+    ...(options.browser && options.browser.mode !== "attach"
+      ? { browserDataDirectory: computerUseBrowserDataDirectory(options.workspace) } : {}),
+  });
+  const server = createHostedServer(host, options.version, options.browser?.mode === "managed");
+  let closing: Promise<void> | undefined;
+  const release = () => closing ??= host.close();
+  server.onclose = () => { void release().catch(() => {}); };
   const stop = async () => {
-    if (stopping) return;
-    stopping = true;
-    try { await runtime.close(); } finally { await server.close(); }
+    try { await release(); } finally { await server.close(); }
   };
   const exit = () => { void stop().finally(() => process.exit(0)); };
   process.once("SIGTERM", exit);

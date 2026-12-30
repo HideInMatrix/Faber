@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Copy, FolderOpen, History, Plus, RotateCcw, Trash2 } from '@lucide/vue'
+import { Clock3, Copy, FolderOpen, History, Paperclip, Play, Plus, RotateCcw, Trash2, X } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { Item, ItemActions, ItemContent, ItemTitle } from '@/components/ui/item'
 import { Button } from '@/components/ui/button'
@@ -25,7 +25,7 @@ const {
   browserChoice, choosingProfile, chooseBrowserProfile,
   pluginStatus, busy, sending, stopping, refreshing, error, modelError,
   load, newThread, open, remove, refreshModels, refreshPluginStatus,
-  attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, stop,
+  queued, sendNext, inputDisabled, attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, stop,
 } = useChat()
 
 const mentionLabels = computed(() => new Map(
@@ -56,7 +56,7 @@ const directory = ref('')
 const deleting = ref('')
 const promptInput = ref<InstanceType<typeof PromptInput> | null>(null)
 
-const canSend = computed(() => Boolean(!busy.value && (draft.value.trim() || attachments.value.length) && model.value && workspace.value))
+const canSend = computed(() => Boolean(!inputDisabled.value && (draft.value.trim() || attachments.value.length) && model.value && workspace.value))
 const permissionMode = computed(() => pluginStatus.value?.permissionMode ?? 'safe')
 
 let statusTimer = 0
@@ -149,7 +149,7 @@ onBeforeUnmount(() => {
               size="icon"
               variant="ghost"
               class="size-7"
-              :disabled="busy || !model"
+              :disabled="busy || !model || queued.length > 0"
               :title="t('重新生成')"
               :aria-label="t('重新生成')"
               @click="submit(true)"
@@ -182,10 +182,26 @@ onBeforeUnmount(() => {
           <Button variant="ghost" size="sm" :disabled="choosingProfile || stopping" @click="stop">{{ t('取消') }}</Button>
         </ItemActions>
       </Item>
+      <div v-if="queued.length" class="mb-2 max-h-32 overflow-y-auto rounded-xl bg-muted px-3 py-1 text-xs" aria-live="polite">
+        <div v-for="(item, index) in queued" :key="index" class="flex items-center gap-2">
+          <Clock3 :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span class="shrink-0 text-muted-foreground">{{ t('待发送') }}</span>
+          <span class="min-w-0 flex-1 truncate" :title="threadTitle(item.prompt)">{{ threadTitle(item.prompt) }}</span>
+          <span v-if="item.files.length" class="flex items-center gap-1 text-muted-foreground" :title="item.files.map(file => file.name).join(', ')">
+            <Paperclip :size="13" />{{ item.files.length }}
+          </span>
+          <Button v-if="!sending && index === 0" size="sm" variant="ghost" :disabled="busy || !model" @click="sendNext">
+            <Play :size="14" />{{ t('继续发送') }}
+          </Button>
+          <Button variant="ghost" size="icon" class="size-7 shrink-0" :aria-label="t('移除待发送消息')" @click="queued.splice(index, 1)">
+            <X :size="14" />
+          </Button>
+        </div>
+      </div>
       <PromptInput
         ref="promptInput"
         v-model="draft"
-        :disabled="busy"
+        :disabled="inputDisabled"
         :sending="sending"
         :stopping="stopping"
         :can-send="canSend"

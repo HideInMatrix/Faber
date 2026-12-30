@@ -12,7 +12,7 @@ if (realpathSync(computerUsePackageRoot) !== path.resolve(computerUsePackageRoot
 }
 export const computerUseRequire = createRequire(path.join(computerUsePackageRoot, 'package.json'))
 const computerUsePackage = JSON.parse(readFileSync(path.join(computerUsePackageRoot, 'package.json'), 'utf8'))
-if (computerUsePackage.name !== '@hideinmatrix/computer-use' || computerUsePackage.version !== '0.14.2'
+if (computerUsePackage.name !== '@hideinmatrix/computer-use' || computerUsePackage.version !== '1.0.0'
   || computerUsePackage.repository?.url !== 'git+https://github.com/HideInMatrix/computer-use.git') {
   throw new Error('Unexpected Computer Use package; review native/API/resource contracts before upgrading')
 }
@@ -55,7 +55,7 @@ export const computerUseNoticeSources = [
 ].map(([source, name]) => [path.join(computerUsePackageRoot, source), name])
 
 // These licenses now ship with the runtime dependencies themselves.
-for (const [dependency, name] of [['quickjs-emscripten', 'QUICKJS_LICENSE.txt'], ['playwright-core', 'PLAYWRIGHT_LICENSE.txt']]) {
+for (const [dependency, name] of [['zod', 'ZOD_LICENSE.txt'], ['playwright-core', 'PLAYWRIGHT_LICENSE.txt']]) {
   const license = path.join(path.dirname(computerUseRequire.resolve(dependency + '/package.json')), 'LICENSE')
   if (!readFileSync(license, 'utf8').trim()) throw new Error('Missing license for ' + dependency)
   computerUseNoticeSources.push([license, name])

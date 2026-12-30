@@ -8,7 +8,8 @@ const names: Record<string,string> = {
   computer_application: '管理应用', computer_batch: '执行批量操作', computer_act: '操作电脑',
   computer_session: '管理电脑会话', computer_open_url: '打开网页', computer_run: '执行电脑操作',
   computer_stream_open: '开始实时操控', computer_stream_close: '结束实时操控', computer_stream_push: '发送操控动作',
-  computer_stream_status: '检查实时画面',
+  computer_stream_status: '检查实时画面', computer_stream_inspect: '读取窗口控件',
+  computer_stream_act: '操作窗口控件', computer_stream_batch: '批量操作控件',
 }
 
 export function toolLabel(name: string) {

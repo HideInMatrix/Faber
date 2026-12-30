@@ -221,17 +221,16 @@ defineExpose({ refresh: () => action(async () => {}) })
           <label><input v-model="skillMode" type="radio" name="skill-mode" value="create" :disabled="Boolean(replacingSkillSource)" />{{ t('新建 Skill') }}</label>
         </div>
         <div v-if="skillMode === 'import'">
-          <h3 class="mb-3 text-sm font-semibold">{{ t('本地来源') }}</h3>
           <div class="qc-path-field">
             <label for="skill-import-path" class="text-xs font-medium text-muted-foreground">{{ t('Skill 路径') }}</label>
-            <div class="flex gap-2">
-              <input id="skill-import-path" v-model="skillPath" :class="fieldClass" :placeholder="t('输入目录或 SKILL.md 的绝对路径')" aria-describedby="skill-import-path-hint" />
+            <div class="flex items-center gap-2">
+              <input id="skill-import-path" class="min-w-0 flex-1" v-model="skillPath" :class="fieldClass" :placeholder="t('输入目录或 SKILL.md 的绝对路径')" aria-describedby="skill-import-path-hint" />
               <Button variant="outline" class="flex-none" @click="chooseSkillPath" :aria-label="t('选择目录')"><FolderOpen :size="15" aria-hidden="true" />{{ t('选择') }}</Button>
+              <Button class="flex-none" variant="outline" :disabled="!skillPath.trim()" @click="scanSkills" :aria-label="t('扫描目录')"><Search :size="15" aria-hidden="true" />{{ t('扫描') }}</Button>
             </div>
             <p id="skill-import-path-hint" class="text-xs text-muted-foreground">{{ t('仅引用原目录，不复制或删除文件。') }}</p>
           </div>
-          <p v-if="replacingSkillSource" class="mt-2 text-xs text-muted-foreground">{{ t("确认添加后将替换原目录引用；未选中的 Skill 不再由该来源加载，取消则保持原配置。") }}</p>
-          <Button class="mt-3" variant="outline" :disabled="!skillPath.trim()" @click="scanSkills" :aria-label="t('扫描目录')"><Search :size="15" aria-hidden="true" />{{ t('扫描') }}</Button>
+          <p v-if="replacingSkillSource" class="mt-2 text-xs text-muted-foreground">{{ t("替换目录后，仅加载选中的 Skill。") }}</p>
           <div v-if="skillPreview" class="qc-panel mt-3 overflow-hidden">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary px-3 py-2 text-xs">
               <span role="status">{{ t("发现 {value0} 个 Skill，已选择 {value1} 个。", { value0: skillPreview.candidates.length, value1: selectedSkills.length }) }}</span>

@@ -438,7 +438,7 @@ defineExpose({ focus })
           <Select
             :model-value="permissionMode"
             :options="permissionOptions"
-            :disabled="disabled"
+            :disabled="disabled || sending"
             :aria-label="t('权限模式')"
             :title="permissionMode === 'trusted' ? t('当前对话模型逐次审核工具调用，无法判断时由你批准。') : permissionLabel"
             class="ai-pill-select shrink-0"
@@ -453,7 +453,7 @@ defineExpose({ focus })
           <button
             type="button"
             class="ai-pill-btn ai-workspace min-w-0 max-w-[160px]"
-            :disabled="disabled"
+            :disabled="disabled || sending"
             :title="workspace"
             :aria-label="t('工作目录')"
             @click="emit('openWorkspace')"
@@ -470,7 +470,7 @@ defineExpose({ focus })
             :effort="thinkingEffort"
             :options="modelOptions"
             :allowed-efforts="allowedEfforts"
-            :disabled="!!disabled"
+            :disabled="!!disabled || !!sending"
             :refreshing="!!refreshingModels"
             @update:model="emit('update:selectedModel', $event)"
             @update:effort="emit('update:thinkingEffort', $event)"
@@ -479,7 +479,7 @@ defineExpose({ focus })
             v-else
             type="button"
             class="ai-pill-btn"
-            :disabled="disabled"
+            :disabled="disabled || sending"
             @click="emit('openSettings')"
           >
             <span class="leading-none">{{ refreshingModels ? t('正在查找模型…') : t('去设置模型') }}</span>
@@ -490,7 +490,7 @@ defineExpose({ focus })
             variant="ghost"
             size="icon"
             class="size-8 rounded-full text-muted-foreground hover:text-foreground"
-            :disabled="disabled || refreshingModels"
+            :disabled="disabled || sending || refreshingModels"
             :title="t('刷新模型')"
             :aria-label="t('刷新模型')"
             @click="emit('refreshModels')"
@@ -511,7 +511,7 @@ defineExpose({ focus })
             <Square :size="13" fill="currentColor" />
           </InputGroupButton>
           <InputGroupButton
-            v-else
+            v-if="!sending || canSend"
             type="button"
             size="icon-sm" variant="default"
             class="ml-0.5 size-8 rounded-full"
