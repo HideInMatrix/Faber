@@ -77,7 +77,7 @@ export interface ChatThread extends ChatModel {
 export type ChatAttachment = { path?: string; missing?: boolean } & (
   | { name: string; kind: "file" | "video"; poster?: string }
   | { name: string; text: string }
-  | { name: string; mimeType: "image/jpeg"; data: string });
+  | { name: string; mimeType: `image/${string}`; data: string });
 
 export interface ChatApproval {
   source: "human" | "ai";
@@ -126,7 +126,8 @@ export interface ChatTurn extends ChatModel {
 }
 
 export interface ChatInput extends ChatModel {
-  originals?: string[];
+  /** Images already contain their original bytes in data. */
+  originals?: (string | null)[];
   thinkingEffort?: ChatThinkingEffort;
   attachments?: ChatAttachment[];
   workspace: string;

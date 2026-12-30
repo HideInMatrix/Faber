@@ -249,6 +249,7 @@ export function classifyModelError(problem: string): string {
   if (/^402\b/.test(problem)) return "模型账户余额不足（HTTP 402），请检查服务商额度。";
   if (/^403\b/.test(problem)) return "无权访问当前模型或接口（HTTP 403），请检查权限配置。";
   if (/^404\b/.test(problem)) return "模型或接口路径不存在（HTTP 404），请检查模型名称和接口地址。";
+  if (/^413\b/.test(problem)) return "模型服务或网关拒绝了过大的请求（HTTP 413），请查看错误详情。";
   if (/^429\b/.test(problem)) return "模型服务触发限流（HTTP 429），请稍后重试。";
   if (/^(400|422)\b/.test(problem)) {
     return /context[_ ]?length|maximum context|too many tokens|token limit|prompt is too long/i.test(problem)

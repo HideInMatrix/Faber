@@ -1,3 +1,4 @@
+import { constants as bufferConstants } from "node:buffer";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
 import { isIP } from "node:net";
@@ -122,8 +123,8 @@ export class ControlPlaneHttpService {
       writeJson(response, 415, { error: "json_same_site_required" }); return;
     }
     try {
-      // Only a chat upload may carry up to five base64-encoded 10 MiB originals.
-      const command = await readRequest(request, upload ? 72 * 1024 * 1024 : MAX_BODY_BYTES);
+      // Uploads are JSON. Only enforce the runtime's string boundary here.
+      const command = await readRequest(request, upload ? bufferConstants.MAX_STRING_LENGTH : MAX_BODY_BYTES);
       if (upload && command.method !== "chat_stream") throw new Error("Invalid chat upload");
       if (command.method === "chat_stream" && this.#options.chat) {
         const abort = new AbortController();

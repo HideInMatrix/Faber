@@ -11,8 +11,8 @@ import type {
   ChatTurn,
   ChatThinkingEffort,
 } from '@micromatrix/control-plane'
-import { chatAttachments, maxFiles } from '@micromatrix/control-plane/attachments'
-import { readChatFile } from '../lib/chat-files'
+import { chatAttachments } from '@micromatrix/control-plane/attachments'
+import { readChatFile, readOriginal } from '../lib/chat-files'
 import { chatApi } from '../api/desktop'
 import { toast } from 'vue-sonner'
 import { t } from './useLocale'
@@ -24,16 +24,8 @@ const turns = ref<ChatTurn[]>([])
 const thread = ref<string>(crypto.randomUUID())
 const draft = ref('')
 const attachments = ref<ChatAttachment[]>([])
-// Original bytes travel only on the first send, never in the rendered history.
+// Documents and videos need separate originals. Images already contain the full file.
 const originals = new WeakMap<ChatAttachment, string>()
-function readOriginal(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(reader.error)
-    reader.onload = () => resolve(String(reader.result).split(',')[1]!)
-    reader.readAsDataURL(file)
-  })
-}
 const readingFiles = ref(false)
 const models = ref<ChatModel[]>([])
 const providers = ref<ChatProviderView[]>([])
@@ -142,10 +134,6 @@ async function setPermissionMode(mode: 'safe' | 'trusted' | 'dangerous') {
 
 async function addFiles(files: File[]) {
   if (busy.value || !files.length) return
-  if (files.length + attachments.value.length > maxFiles) {
-    toast.error(t('每条消息最多添加 5 个文件。'))
-    return
-  }
   const current = thread.value
   readingFiles.value = true
   try {
@@ -153,8 +141,9 @@ async function addFiles(files: File[]) {
       try {
         const item = await readChatFile(file)
         if (thread.value !== current) return
-        chatAttachments([...attachments.value, item])
-        originals.set(item, await readOriginal(file))
+        // Do not rescan every previously attached image when adding a batch.
+        chatAttachments([...attachments.value.filter(file => !('data' in file)), item])
+        if (!('data' in item)) originals.set(item, await readOriginal(file))
         if (thread.value !== current) return
         attachments.value.push(item)
       } catch (error) {
@@ -255,7 +244,7 @@ async function send(retry = false) {
     previous: previous?.id ?? null,
     retry,
     prompt,
-    ...(!retry && files.length ? { attachments: files, originals: files.map(file => originals.get(toRaw(file))!) } : {}),
+    ...(!retry && files.length ? { attachments: files, originals: files.map(file => 'data' in file ? null : originals.get(toRaw(file))!) } : {}),
   }
   sending.value = true
   stopping.value = false

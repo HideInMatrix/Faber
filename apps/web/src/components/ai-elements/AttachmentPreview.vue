@@ -5,14 +5,19 @@ import type { ChatAttachment } from '@micromatrix/control-plane'
 import MessageMedia from './MessageMedia.vue'
 
 const props = defineProps<{ file: ChatAttachment; compact?: boolean }>()
-const preview = computed(() => 'data' in props.file ? props.file.data : 'poster' in props.file ? props.file.poster : undefined)
+const preview = computed(() => {
+  const file = props.file
+  if ('data' in file) return `data:${file.mimeType};base64,${file.data}`
+  if ('poster' in file && file.poster) return 'data:image/jpeg;base64,' + file.poster
+  return undefined
+})
 </script>
 
 <template>
   <span v-if="preview" class="relative inline-flex min-w-0" :title="file.name">
-    <img v-if="compact" :src="'data:image/jpeg;base64,' + preview" :alt="file.name"
+    <img v-if="compact" :src="preview" :alt="file.name"
       class="size-16 rounded-lg border border-border bg-muted object-contain" />
-    <MessageMedia v-else :media="{ kind: 'image', name: file.name, src: 'data:image/jpeg;base64,' + preview }" />
+    <MessageMedia v-else :media="{ kind: 'image', name: file.name, src: preview }" />
     <span v-if="'kind' in file && file.kind === 'video'" class="pointer-events-none absolute inset-0 grid place-items-center">
       <Play class="size-6 rounded-full bg-black/65 fill-white p-1.5 text-white" />
     </span>

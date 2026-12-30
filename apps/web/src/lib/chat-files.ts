@@ -1,5 +1,5 @@
 import type { ChatAttachment } from '@micromatrix/control-plane'
-import { maxCharacters, maxImageBytes } from '@micromatrix/control-plane/attachments'
+import { maxCharacters } from '@micromatrix/control-plane/attachments'
 
 const textSizeError = '附件正文合计最多 16000 个字符，请拆分文件。'
 const unreadable = '文件没有可读取的文字。'
@@ -71,24 +71,18 @@ async function officeText(bytes: Uint8Array, ext: string) {
   return text
 }
 
-async function imageAttachment(file: File): Promise<ChatAttachment> {
-  const image = await createImageBitmap(file)
-  try {
-    const canvas = document.createElement('canvas')
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('附件格式不支持。')
-    for (const size of [1600, 1280, 960, 720]) {
-      const scale = Math.min(1, size / Math.max(image.width, image.height))
-      canvas.width = Math.max(1, Math.round(image.width * scale))
-      canvas.height = Math.max(1, Math.round(image.height * scale))
-      ctx.fillStyle = 'white'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
-      const data = canvas.toDataURL('image/jpeg', 0.84).split(',')[1]
-      if (data && data.length <= 4 * Math.ceil(maxImageBytes / 3)) return { name: file.name, mimeType: 'image/jpeg', data }
-    }
-    throw new Error('图片总大小超出限制，请减少图片或降低分辨率。')
-  } finally { image.close() }
+export function readOriginal(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(reader.error)
+    reader.onload = () => resolve(String(reader.result).split(',')[1]!)
+    reader.readAsDataURL(file)
+  })
+}
+
+const imageTypes: Record<string, `image/${string}`> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
+  avif: 'image/avif', bmp: 'image/bmp', heic: 'image/heic', heif: 'image/heif', tiff: 'image/tiff', tif: 'image/tiff',
 }
 
 async function videoAttachment(file: File): Promise<ChatAttachment> {
@@ -119,13 +113,13 @@ async function videoAttachment(file: File): Promise<ChatAttachment> {
 }
 
 export async function readChatFile(file: File): Promise<ChatAttachment> {
-  if (file.size > 10 * 1024 * 1024) throw new Error('单个文件不能超过 10 MB。')
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
   if (!file.size) throw new Error(unreadable)
+  const mimeType = file.type.startsWith('image/') ? file.type as `image/${string}`
+    : Object.hasOwn(imageTypes, ext) ? imageTypes[ext] : undefined
+  if (mimeType) return { name: file.name, mimeType, data: await readOriginal(file) }
+  if (file.size > 10 * 1024 * 1024) throw new Error('单个非图片文件不能超过 10 MB。')
   if (file.type.startsWith('video/') || /^(mp4|m4v|mov|webm|mkv|avi)$/.test(ext)) return videoAttachment(file)
-  if (file.type.startsWith('image/') || /^(png|jpe?g|webp|gif|avif|bmp|heic)$/.test(ext)) {
-    return imageAttachment(file).catch(() => ({ name: file.name, kind: 'file' as const }))
-  }
   const opaque = { name: file.name, kind: 'file' as const }
   const bytes = new Uint8Array(await file.arrayBuffer())
   let text = ''

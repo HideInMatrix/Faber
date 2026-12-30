@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync
 import { extname, join } from "node:path";
 import type { ChatAttachment, ChatTurn } from "@micromatrix/control-plane";
 
-const maxBytes = 10 * 1024 * 1024;
+const maxOtherFileBytes = 10 * 1024 * 1024;
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 // Only generated paths below a real project directory are ever written or removed.
@@ -26,21 +26,33 @@ function verifiedFile(dir: string, thread: string, path: string) {
   if (path !== `.faber/chat/${thread}/${name}` || !/^[a-f0-9]{64}\.[a-z0-9]{1,12}$/.test(name)) return;
   const target = join(dir, name);
   const info = lstatSync(target, { throwIfNoEntry: false });
-  if (info?.isFile() && info.size <= maxBytes && digest(readFileSync(target)) === name.slice(0, 64)) return target;
+  if (info?.isFile() && digest(readFileSync(target)) === name.slice(0, 64)) return target;
 }
 
 // Existing clients and pre-archive conversations only have the model's JPEG
 // or extracted text. Never give those bytes the original PDF/PNG extension.
-export function archiveFiles(workspace: string, thread: string, files: ChatAttachment[], originals?: string[]) {
+export function archiveFiles(workspace: string, thread: string, files: ChatAttachment[], originals?: (string | null)[]) {
   if (originals !== undefined && (!Array.isArray(originals) || originals.length !== files.length)) throw new Error("附件数量不匹配。");
   const dir = folder(workspace, thread, true);
   for (const [index, file] of files.entries()) {
     const raw = originals?.[index];
-    if (originals && (typeof raw !== "string" || !raw || raw.length > 4 * Math.ceil(maxBytes / 3))) throw new Error("附件格式不支持。");
-    if (!raw && "kind" in file) throw new Error("缺少附件原文件。");
-    const bytes = raw ? Buffer.from(raw, "base64") : "data" in file ? Buffer.from(file.data, "base64") : Buffer.from("text" in file ? file.text : "");
-    if (bytes.length > maxBytes || (raw && bytes.toString("base64") !== raw)) throw new Error("附件格式不支持。");
-    const ext = raw ? extname(file.name).slice(1).toLowerCase() : "data" in file ? "jpg" : "txt";
+    const image = "data" in file;
+    if (raw != null && (typeof raw !== "string" || !raw)) throw new Error("附件格式不支持。");
+    if (!image && originals && !raw) throw new Error("缺少附件原文件。");
+    if (!image && raw && raw.length > 4 * Math.ceil(maxOtherFileBytes / 3)) throw new Error("单个非图片文件不能超过 10 MB。");
+    let bytes: Buffer;
+    let ext: string;
+    if (raw) {
+      bytes = Buffer.from(raw, "base64");
+      if ((!image && bytes.length > maxOtherFileBytes) || bytes.toString("base64") !== raw) throw new Error("附件格式不支持。");
+      ext = extname(file.name).slice(1).toLowerCase();
+    } else if (image) {
+      bytes = Buffer.from(file.data, "base64");
+      ext = file.mimeType === "image/jpeg" ? "jpg" : file.mimeType.slice(6);
+    } else if ("text" in file) {
+      bytes = Buffer.from(file.text);
+      ext = "txt";
+    } else throw new Error("缺少附件原文件。");
     const name = digest(bytes) + "." + (/^[a-z0-9]{1,12}$/.test(ext) ? ext : "bin");
     const path = `.faber/chat/${thread}/${name}`;
     if (!verifiedFile(dir, thread, path)) writeFileSync(join(dir, name), bytes, { flag: "wx", mode: 0o600 });
