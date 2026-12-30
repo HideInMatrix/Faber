@@ -72,7 +72,8 @@ export function chatWorkspaceTools(workspace: string, thread: string, registry: 
       try {
         const result = await tool.execute(id, args, signal, update);
         const text = result.content.map(part => part.type === "text" ? part.text : "").join("\n").slice(0, 3500);
-        return { content: [{ type: "text" as const, text }], details: {} };
+        const images = result.content.filter(part => part.type === "image").slice(0, MAX_TOOL_IMAGES);
+        return { content: [{ type: "text" as const, text }, ...images], details: {} };
       } catch {
         throw new Error("工作区路径不可用");
       }

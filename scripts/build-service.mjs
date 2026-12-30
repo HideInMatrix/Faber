@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { chmod, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { build } from 'esbuild'
+import { embeddedPhoton } from './embedded-photon.mjs'
 import { buildChannel } from './build-channel.mjs'
 import { generateDependencyNotices } from './dependency-notices.mjs'
 import { prepareAutomationResources } from './prepare-automation-resources.mjs'
@@ -86,7 +87,7 @@ const result = await build({
   keepNames: true,
   banner: { js: '#!/usr/bin/env node\nconst __micromatrix_import_meta_url = require("node:url").pathToFileURL(__filename).href;\n// SEA has no node_modules package tree. Never walk outside the bundled executable\n// looking for Pi metadata (which can prompt for Documents access before Start).\nif (require("node:sea").isSea() && !process.env.PI_PACKAGE_DIR) process.env.PI_PACKAGE_DIR = require("node:path").dirname(process.execPath);' },
   define: { 'import.meta.url': '__micromatrix_import_meta_url', '__MICROMATRIX_RELEASE_BUILD__': String(buildChannel() === 'release'), '__MICROMATRIX_QUICKJS_WASM__':JSON.stringify(quickjsWasm) },
-  plugins: [{
+  plugins: [embeddedPhoton, {
     name: 'embedded-web-assets',
     setup(buildApi) {
       buildApi.onResolve({ filter: /^@micromatrix\/web-assets$/ }, () => ({ path: 'embedded-web-assets', namespace: 'micromatrix' }))
