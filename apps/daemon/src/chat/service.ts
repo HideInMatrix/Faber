@@ -15,7 +15,7 @@ import type {
   ChatTurn,
 } from "@micromatrix/control-plane";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import type { CapabilityEntry } from "../capabilities.js";
+import type { CapabilityEntry } from "../plugins/capabilities.js";
 import type { ChatProvider, ChatProviderManager } from "@micromatrix/chat-providers";
 import type { ChatStore } from "./store.js";
 import { runAgent, type RunAgentOptions } from "./agent.js";
@@ -58,7 +58,7 @@ export interface ChatPluginHooks {
 
 export class ChatService implements ChatControl {
   readonly #choices = new Map<string, { id: string; count: number; resolve(index: number): void }>();
-  readonly #active = new Map<string, AbortController>();
+  readonly #active = new Map<string, { stop: AbortController; paths: string[]; deleted: boolean }>();
   readonly #providerManager: ChatProviderManager | undefined;
   readonly #staticProviders: ChatProvider[] | undefined;
 
@@ -162,12 +162,17 @@ export class ChatService implements ChatControl {
   }
 
   history(thread: unknown) { return this.store.history(this.workspace(), threadId(thread)); }
-  stop(thread: unknown) { this.#active.get(threadId(thread))?.abort(); }
-  shutdown() { for (const active of this.#active.values()) active.abort(); }
+  stop(thread: unknown) { this.#active.get(threadId(thread))?.stop.abort(); }
+  shutdown() { for (const active of this.#active.values()) active.stop.abort(); }
 
   remove(thread: unknown) {
-    if (this.#active.has(threadId(thread))) throw new Error("请先停止生成");
-    this.store.remove(this.workspace(), threadId(thread));
+    const id = threadId(thread);
+    const active = this.#active.get(id);
+    this.store.remove(this.workspace(), id, active?.paths);
+    if (active) {
+      active.deleted = true;
+      active.stop.abort();
+    }
   }
 
   async stream(input: unknown, disconnected: AbortSignal, emit: (event: ChatEvent) => Promise<void>): Promise<void> {
@@ -200,7 +205,8 @@ export class ChatService implements ChatControl {
       ...(attachments.length ? { attachments } : {}),
       provider: provider.id, model: data.model, thinkingEffort, status: "stopped" };
     const computer = new ChatComputerTurn();
-    this.#active.set(thread, stop);
+    const active = { stop, deleted: false, paths: attachments.flatMap(file => file.path ? [file.path] : []) };
+    this.#active.set(thread, active);
     try {
       await emit({ type: "start", id: turn.id, ...(attachments.length ? { paths: attachments.map(file => file.path ?? "") } : {}) });
       const models = await provider.models(AbortSignal.any([signal, AbortSignal.timeout(8000)]));
@@ -262,7 +268,7 @@ export class ChatService implements ChatControl {
       }
       this.#active.delete(thread);
       // Do not discard the original answer on a failed or cancelled regeneration.
-      if (!data.retry || turn.status === "complete" || turn.status === "length") {
+      if (!active.deleted && (!data.retry || turn.status === "complete" || turn.status === "length")) {
         this.store.save(workspace, thread, turn, data.retry ? data.previous : null);
       }
     }

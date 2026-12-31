@@ -5,7 +5,7 @@ import { chmod, lstat, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/pro
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { CloudflaredStatus } from "@micromatrix/control-plane";
-import { defaultCloudflaredExecutable } from "./tunnel-executable.js";
+import { defaultCloudflaredExecutable } from "./executable.js";
 
 const execute = promisify(execFile);
 const RELEASE_API = "https://api.github.com/repos/cloudflare/cloudflared/releases/latest";

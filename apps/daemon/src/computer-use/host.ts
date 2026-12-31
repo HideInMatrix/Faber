@@ -1,11 +1,11 @@
-import type { DisplayCapture } from "./computer-use-video.js";
+import type { DisplayCapture } from "./video.js";
 import type { ComputerUseMode } from "@micromatrix/control-plane";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isSea } from "node:sea";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createHostedServer } from "./computer-use-tools.js";
-import { computerUseBrowserDataDirectory } from "./computer-use-browser.js";
+import { createHostedServer } from "./tools.js";
+import { computerUseBrowserDataDirectory } from "./browser.js";
 import {
   ComputerUseError, DesktopProxy, RemoteDesktopAdapter, createComputerUseHost, presets,
   desktopPlatform, type BrowserConfiguration,
@@ -31,7 +31,7 @@ export function computerUseHelperPath(): string {
   const source = fileURLToPath(import.meta.url);
   const binaries = source.endsWith(".cjs")
     ? resolve(dirname(source), "../apps/desktop/binaries")
-    : resolve(dirname(source), "../../desktop/binaries");
+    : resolve(dirname(source), "../../../desktop/binaries");
   return join(binaries, platform.os === "darwin" ? "Faber Computer Use.app" : `micromatrix-computer-${triple}${platform.os === "win32" ? ".exe" : ""}`);
 }
 

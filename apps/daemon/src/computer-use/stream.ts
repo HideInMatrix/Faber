@@ -1,5 +1,5 @@
-import { browserChat } from "./chat/computer-turn.js";
-import { ComputerVideo, type DisplayCapture } from "./computer-use-video.js";
+import { browserChat } from "../chat/computer-turn.js";
+import { ComputerVideo, type DisplayCapture } from "./video.js";
 import type { ComputerPermission } from "@micromatrix/approval";
 import { randomUUID } from "node:crypto";
 import {

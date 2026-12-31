@@ -10,7 +10,7 @@ export interface ChatStore {
   list(workspace: string, query?: string): ChatThread[];
   history(workspace: string, thread: string, limit?: number): ChatTurn[];
   save(workspace: string, thread: string, turn: ChatTurn, replace: string | null): void;
-  remove(workspace: string, thread: string): void;
+  remove(workspace: string, thread: string, pendingPaths?: string[]): void;
 }
 
 // Open lazily so a read-only configuration directory never blocks MCP startup.
@@ -98,12 +98,12 @@ export class SqliteChatStore implements ChatStore {
     }
   }
 
-  remove(workspace: string, thread: string) {
+  remove(workspace: string, thread: string, pendingPaths: string[] = []) {
     const paths = this.db.prepare(`
       SELECT json_extract(f.value, '$.path') AS path
       FROM turns, json_each(payload, '$.attachments') f WHERE workspace=? AND thread=?
     `).all(workspace, thread).flatMap(row => typeof row.path === "string" ? [row.path] : []);
-    removeFiles(workspace, thread, paths);
+    removeFiles(workspace, thread, [...paths, ...pendingPaths]);
     this.db.prepare("DELETE FROM turns WHERE workspace=? AND thread=?").run(workspace, thread);
   }
 }

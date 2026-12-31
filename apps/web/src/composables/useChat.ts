@@ -1,4 +1,4 @@
-import { computed, ref, toRaw, watch } from 'vue'
+import { computed, reactive, ref, shallowReactive, shallowRef, toRaw, watch } from 'vue'
 import type {
   ChatAttachment,
   ChatEvent,
@@ -19,46 +19,87 @@ import { t } from './useLocale'
 
 // Keep an active stream alive when the user visits another workbench page.
 const workspace = ref('')
-const threads = ref<ChatThread[]>([])
-const turns = ref<ChatTurn[]>([])
-const thread = ref<string>(crypto.randomUUID())
-const draft = ref('')
 type FollowUp = { prompt: string; files: ChatAttachment[] }
-const queued = ref<FollowUp[]>([])
-const attachments = ref<ChatAttachment[]>([])
-// Documents and videos need separate originals. Images already contain the full file.
+function session(selected = '', id: string = crypto.randomUUID()) {
+  return reactive({
+    id, selected, thinkingEffort: 'default' as ChatThinkingEffort,
+    turns: [] as ChatTurn[], draft: '', attachments: [] as ChatAttachment[], queued: [] as FollowUp[],
+    sending: false, stopping: false, readingFiles: false, error: '', choosingProfile: false,
+    browserChoice: null as Extract<ChatEvent, { type: 'browser_profiles' }> | null,
+  })
+}
+type Session = ReturnType<typeof session>
+const current = shallowRef(session())
+// Keep a running conversation reachable when the sidebar selects a different one.
+const active = shallowReactive(new Map<string, Session>())
+const drafts = new Map<string, Session>()
+function keepDraft(state: Session) {
+  if (state.turns.length && !state.sending && (state.draft || state.attachments.length || state.queued.length || state.readingFiles)) {
+    drafts.set(state.id, state)
+  }
+}
+function selectSession(next: Session) {
+  keepDraft(current.value)
+  drafts.delete(next.id)
+  current.value = next
+}
+const deleting = reactive(new Set<string>())
+const savedThreads = ref<ChatThread[]>([])
+const threads = computed(() => {
+  const items = [...savedThreads.value]
+  for (const state of active.values()) {
+    const first = state.turns[0]
+    if (first?.id && !items.some(item => item.id === state.id)) {
+      items.unshift({ id: state.id, title: first.prompt.slice(0, 80), updated: Date.now(), model: first.model, provider: first.provider })
+    }
+  }
+  return items
+})
+const thread = computed(() => current.value.id)
+const turns = computed(() => current.value.turns)
+const draft = computed({ get: () => current.value.draft, set: value => { current.value.draft = value } })
+const queued = computed(() => current.value.queued)
+const attachments = computed(() => current.value.attachments)
 const originals = new WeakMap<ChatAttachment, string>()
-const readingFiles = ref(false)
+const readingFiles = computed(() => current.value.readingFiles)
 const models = ref<ChatModel[]>([])
 const providers = ref<ChatProviderView[]>([])
 const pluginStatus = ref<ChatPluginStatus | null>(null)
-const selected = ref('')
-const thinkingEffort = ref<ChatThinkingEffort>('default')
-// An effort supported by one endpoint may be rejected by another.
-watch(selected, () => { thinkingEffort.value = 'default' }, { flush: 'sync' })
+const selected = computed({
+  get: () => current.value.selected,
+  set(value: string) {
+    if (current.value.selected !== value) current.value.thinkingEffort = 'default'
+    current.value.selected = value
+  },
+})
+const thinkingEffort = computed({
+  get: () => current.value.thinkingEffort,
+  set: (value: ChatThinkingEffort) => { current.value.thinkingEffort = value },
+})
 const loading = ref(false)
 const refreshing = ref(false)
-const browserChoice = ref<Extract<ChatEvent, { type: 'browser_profiles' }> | null>(null)
-const choosingProfile = ref(false)
+const browserChoice = computed(() => current.value.browserChoice)
+const choosingProfile = computed(() => current.value.choosingProfile)
 async function chooseBrowserProfile(index: number) {
-  const request = browserChoice.value
-  if (!request || choosingProfile.value) return
-  choosingProfile.value = true
+  const state = current.value
+  const request = state.browserChoice
+  if (!request || state.choosingProfile) return
+  state.choosingProfile = true
   try {
-    const accepted = await chatApi.chooseBrowserProfile(thread.value, request.id, index)
-    if (browserChoice.value?.id === request.id) {
-      browserChoice.value = null
+    const accepted = await chatApi.chooseBrowserProfile(state.id, request.id, index)
+    if (state.browserChoice?.id === request.id) {
+      state.browserChoice = null
       if (!accepted) toast.error(t('浏览器配置选择已过期。'))
     }
   } catch { toast.error(t('操作失败，请重试。')) }
-  finally { choosingProfile.value = false }
+  finally { state.choosingProfile = false }
 }
-const sending = ref(false)
-const stopping = ref(false)
-const error = ref('')
+const sending = computed(() => current.value.sending)
+const stopping = computed(() => current.value.stopping)
+const error = computed(() => current.value.error)
 const modelError = ref('')
 const busy = computed(() => loading.value || sending.value || readingFiles.value)
-const inputDisabled = computed(() => loading.value || readingFiles.value || stopping.value)
+const inputDisabled = computed(() => loading.value || readingFiles.value || stopping.value || deleting.has(thread.value))
 const key = (m: Pick<ChatModel, 'provider' | 'model'>) => m.provider + '/' + m.model
 const model = computed(() => models.value.find(m => key(m) === selected.value))
 const options = computed(() => models.value.map(m => ({ ...m, value: key(m) })))
@@ -137,23 +178,21 @@ async function setPermissionMode(mode: 'safe' | 'trusted' | 'dangerous') {
 
 async function addFiles(files: File[]) {
   if (inputDisabled.value || !files.length) return
-  const current = thread.value
-  readingFiles.value = true
+  const state = current.value
+  state.readingFiles = true
   try {
     for (const file of files) {
       try {
         const item = await readChatFile(file)
-        if (thread.value !== current) return
         // Do not rescan every previously attached image when adding a batch.
-        chatAttachments([...attachments.value.filter(file => !('data' in file)), item])
+        chatAttachments([...state.attachments.filter(file => !('data' in file)), item])
         if (!('data' in item)) originals.set(item, await readOriginal(file))
-        if (thread.value !== current) return
-        attachments.value.push(item)
+        state.attachments.push(item)
       } catch (error) {
         toast.error(file.name + ' · ' + t(message(error)))
       }
     }
-  } finally { readingFiles.value = false }
+  } finally { state.readingFiles = false }
 }
 
 async function changeWorkspace(path: string) {
@@ -169,69 +208,78 @@ async function changeWorkspace(path: string) {
   } finally { loading.value = false }
 }
 
+let navigation = 0
+let listVersion = 0
 function newThread() {
-  queued.value = []
-  thinkingEffort.value = 'default'
-  attachments.value = []
-  thread.value = crypto.randomUUID()
-  draft.value = ''
-  turns.value = []
-  error.value = ''
+  navigation++
+  selectSession(session(selected.value))
 }
 
 async function list() {
+  const version = ++listVersion
   const data = await chatApi.list()
+  if (version !== listVersion) return
   if (workspace.value !== data.workspace) {
-    newThread()
+    if (workspace.value) { newThread(); drafts.clear() }
     workspace.value = data.workspace
   }
-  threads.value = data.threads
+  savedThreads.value = data.threads
 }
 
 async function load() {
-  if (busy.value) return
-  loading.value = true
-  error.value = ''
+  if (loading.value) return
+  const state = current.value
+  state.error = ''
+  void refreshModels()
+  void refreshProviders()
+  void refreshPluginStatus()
   try {
-    await Promise.all([list(), refreshModels(), refreshProviders(), refreshPluginStatus()])
-    if (turns.value.length) turns.value = await chatApi.history(thread.value)
-  } catch (e) { error.value = message(e) }
-  finally { loading.value = false }
+    await list()
+    if (current.value === state && state.turns.length && !state.sending) {
+      const last = state.turns.at(-1)
+      const history = await chatApi.history(state.id)
+      if (!state.sending && last === state.turns.at(-1)) state.turns = history
+    }
+  } catch (e) { state.error = message(e) }
 }
 
 async function open(item: ChatThread) {
-  if (busy.value) return
-  loading.value = true
+  const request = ++navigation
+  if (deleting.has(item.id) || item.id === thread.value) return
+  const existing = active.get(item.id) ?? drafts.get(item.id)
+  if (existing) { selectSession(existing); return }
   try {
     const history = await chatApi.history(item.id)
-    newThread()
-    turns.value = history
-    thread.value = item.id
-    if (models.value.some(m => key(m) === key(item))) {
-      selected.value = key(item)
-      const saved = history.at(-1)?.thinkingEffort ?? 'default'
-      thinkingEffort.value = !allowedEfforts.value?.length || allowedEfforts.value.includes(saved) ? saved : 'default'
-    }
-  } catch (e) { toast.error(t(message(e))) }
-  finally { loading.value = false }
+    if (request !== navigation || deleting.has(item.id) || !history.length || !threads.value.some(row => row.id === item.id)) return
+    const known = !models.value.length || models.value.some(m => key(m) === key(item))
+    const state = session(known ? key(item) : selected.value, item.id)
+    state.turns = history
+    if (known) state.thinkingEffort = history.at(-1)?.thinkingEffort ?? 'default'
+    selectSession(state)
+  } catch (e) { if (request === navigation) toast.error(t(message(e))) }
 }
 
 async function remove(id: string) {
-  if (busy.value) return
-  loading.value = true
+  if (deleting.has(id)) return false
+  deleting.add(id)
   try {
     await chatApi.remove(id)
-    threads.value = threads.value.filter(item => item.id !== id)
+    listVersion++
+    active.delete(id)
+    savedThreads.value = savedThreads.value.filter(item => item.id !== id)
     if (thread.value === id) newThread()
-  } catch (e) { toast.error(t(message(e))) }
-  finally { loading.value = false }
+    drafts.delete(id)
+    return true
+  } catch (e) { toast.error(t(message(e))); return false }
+  finally { deleting.delete(id) }
 }
 
 async function stop() {
-  if (!sending.value || stopping.value) return
-  stopping.value = true
-  try { await chatApi.stop(thread.value) }
-  catch (e) { stopping.value = false; toast.error(t(message(e))) }
+  const state = current.value
+  if (!state.sending || state.stopping) return
+  state.stopping = true
+  try { await chatApi.stop(state.id) }
+  catch (e) { state.stopping = false; toast.error(t(message(e))) }
 }
 
 async function send(retry = false) {
@@ -241,44 +289,48 @@ async function send(retry = false) {
   if (!prompt || !model.value || inputDisabled.value || !workspace.value || (retry && sending.value)) return
   if (!retry) {
     draft.value = ''
-    attachments.value = []
+    current.value.attachments = []
     if (sending.value || queued.value.length) {
       queued.value.push({ prompt, files })
       return
     }
   }
-  await generate({ prompt, files }, retry)
+  await generate(current.value, { prompt, files }, retry)
 }
 
 // Resolve the previous turn only after its stream has finished and been saved.
-function sendNext() {
-  if (sending.value || loading.value || !model.value || !workspace.value) return
-  const next = queued.value.shift()
-  if (next) return generate(next, false)
+function sendNext() { return advanceQueue(current.value) }
+
+function advanceQueue(state: Session) {
+  if (state.sending || deleting.has(state.id) || !models.value.some(m => key(m) === state.selected)) return
+  const next = state.queued.shift()
+  if (next) return generate(state, next, false)
 }
 
-async function generate({ prompt, files }: FollowUp, retry: boolean) {
-  if (!model.value) return
-  const previous = turns.value.at(-1)
+async function generate(state: Session, { prompt, files }: FollowUp, retry: boolean) {
+  const target = models.value.find(m => key(m) === state.selected)
+  if (!target) return
+  active.set(state.id, state)
+  const previous = state.turns.at(-1)
   const input = {
-    provider: model.value.provider,
-    model: model.value.model,
-    thinkingEffort: thinkingEffort.value,
+    provider: target.provider,
+    model: target.model,
+    thinkingEffort: state.thinkingEffort,
     workspace: workspace.value,
-    thread: thread.value,
+    thread: state.id,
     previous: previous?.id ?? null,
     retry,
     prompt,
     ...(!retry && files.length ? { attachments: files, originals: files.map(file => 'data' in file ? null : originals.get(toRaw(file))!) } : {}),
   }
-  sending.value = true
-  stopping.value = false
-  error.value = ''
+  state.sending = true
+  state.stopping = false
+  state.error = ''
   const pending: ChatTurn = {
-    provider: model.value.provider,
-    ...(model.value.providerName ? { providerName: model.value.providerName } : {}),
-    model: model.value.model,
-    thinkingEffort: thinkingEffort.value,
+    provider: target.provider,
+    ...(target.providerName ? { providerName: target.providerName } : {}),
+    model: target.model,
+    thinkingEffort: state.thinkingEffort,
     id: '',
     prompt,
     ...(files.length ? { attachments: files } : {}),
@@ -286,9 +338,9 @@ async function generate({ prompt, files }: FollowUp, retry: boolean) {
     status: 'stopped',
     tools: [],
   }
-  if (retry) turns.value.pop()
-  turns.value.push(pending)
-  const turn = turns.value.at(-1)!
+  if (retry) state.turns.pop()
+  state.turns.push(pending)
+  const turn = state.turns.at(-1)!
   // Coalesce token bursts without reordering activity offsets or final status.
   let buffer = ''
   let frame: number | undefined
@@ -300,20 +352,21 @@ async function generate({ prompt, files }: FollowUp, retry: boolean) {
   }
   try {
     await chatApi.stream(input, event => {
+      if (active.get(state.id) !== state) return
       if (event.type === 'text') {
         buffer += event.value
         frame ??= window.requestAnimationFrame(flush)
         return
       }
       flush()
-      if (event.type === 'browser_profiles') browserChoice.value = event
+      if (event.type === 'browser_profiles') state.browserChoice = event
       if (event.type === 'start') {
         turn.id = event.id
         event.paths?.forEach((path, i) => {
           const file = turn.attachments?.[i]
           if (file && path) file.path = path
         })
-        if (stopping.value) void chatApi.stop(thread.value).catch(() => { stopping.value = false })
+        if (state.stopping) void chatApi.stop(state.id).catch(() => { state.stopping = false })
       }
       if (event.type === 'tool') turn.tools.push(event.value)
       if ((event.type === 'tool' || event.type === 'activity') && event.activity) {
@@ -326,32 +379,40 @@ async function generate({ prompt, files }: FollowUp, retry: boolean) {
         if (event.error) turn.error = event.error
         if (event.errorDetail) turn.errorDetail = event.errorDetail
         if (retry && previous && (event.status === 'error' || event.status === 'stopped')) {
-          turns.value.splice(-1, 1, previous)
-          if (event.status === 'error') error.value = [t(event.error ?? '模型生成失败'), event.errorDetail].filter(Boolean).join('\n')
+          state.turns.splice(-1, 1, previous)
+          if (event.status === 'error') state.error = [t(event.error ?? '模型生成失败'), event.errorDetail].filter(Boolean).join('\n')
           else toast.info(t('已停止'))
         }
       }
     })
   } catch (e) {
     flush()
-    error.value = message(e)
-    if (!retry && !queued.value.length && !draft.value && !attachments.value.length && !readingFiles.value) {
-      draft.value = prompt
-      attachments.value = files
-    } else if (!retry) queued.value.unshift({ prompt, files })
-    try { turns.value = await chatApi.history(thread.value) }
+    if (active.get(state.id) !== state) return
+    state.error = message(e)
+    if (!retry && !state.queued.length && !state.draft && !state.attachments.length && !state.readingFiles) {
+      state.draft = prompt
+      state.attachments = files
+    } else if (!retry) state.queued.unshift({ prompt, files })
+    try { state.turns = await chatApi.history(state.id) }
     catch {
-      turns.value.pop()
-      if (retry && previous) turns.value.push(previous)
+      state.turns.pop()
+      if (retry && previous) state.turns.push(previous)
     }
   } finally {
-    browserChoice.value = null
-    try { await Promise.all([list(), refreshPluginStatus()]) } catch (e) { error.value = message(e) }
-    const advance = !stopping.value && !error.value && thread.value === input.thread
+    state.browserChoice = null
+    if (active.get(state.id) === state) {
+      try { await list() } catch (e) { state.error = message(e) }
+      void refreshPluginStatus()
+    }
+    const advance = !state.stopping && !state.error
       && (turn.status === 'complete' || turn.status === 'length')
-    sending.value = false
-    stopping.value = false
-    if (advance) void sendNext()
+    state.sending = false
+    state.stopping = false
+    if (active.get(state.id) === state) {
+      active.delete(state.id)
+      if (advance) void advanceQueue(state)
+      if (state !== current.value) keepDraft(state)
+    }
   }
 }
 
@@ -359,6 +420,7 @@ export function useChat() {
   return {
     workspace,
     threads,
+    deleting,
     thread,
     turns,
     draft,

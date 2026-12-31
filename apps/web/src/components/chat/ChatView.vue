@@ -21,7 +21,7 @@ import PromptInput from '../ai-elements/PromptInput.vue'
 
 const router = useRouter()
 const {
-  workspace, threads, thread, turns, draft, selected, thinkingEffort, allowedEfforts, options, model,
+  workspace, threads, deleting: pendingDeletes, thread, turns, draft, selected, thinkingEffort, allowedEfforts, options, model,
   browserChoice, choosingProfile, chooseBrowserProfile,
   pluginStatus, busy, sending, stopping, refreshing, error, modelError,
   load, newThread, open, remove, refreshModels, refreshPluginStatus,
@@ -105,10 +105,10 @@ onBeforeUnmount(() => {
   <section class="chat">
     <header class="chat-bar">
       <div class="flex items-center gap-2 ml-auto">
-        <Button size="sm" variant="ghost" :disabled="busy" @click="deleting = ''; historyVisible = true">
+        <Button size="sm" variant="ghost" @click="deleting = ''; historyVisible = true">
           <History :size="15" /><span>{{ t('历史对话') }}</span>
         </Button>
-        <Button size="sm" variant="secondary" :disabled="busy" @click="newThread(); promptInput?.focus()">
+        <Button size="sm" variant="secondary" @click="newThread(); promptInput?.focus()">
           <Plus :size="15" /><span>{{ t('新对话') }}</span>
         </Button>
       </div>
@@ -239,7 +239,7 @@ onBeforeUnmount(() => {
         <Button :disabled="busy || !directory.trim() || directory.trim() === workspace" @click="changeDirectory">{{ t('应用工作目录') }}</Button>
       </template>
     </SideDrawer>
-    <SideDrawer v-if="historyVisible" :title="t('历史对话')" :busy="busy" @close="historyVisible = false">
+    <SideDrawer v-if="historyVisible" :title="t('历史对话')" @close="historyVisible = false">
       <div class="mb-4 truncate text-xs text-muted-foreground" :title="workspace">{{ workspace }}</div>
       <p v-if="!threads.length" class="text-sm text-muted-foreground">{{ t('暂无历史对话') }}</p>
       <InputGroup v-if="threads.length" class="mb-3">
@@ -247,13 +247,13 @@ onBeforeUnmount(() => {
       </InputGroup>
       <p v-if="results && !results.length" class="text-sm text-muted-foreground">{{ t('未找到匹配的对话') }}</p>
       <div v-for="item in results ?? threads" :key="item.id" class="history-row" :class="{ 'bg-muted': item.id === thread }">
-        <button type="button" class="min-w-0 flex-1 cursor-pointer text-left" :disabled="busy" @click="open(item); historyVisible = false">
+        <button type="button" class="min-w-0 flex-1 cursor-pointer text-left" :disabled="pendingDeletes.has(item.id)" @click="open(item); historyVisible = false">
           <div class="truncate text-sm font-medium">{{ threadTitle(item.title) }}</div>
           <div class="mt-1 truncate text-xs text-muted-foreground">{{ new Date(item.updated).toLocaleString(dateLocale) }} · {{ item.model }}</div>
         </button>
         <template v-if="deleting === item.id">
           <Button size="sm" variant="ghost" @click="deleting = ''">{{ t('取消') }}</Button>
-          <Button size="sm" variant="destructive" :disabled="busy" @click="remove(item.id)">{{ t('确认删除') }}</Button>
+          <Button size="sm" variant="destructive" :disabled="pendingDeletes.has(item.id)" @click="remove(item.id)">{{ t('确认删除') }}</Button>
         </template>
         <Button v-else variant="ghost" size="icon" :aria-label="t('删除')" @click="deleting = item.id"><Trash2 :size="15" /></Button>
       </div>

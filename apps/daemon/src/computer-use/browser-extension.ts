@@ -2,11 +2,11 @@ import type { BrowserExtensionStatus } from "@micromatrix/control-plane";
 import { dirname,join,basename } from 'node:path';
 import { homedir } from 'node:os';
 import { isSea } from 'node:sea';
-import { fileURLToPath } from 'node:url';
+import { daemonEntryArgs } from '../launch.js';
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { browserExtensionStatus,prepareBrowserExtension,browserExtensionId,startBrowserExtensionNativeHost } from '@hideinmatrix/computer-use';
-import { computerUseBrowserDataDirectory } from './computer-use-browser.js';
+import { computerUseBrowserDataDirectory } from './browser.js';
 export type ExtensionBrowser='chrome'|'msedge';
 export function extensionBrowser(value:unknown):ExtensionBrowser {if(value!=='chrome'&&value!=='msedge')throw new Error('请选择 Chrome 或 Edge');return value;}
 function assetsDirectory(){
@@ -15,9 +15,8 @@ function assetsDirectory(){
  return join(basename(directory)==='MacOS'?join(directory,'../Resources'):basename(directory)==='binaries'?join(directory,'../resources'):directory,'automation/faber-browser-extension');
 }
 function nativeArgs(directory:string){
- if(isSea())return process.platform==='win32'?[]:['--browser-extension-dir',directory];
- const source=fileURLToPath(import.meta.url),entry=source.endsWith('.cjs')?source:join(dirname(source),source.endsWith('.ts')?'main.ts':'main.js');
- return [...(entry.endsWith('.ts')?['--import',createRequire(import.meta.url).resolve('tsx')]:[]),entry,'--browser-extension-dir',directory];
+ if (isSea() && process.platform === 'win32') return [];
+ return [...daemonEntryArgs(), '--browser-extension-dir', directory];
 }
 export async function getBrowserExtensionStatus(workspace:string,browser:ExtensionBrowser):Promise<BrowserExtensionStatus>{
  const directory=computerUseBrowserDataDirectory(workspace),extensionDirectory=join(directory,'browser-extension');

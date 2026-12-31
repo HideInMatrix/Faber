@@ -29,7 +29,7 @@ npm run build:service
 - `.github/workflows/desktop.yml`、打包/发布脚本及 Tauri 配置：负责三平台构建和发行流程；清理说明文档不等于删除这些入口。
 - `.github/release-notes.md`：发布脚本、更新清单和桌面通知资源的实际输入，不能作为重复文档删除。
 - 根 `README.md`、`third_party/` 的 LICENSE / NOTICE、依赖通知清单及生成的 notices 资源：部分会进入安装包或可选独立服务归档，不能按文件扩展名批量清除。
-- `diagnostics/diagnose-windows-freeze.ps1`：手动采样工具，保留；旧事故说明的删除不表示事故已定位或修复。
+- `scripts/diagnostics/diagnose-windows-freeze.ps1`：手动采样工具，保留；旧事故说明的删除不表示事故已定位或修复。
 
 对外更新说明仅描述功能与修复，不记录 Computer Use 的内部实现及内部验证过程。
 

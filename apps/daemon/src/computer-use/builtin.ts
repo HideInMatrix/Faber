@@ -1,11 +1,9 @@
 import type { ComputerUseMode } from "@micromatrix/control-plane";
-import { basename, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { isSea } from "node:sea";
-import { createRequire } from "node:module";
+import { basename } from "node:path";
+import { daemonEntryArgs } from "../launch.js";
 import { parseExtensions, type ExtensionConfiguration, type McpConnectionConfig } from "@micromatrix/plugin-kit";
 import type { BrowserConfiguration } from "@hideinmatrix/computer-use";
-import { parseComputerUseBrowser } from "./computer-use-browser.js";
+import { parseComputerUseBrowser } from "./browser.js";
 
 export interface ComputerUseConfiguration { readonly enabled: boolean; readonly allowActions: boolean; readonly mode?: ComputerUseMode; readonly environmentRefs?: Readonly<Record<string,string>>; readonly browser?: BrowserConfiguration }
 
@@ -32,9 +30,7 @@ export function builtinComputerUseConfiguration(value: unknown, extensions: Exte
 
 /** The owned executable is derived on every run, never taken from saved/user MCP arguments. */
 export function computerUseConnection(workspace: string, enabled = true, mode: ComputerUseMode = "read-only", settings?: Pick<ComputerUseConfiguration, "environmentRefs" | "browser">): McpConnectionConfig {
-  const source = fileURLToPath(import.meta.url);
-  const entry = source.endsWith(".cjs") ? source : join(dirname(source), source.endsWith(".ts") ? "main.ts" : "main.js");
-  const args = isSea() ? [] : [...(entry.endsWith(".ts") ? ["--import", createRequire(import.meta.url).resolve("tsx")] : []), entry];
+  const args = daemonEntryArgs();
   // The SDK default environment omits the local X11 login and accessibility bus.
   // Forward names only to this owned child, including Wayland markers for refusal.
   const envRefs = { ...settings?.environmentRefs };

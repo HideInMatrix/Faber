@@ -1,30 +1,26 @@
-import { authorizeScript } from "@micromatrix/web-assets";
-import {getBrowserExtensionStatus,prepareHostedBrowserExtension,extensionBrowser} from "./browser-extension.js";
+import { TunnelProviders } from "../tunnel/providers.js";
+import { createMcpService } from "./mcp-service.js";
+import {getBrowserExtensionStatus,prepareHostedBrowserExtension,extensionBrowser} from "../computer-use/browser-extension.js";
 import { stat } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { ApprovalPolicy, type ApprovalMode, type ApprovalReviewer, type ToolExecutionContext } from "@micromatrix/approval";
 import type { ChatPluginItem, ChatPluginStatus, RuntimeConfigurationUpdate, RuntimeControl, RuntimeSnapshot, SecretUpdate, ComputerUseMode, BuiltinComputerUseStatus, ComputerUsePermissionStatus } from "@micromatrix/control-plane";
 import { DesktopProxy, desktopPlatform } from "@hideinmatrix/computer-use";
-import { parseComputerUseBrowser, computerUseBrowserDataDirectory } from "./computer-use-browser.js";
-import { computerPermissionSnapshot, computerPermissionFailure } from "./computer-use-permissions.js";
-import { ComputerStreamHost } from "./computer-use-stream.js";
-import { computerUseHelperPath, createDisplayCapture } from "./computer-use-host.js";
-import { McpHttpService } from "@micromatrix/mcp-server";
+import { parseComputerUseBrowser, computerUseBrowserDataDirectory } from "../computer-use/browser.js";
+import { computerPermissionSnapshot, computerPermissionFailure } from "../computer-use/permissions.js";
+import { ComputerStreamHost } from "../computer-use/stream.js";
+import { computerUseHelperPath, createDisplayCapture } from "../computer-use/host.js";
+import type { McpHttpService } from "@micromatrix/mcp-server";
 import {
   NetworkHealthMonitor, PublicRouteError, probePublicService, waitForPublicService, normalizeBaseUrl,
-  CloudflareNetworkProvider,
-  FrpNetworkProvider,
-  NgrokNetworkProvider,
-  TailscaleNetworkProvider,
-  parseCloudflareProtocol,
   type NetworkProvider,
   type NetworkProviderResult,
 } from "@micromatrix/network";
-import { LocalOAuthServer, OAuthTokenStore, RegisteredClientStore } from "@micromatrix/oauth";
+import { OAuthTokenStore, RegisteredClientStore } from "@micromatrix/oauth";
 import { PluginRegistry, PROJECT_MEMORY, parseExtensions, resolveMcpInvocation, type ExtensionConfiguration, type McpConnectionConfig, type PluginLogger } from "@micromatrix/plugin-kit";
 import { PiBodyHost, createPiBodyExtension } from "@micromatrix/pi-body";
 import { createMcpExtension, McpSession, mcpTool, McpConnection, McpAuthStore, type McpExtensionController, type McpOptions } from "@micromatrix/plugin-mcp";
@@ -32,39 +28,27 @@ import { createSkillsExtension, createSkillFile, loadSkillCatalog, type LoadedSk
 import { createShellPlugin } from "@micromatrix/plugin-shell";
 import { createWorkspacePlugin } from "@micromatrix/plugin-workspace";
 
-import { loadChatPreferences, saveChatPreferences } from "./chat/preferences.js";
-import { saveConfig, type DaemonConfig } from "./config.js";
-import { FrpcComponent } from "./frpc-component.js";
-import { tailscaleExecutable, tailscaleStatus } from "./tailscale-component.js";
-import { NgrokComponent } from "./ngrok-component.js";
-import { CloudflaredUpdater } from "./cloudflared-update.js";
-import { APP_VERSION } from "./version.js";
-import { createCapabilitiesPlugin, searchCapabilities as searchCapabilityEntries, type CapabilityEntry, type CapabilityTool } from "./capabilities.js";
-import { McpCatalogStore } from "./mcp-catalog.js";
-import { createMcpManagementPlugin } from "./mcp-management.js";
-import { builtinComputerUseConfiguration, computerUseConnection } from "./builtin-computer-use.js";
-import { prepareProjectData } from "./project-data.js";
-import { createProjectMemoryPlugin } from "./project-memory.js";
-
-function projectMemoryKey(workspace: string): string {
-  let canonical = resolve(workspace);
-  try { canonical = realpathSync(canonical); } catch { /* The saved workspace can be unavailable while stopped. */ }
-  return createHash("sha256").update(canonical).digest("hex");
-}
+import { loadChatPreferences, saveChatPreferences } from "../chat/preferences.js";
+import { saveConfig, type DaemonConfig } from "../config.js";
+import { tailscaleStatus } from "../tunnel/tailscale.js";
+import { createCapabilitiesPlugin, searchCapabilities as searchCapabilityEntries, type CapabilityEntry, type CapabilityTool } from "../plugins/capabilities.js";
+import { McpCatalogStore } from "../plugins/mcp-catalog.js";
+import { createMcpManagementPlugin } from "../plugins/mcp-management.js";
+import { builtinComputerUseConfiguration, computerUseConnection } from "../computer-use/builtin.js";
+import { prepareProjectData, projectMemoryKey } from "../project/data.js";
+import { createProjectMemoryPlugin } from "../project/memory.js";
 
 export class RuntimeSupervisor implements RuntimeControl {
-  readonly #cloudflared: CloudflaredUpdater;
-  readonly #ngrok: NgrokComponent;
-  readonly #frpc: FrpcComponent;
+  readonly #tunnels: TunnelProviders;
 
   async frpcStatus() {
-    return { ...await this.#frpc.status(), runtimeBusy: Boolean(this.#running || this.#transition || this.#stopping) };
+    return { ...await this.#tunnels.frpc.status(), runtimeBusy: Boolean(this.#running || this.#transition || this.#stopping) };
   }
   async installFrpc() {
     if (this.#running || this.#transition || this.#stopping) throw Error("请先停止 Runtime 与隧道，再安装或更新 frpc");
     return this.#exclusive(async () => {
       if (this.#failureCleanup) await this.#failureCleanup;
-      const status = await this.#frpc.installOrUpdate();
+      const status = await this.#tunnels.frpc.installOrUpdate();
       this.#provider = undefined;
       this.#logger.log("info", "frpc component ready", { version: status.version });
       return status;
@@ -75,13 +59,13 @@ export class RuntimeSupervisor implements RuntimeControl {
   }
 
   async ngrokStatus() {
-    return { ...await this.#ngrok.status(), runtimeBusy: Boolean(this.#running || this.#transition || this.#stopping) };
+    return { ...await this.#tunnels.ngrok.status(), runtimeBusy: Boolean(this.#running || this.#transition || this.#stopping) };
   }
   async installNgrok() {
     if (this.#running || this.#transition || this.#stopping) throw Error("请先停止 Runtime 与隧道，再安装或更新 ngrok");
     return this.#exclusive(async () => {
       if (this.#failureCleanup) await this.#failureCleanup;
-      const status = await this.#ngrok.installOrUpdate();
+      const status = await this.#tunnels.ngrok.installOrUpdate();
       this.#provider = undefined;
       this.#logger.log("info", "ngrok component ready", { version: status.version });
       return status;
@@ -91,11 +75,11 @@ export class RuntimeSupervisor implements RuntimeControl {
   readonly #oauthTokens: OAuthTokenStore;
 
   async cloudflaredStatus() {
-    return { ...await this.#cloudflared.status(this.#cloudflaredCustomExecutable()),
+    return { ...await this.#tunnels.cloudflared.status(this.#cloudflaredCustomExecutable()),
       runtimeBusy: Boolean(this.#running || this.#transition || this.#stopping) };
   }
   async checkCloudflaredUpdate() {
-    await this.#cloudflared.check(this.#cloudflaredCustomExecutable());
+    await this.#tunnels.cloudflared.check(this.#cloudflaredCustomExecutable());
     return this.cloudflaredStatus();
   }
   async updateCloudflared(version: string) {
@@ -103,7 +87,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     if (this.#running || this.#transition || this.#stopping) throw new Error("请先停止 Runtime 与隧道，再更新 cloudflared");
     return this.#exclusive(async () => {
       if (this.#failureCleanup) await this.#failureCleanup;
-      const status = await this.#cloudflared.install(version, this.#cloudflaredCustomExecutable());
+      const status = await this.#tunnels.cloudflared.install(version, this.#cloudflaredCustomExecutable());
       // Providers capture their executable at construction; rebuild on the next Start.
       this.#provider = undefined;
       this.#logger.log("info", "cloudflared updated", { version: status.version });
@@ -287,9 +271,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     const owner = local?.owner;
     this.#runtimeRunning = () => owner ? owner.#running : this.#running;
     if (local) this.#chatDirectory = local.directory;
-    this.#cloudflared = owner ? owner.#cloudflared : new CloudflaredUpdater(config.configFile);
-    this.#ngrok = owner ? owner.#ngrok : new NgrokComponent(config.configFile);
-    this.#frpc = owner ? owner.#frpc : new FrpcComponent(config.configFile);
+    this.#tunnels = owner ? owner.#tunnels : new TunnelProviders(config.configFile);
     this.#oauthClients = owner ? owner.#oauthClients : new RegisteredClientStore(config.configFile + ".oauth-clients.json");
     this.#oauthTokens = owner ? owner.#oauthTokens : new OAuthTokenStore(config.configFile + ".oauth-tokens.json");
     if (!owner && config.oauthPassword) this.#oauthTokens.bindPassword(config.oauthPassword);
@@ -634,12 +616,11 @@ export class RuntimeSupervisor implements RuntimeControl {
         startup.signal.throwIfAborted();
         startupStage = "隧道程序检查";
         if (this.#config.network.provider === "cloudflare") {
-          await this.#cloudflared.refresh();
+          await this.#tunnels.cloudflared.refresh();
           this.#provider = undefined;
         }
         if (["ngrok", "frp", "tailscale"].includes(this.#config.network.provider)) this.#provider = undefined;
-        const preview = this.#service ?? this.#createService(this.#config, this.#registry);
-        const provider = this.#provider ?? this.#createProvider(this.#config, preview);
+        const provider = this.#provider ?? this.#tunnels.create(this.#config.network);
         this.#provider = provider;
         await provider.preflight?.();
         startup.signal.throwIfAborted();
@@ -1287,7 +1268,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     let provider: NetworkProvider;
     try {
       service = this.#createService(config, registry);
-      provider = this.#createProvider(config, service);
+      provider = this.#tunnels.create(config.network);
       // Disk failure must leave the live snapshot and old tools unchanged, too.
       saveConfig(config, config.rememberSecrets);
       try { this.#mcpAuth.setRemember(config.rememberSecrets); }
@@ -1342,64 +1323,9 @@ export class RuntimeSupervisor implements RuntimeControl {
   }
 
   #createService(config: DaemonConfig, registry: PluginRegistry): McpHttpService {
-    const authorization = new LocalOAuthServer({
-      password: config.oauthPassword,
-      pageScript: authorizeScript,
-      staticBearerToken: config.authToken,
-      registeredClients: this.#oauthClients,
-      tokenStore: this.#oauthTokens,
-      onEvent: (event) => {
-        const level = event.type.endsWith("_rejected") ? "warn" : "info";
-        const clientId = event.clientId
-          ? (event.clientId.startsWith("faber_") ? `${event.clientId.slice(0, 14)}…` : event.clientId.slice(0, 80))
-          : undefined;
-        this.#logger.log(level, `OAuth ${event.type}`, {
-          status: event.status,
-          ...(clientId ? { clientId } : {}),
-          ...(event.error ? { error: event.error } : {}),
-          ...(event.detail ? { detail: event.detail } : {}),
-          ...(event.count !== undefined ? { count: event.count } : {}),
-        });
-      },
+    return createMcpService(config, registry, this.#logger, this.#oauthClients, this.#oauthTokens, {
+      authorize: (name, args, context, signal) => this.authorizeTool(registry, name, args, context, signal),
     });
-    return new McpHttpService({
-      host: config.host,
-      port: config.port,
-      authorization,
-      registry,
-      logger: this.#logger,
-      executionGate: {
-        authorize: (name, args, context, signal) => this.authorizeTool(registry, name, args, context, signal),
-      },
-      serverInfo: { name: "Faber", version: APP_VERSION },
-    });
-  }
-
-  #createProvider(config: DaemonConfig, service: McpHttpService): NetworkProvider {
-    const options = config.network.options;
-    const executable = options.executable;
-    switch (config.network.provider) {
-      case "cloudflare": return new CloudflareNetworkProvider({
-        executable: this.#cloudflared.executable(executable),
-        publicUrl: config.network.publicUrl,
-        tunnelToken: options.tunnel_token || undefined,
-        protocol: parseCloudflareProtocol(options.protocol),
-      });
-      case "frp": return new FrpNetworkProvider({
-        executable: executable || this.#frpc.executableOrMissing(),
-        configFile: options.config_file ?? "",
-        publicUrl: config.network.publicUrl ?? "",
-      });
-      case "ngrok": return new NgrokNetworkProvider({
-        executable: this.#ngrok.executableOrMissing(),
-        publicUrl: config.network.publicUrl,
-        authToken: options.auth_token || undefined,
-      });
-      case "tailscale": return new TailscaleNetworkProvider({
-        executable: tailscaleExecutable(executable),
-        publicUrl: config.network.publicUrl ?? "",
-      });
-    }
   }
 
   #assertSecuredExposure(): void {

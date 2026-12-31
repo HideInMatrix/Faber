@@ -112,7 +112,7 @@ Legacy `outbound_proxy`, `health_route` and their environment variables are igno
 ### Development directories
 
 - `scripts/`: build, packaging, publication and release validation tools.
-- `diagnostics/`: manually invoked diagnostic sampling scripts.
+- `scripts/diagnostics/`: manual Windows freeze diagnostics and Ollama and MCP integration checks.
 - `tests/`: local-only automated tests, ignored by Git. Test results and collected evidence are not committed either.
 
 `npm run check` runs type checks, the frontend build and distribution boundary validation without local test files. Developers who retain the local tests can use `npm run test:local`, which builds the service before running them. Fresh clones do not include the tests directory. CI retains build, release provenance, signing, distribution boundary and vulnerability checks, without running local-only tests.
@@ -121,4 +121,4 @@ The root and `apps/daemon` pin the same Computer Use version so npm applies the 
 
 See [Build and release validation](docs/packaging.md) (Simplified Chinese) for current build inputs, CI triggers and required validation files.
 
-For an unresponsive Windows desktop, manually run `powershell -NoProfile -File .\diagnostics\diagnose-windows-freeze.ps1 -DurationSeconds 1800` on Windows. Samples are written to `.local/diagnostics/`. The collector does not inject desktop input, take screenshots, terminate processes or upload data; collecting samples does not establish the root cause.
+For an unresponsive Windows desktop, manually run `powershell -NoProfile -File .\scripts\diagnostics\diagnose-windows-freeze.ps1 -DurationSeconds 1800` on Windows. Samples are written to `.local/diagnostics/`. The collector does not inject desktop input, take screenshots, terminate processes or upload data; collecting samples does not establish the root cause.

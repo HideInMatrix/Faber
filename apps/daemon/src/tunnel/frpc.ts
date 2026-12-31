@@ -5,7 +5,7 @@ import { chmod, lstat, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/pro
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { NgrokStatus } from "@micromatrix/control-plane";
-import { downloadGithubRelease } from "./cloudflared-update.js";
+import { downloadGithubRelease } from "./cloudflared.js";
 
 const execute = promisify(execFile);
 const REPO = "https://github.com/fatedier/frp/releases/download";

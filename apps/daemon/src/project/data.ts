@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { access, lstat, mkdir, realpath } from "node:fs/promises";
-import { constants } from "node:fs";
-import { join } from "node:path";
+import { constants, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 async function ensureProjectDirectory(path: string): Promise<void> {
   try {
@@ -28,4 +29,10 @@ export async function prepareProjectData(workspace: string): Promise<{ root: str
     }
     throw error;
   }
+}
+
+export function projectMemoryKey(workspace: string): string {
+  let canonical = resolve(workspace);
+  try { canonical = realpathSync(canonical); } catch { /* The saved workspace can be unavailable while stopped. */ }
+  return createHash("sha256").update(canonical).digest("hex");
 }

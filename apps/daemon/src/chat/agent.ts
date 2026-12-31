@@ -8,7 +8,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { createInitialSystemMessage, toToolDeclaration, type ImageContent, type Message, type TextContent } from "@earendil-works/pi-ai";
 import type { ChatEvent, ChatPluginItem, ChatToolMode, ChatTurn } from "@micromatrix/control-plane";
 import { PROJECT_MEMORY, PROJECT_MEMORY_INSTRUCTIONS } from "@micromatrix/plugin-kit";
-import type { CapabilityEntry } from "../capabilities.js";
+import type { CapabilityEntry } from "../plugins/capabilities.js";
 import type { PiModelBinding } from "./provider.js";
 import { diagnosticText } from "./diagnostics.js";
 import { openUrlError } from "./open-url.js";

@@ -1,17 +1,14 @@
-import { chatPluginTools, chatWorkspaceTools } from "./chat/tools.js";
-import { ChatService } from "./chat/service.js";
-import { ChatProviderRegistry } from "@micromatrix/chat-providers";
-import { SqliteChatStore } from "./chat/store.js";
-import { parseComputerUseMode } from "./builtin-computer-use.js";
+import { createLocalChat } from "./chat/host.js";
+import { parseComputerUseMode } from "./computer-use/builtin.js";
 import { BufferedPluginLogger, ControlPlaneHttpService } from "@micromatrix/control-plane";
 import { webAssets } from "@micromatrix/web-assets";
-import { parseComputerUseBrowser } from "./computer-use-browser.js";
-import { startHostedComputerUseMcp } from "./computer-use-host.js";
+import { parseComputerUseBrowser } from "./computer-use/browser.js";
+import { startHostedComputerUseMcp } from "./computer-use/host.js";
 import path from "node:path";
-import { runHostedBrowserExtension } from "./browser-extension.js";
+import { runHostedBrowserExtension } from "./computer-use/browser-extension.js";
 
 import { loadConfig } from "./config.js";
-import { RuntimeSupervisor } from "./runtime.js";
+import { RuntimeSupervisor } from "./runtime/supervisor.js";
 import { APP_VERSION } from "./version.js";
 
 async function main(): Promise<void> {
@@ -19,40 +16,7 @@ async function main(): Promise<void> {
   const logger = new BufferedPluginLogger();
   const runtime = new RuntimeSupervisor(config, logger);
   const chatDir = path.join(path.dirname(config.configFile), "chat");
-  const chatHost = runtime.createChatHost(chatDir);
-  const providerRegistry = new ChatProviderRegistry(path.join(chatDir, "providers.json"));
-  const chat = new ChatService(
-    providerRegistry,
-    new SqliteChatStore(chatDir),
-    () => chatHost.workspace,
-    (workspace, thread) => {
-      const { registry, gate, isCurrent } = chatHost.piToolScope(workspace);
-      return chatWorkspaceTools(workspace, thread, registry, gate, isCurrent);
-    },
-    {
-      observeApproval: listener => chatHost.approval.observe(listener),
-      setWorkspace: workspace => chatHost.setWorkspace(workspace),
-      setPermissionMode: mode => chatHost.setPermissionMode(mode),
-      pluginTools: async (workspace, thread, reviewer, chooseProfile, computer) => {
-        await chatHost.ensureLocalPlugins();
-        const { registry, gate, isCurrent, capabilities } = chatHost.piToolScope(workspace, reviewer);
-        return {
-          tools: chatPluginTools(workspace, thread, registry, gate, isCurrent, chatHost.computerUseStatus().browser?.mode, chooseProfile, computer),
-          capabilities: capabilities(),
-          plugins: chatHost.chatPluginStatus().plugins,
-        };
-      },
-      pluginStatus: () => chatHost.chatPluginStatus(),
-      activatePlugins: async () => {
-        await chatHost.ensureLocalPlugins();
-        return chatHost.chatPluginStatus();
-      },
-      deactivatePlugins: async () => {
-        await chatHost.stopLocalPlugins();
-        return chatHost.chatPluginStatus();
-      },
-    },
-  );
+  const { chat, chatHost } = createLocalChat(runtime, chatDir);
   const control = new ControlPlaneHttpService({
     chat,
     appName: "Faber",

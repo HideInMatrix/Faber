@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 
 import type { ApprovalMode } from "@micromatrix/approval";
 import { parseExtensions, type ExtensionConfiguration } from "@micromatrix/plugin-kit";
-import { builtinComputerUseConfiguration, type ComputerUseConfiguration } from "./builtin-computer-use.js";
+import { builtinComputerUseConfiguration, type ComputerUseConfiguration } from "./computer-use/builtin.js";
 
 export type NetworkProviderKey = "cloudflare" | "frp" | "ngrok" | "tailscale";
 

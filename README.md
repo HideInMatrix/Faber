@@ -73,7 +73,7 @@ Faber 不提供应用内 HTTP 代理设置，隧道与公网探活均走系统�
 
 - `apps/`、`packages/`、`plugins/`：应用主程序、共享模块与插件工作区。
 - `scripts/`：构建、打包、发布及发行校验脚本。
-- `diagnostics/`：手动排障采样脚本（如 Windows 无响应采样脚本 `diagnose-windows-freeze.ps1`）。
+- `scripts/diagnostics/`：Windows 无响应采样、Ollama 和 MCP 联调脚本。
 - `docs/`：用户教程、发布记录与构建说明。
 
 常用校验命令：
