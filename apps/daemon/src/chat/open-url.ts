@@ -53,10 +53,10 @@ function read<T>(result: AgentToolResult): T {
 
 // Only the gated internal tools see the complete session. Do not relay tab
 // lists to the model or replay new_tab when an action outcome is uncertain.
-export function openUrlTool(targets: AgentTool, observe: AgentTool, act: AgentTool, choose?: ChooseBrowserProfile): AgentTool {
+export function openUrlTool(targets: AgentTool | undefined, observe: AgentTool, act: AgentTool, choose?: ChooseBrowserProfile, page?: AgentTool): AgentTool {
   return {
     name: "computer_open_url", label: "Open URL",
-    description: "Open a new HTTP(S) tab. Supply only url. Reuse the returned target directly with computer_observe and adapter=browser. Pending means still loading. Faber asks the user to choose between connected browser profiles. Do not guess a profile or repeat the action.",
+    description: "Open one HTTP(S) tab. Faber handles profile choice. Reuse the returned target. Pending means loading, do not reopen.",
     parameters: { type: "object", properties: { url: { type: "string", minLength: 1, maxLength: 4096 } },
       required: ["url"], additionalProperties: false } as AgentTool["parameters"],
     async execute(_id, input, signal) {
@@ -75,7 +75,9 @@ export function openUrlTool(targets: AgentTool, observe: AgentTool, act: AgentTo
         }
         return state;
       };
-      await targets.execute(randomUUID(), { adapter: "browser" }, signal);
+      // The extension already enumerates profiles and tabs in the gated
+      // session observation. Only managed startup needs separate discovery.
+      await targets?.execute(randomUUID(), { adapter: "browser" }, signal);
       let before = await inspect();
       const profiles = before.environment.profiles;
       let profile: string | undefined;
@@ -86,7 +88,7 @@ export function openUrlTool(targets: AgentTool, observe: AgentTool, act: AgentTo
           const counts = profiles.map(id => before.environment.tabs.filter(tab => tab.profile === id).length);
           profile = profiles[await choose(counts)];
           signal?.throwIfAborted();
-          // The old observation may have expired while the user chose.
+          // Profiles may have changed while the user chose.
           before = await inspect();
         } else profile = profiles[0];
         if (!profile || !before.environment.profiles?.includes(profile)) throw new Error("profile");
@@ -103,7 +105,7 @@ export function openUrlTool(targets: AgentTool, observe: AgentTool, act: AgentTo
       let tab = after?.tabs?.find(tab => tab.target === target);
       // Recheck only a receipt-bound target, never infer success from an
       // unrelated new tab or from the last-created pointer alone.
-      if ((!tab || (tab.pending === true && tab.url === null)) && result.execution === "executed") {
+      if ((!tab || (tab.pending === true && (tab.url === null || page))) && result.execution === "executed") {
         await delay(180, undefined, { signal });
         tab = (await inspect()).environment.tabs.find(tab => tab.target === target);
       }
@@ -117,12 +119,33 @@ export function openUrlTool(targets: AgentTool, observe: AgentTool, act: AgentTo
       }
       // Session URLs are origins, not page contents or full redirect chains.
       const redirected = destination && destination.origin !== url.origin;
-      return { content: [{ type: "text", text: JSON.stringify({
+      const receipt = {
         opened: true, target,
         ...(tab.pending === true ? { pending: true } : {}),
         ...(tab.pending === true && tab.status ? { status: tab.status } : {}),
         ...(redirected ? { redirected: true } : {}),
-      }) }], details: {} };
+      };
+      // 网页优先通过浏览器插件读取 WebMCP/DOM。只读取回执确认的同源任务页，
+      // 禁止猜测活动标签、改用桌面视频流，或因观察失败而重复打开网页。
+      if (page && destination && !redirected && !tab.pending && (tab.owned === true || (!profiles && tab.owned === undefined)) &&
+          target.startsWith("page:") && !target.endsWith("/visual")) {
+        try {
+          const result = await page.execute(randomUUID(), { adapter: "browser", target, detail: "full" }, signal);
+          const observation = read<{meta?: {adapter?: string; target?: string; observation_id?: string}}>(result);
+          if (observation.meta?.adapter === "browser" && observation.meta.target === target && observation.meta.observation_id) {
+            return { content: [{ type: "text", text: JSON.stringify({ ...receipt, observation }) }],
+              details: { computerObservation: "computer_open_url" } };
+          }
+        } catch (error) {
+          signal?.throwIfAborted();
+          const message = error instanceof Error ? error.message : "";
+          let code: unknown;
+          try { code = JSON.parse(message)?.error; } catch { throw error; }
+          if (!["BROWSER_TAB_LOAD_PENDING","BROWSER_TRANSITION_PENDING","BROWSER_NAVIGATION_PENDING"].includes(String(code))) throw error;
+          return { content: [{ type: "text", text: JSON.stringify({ ...receipt, pending: true }) }], details: {} };
+        }
+      }
+      return { content: [{ type: "text", text: JSON.stringify(receipt) }], details: {} };
     },
   };
 }

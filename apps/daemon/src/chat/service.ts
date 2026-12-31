@@ -1,5 +1,5 @@
 import { archiveFiles } from "./files.js";
-import { ChatComputerTurn } from "./computer-turn.js";
+import { ChatComputerTurn, previousComputerTask } from "./computer-turn.js";
 import { chatAttachments } from "@micromatrix/control-plane/attachments";
 import { randomUUID } from "node:crypto";
 import type {
@@ -205,7 +205,7 @@ export class ChatService implements ChatControl {
     const turn: ChatTurn = { id: randomUUID(), prompt: data.prompt, answer: "", tools: [],
       ...(attachments.length ? { attachments } : {}),
       provider: provider.id, model: data.model, thinkingEffort, status: "stopped" };
-    const computer = new ChatComputerTurn();
+    const computer = new ChatComputerTurn(previousComputerTask(history, turn.prompt)?.previous_user_task ?? turn.prompt);
     const active = { stop, deleted: false, paths: attachments.flatMap(file => file.path ? [file.path] : []) };
     this.#active.set(thread, active);
     try {

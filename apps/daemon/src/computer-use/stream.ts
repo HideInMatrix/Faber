@@ -700,7 +700,9 @@ export class ComputerStreamHost {
       ["desktop", "desktop-visual", "remote-desktop"].includes(String(args.adapter))) {
       this.#browserRoute = false;
     }
-    if (!this.#browserRoute && !browserChat.getStore() && name !== "computer_session") this.#startVideo();
+    // Local Chat uses semantic controls by default. Explicit stream_open is
+    // handled separately above. Keep the independent preview for other clients.
+    if (!this.#browserRoute && browserChat.getStore() === undefined && name !== "computer_session") this.#startVideo();
     const changingApp = name === "computer_application" && args.operation !== "list";
     if (changingApp && !this.enabled()) throw new Error("Computer Use unavailable");
     if (changingApp) this.#previewRevision++;

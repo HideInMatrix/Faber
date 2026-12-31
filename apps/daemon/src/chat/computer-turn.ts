@@ -20,6 +20,44 @@ export class ChatComputerTurn {
   #current?: () => boolean;
   #session: string | undefined;
   #needsEnd = false;
+  // A turn holds only a pointer. The SDK owns snapshots, validates the actual
+  // element and consumes its ID. Never reconstruct a handle from chat history.
+  #latest: string | undefined;
+  readonly web: boolean;
+  readonly followPage: boolean;
+  constructor(readonly prompt = "") {
+    this.web = browserTask(prompt);
+    const instruction = prompt.replace(/https?:\/\/[^\s，。；]+/gi, "");
+    this.followPage = !/只(?:要|需)?打开|仅打开|不要(?:读取|查看|操作)|\bjust open\b/i.test(instruction) &&
+      /搜索|查找|查询|输入|点击|填写|浏览内容|阅读|提取|总结|查看|分析|操作页面|\b(search|find|type|click|fill|read|summarize|extract)\b/i.test(instruction);
+  }
+
+  visible(name: string) {
+    if (["computer_targets","computer_observe","computer_inspect","computer_act","computer_open_url"].includes(name)) return true;
+    if (name.startsWith("computer_stream_")) return !this.web && /实时流|视频流|实时操控|\bstream\b|computer_stream_/i.test(this.prompt);
+    if (this.prompt.includes(name)) return true;
+    if (name === "computer_session") return /会话|恢复控制|暂停|接管|退出控制|停止控制|控制状态|\b(session|resume|handoff)\b/i.test(this.prompt);
+    if (name === "computer_trace" || name === "computer_capabilities") return /检查电脑|日志|诊断|能力|调试|\b(trace|diagnostics|capabilities)\b/i.test(this.prompt);
+    if (name === "computer_permissions") return /权限|授权|permission/i.test(this.prompt);
+    if (name === "computer_wait") return /等待|等到|\bwait\b/i.test(this.prompt);
+    if (name === "computer_validate") return /校验|验证操作|\bvalidate\b/i.test(this.prompt);
+    if (name === "computer_batch") return !this.web && /批量|批处理|\bbatch\b/i.test(this.prompt);
+    return !this.web;
+  }
+
+  bind(name: string, args: Record<string, unknown>) {
+    if (name === "computer_targets" && this.web && args.adapter === undefined) return { ...args, adapter: "browser" };
+    if (name === "computer_observe" && typeof args.target === "string" &&
+        /^(page:|browser:)/.test(args.target) &&
+        (args.adapter === undefined || args.adapter === "dom" || args.adapter === "webmcp")) return { ...args, adapter: "browser" };
+    if ((name === "computer_act" || name === "computer_inspect") && args.observation_id === undefined) {
+      if (!this.#latest) throw new Error(JSON.stringify({ error: "STALE_OBSERVATION",
+        message: "Call computer_observe on the intended target first. Do not guess an ID.",
+        recovery: {action_outcome:"not_dispatched",automatic_retry:false} }));
+      return { ...args, observation_id: this.#latest };
+    }
+    return args;
+  }
 
   async execute(registry: PluginRegistry, isCurrent: () => boolean, name: string,
     args: Record<string, unknown>, run: () => Promise<AgentToolResult>) {
@@ -34,18 +72,29 @@ export class ChatComputerTurn {
     }
     // Mark before dispatch. Cancellation can race the first tool receipt.
     if (name !== "computer_session" || args.operation === "resume") this.#needsEnd = true;
+    // Invalidate before dispatch, including uncertain writes and target switches.
+    if (name !== "computer_trace" && name !== "computer_capabilities") this.#latest = undefined;
     const result = await run();
     if ((name === "computer_session" && args.operation === "end") || name === "computer_stream_close") {
       this.#needsEnd = false;
       this.#session = undefined;
-    } else if (["computer_observe", "computer_act", "computer_batch", "computer_wait",
+    } else if (["computer_observe", "computer_act", "computer_inspect", "computer_batch", "computer_wait",
       "computer_stream_act", "computer_stream_batch", "computer_session"].includes(name)) {
       const part = result.content[0];
       if (part?.type === "text") {
         try {
           const data = JSON.parse(part.text);
-          const id = name === "computer_session" ? data.session_id :
-            (name === "computer_observe" ? data : data.observation)?.meta?.control_session_id;
+          const meta = (name === "computer_observe" ? data : data.observation)?.meta;
+          if (name === "computer_inspect") {
+            // Inspection may confirm a replacement ID. A rejected write alone
+            // never promotes the new snapshot to the current action target.
+            if (typeof data.observation_id === "string" && data.observation_id === args.observation_id &&
+                data.target !== "browser:session") this.#latest = data.observation_id;
+          } else if (!name.startsWith("computer_stream_") && typeof meta?.observation_id === "string" && typeof meta.target === "string" &&
+              meta.target !== "browser:session" && typeof meta.adapter === "string") {
+            this.#latest = meta.observation_id;
+          }
+          const id = name === "computer_session" ? data.session_id : meta?.control_session_id;
           if (typeof id === "string" && id) this.#session = id;
         } catch { /* A missing receipt still requires host cleanup. */ }
       }
@@ -69,6 +118,7 @@ export class ChatComputerTurn {
       const part = result.content[0];
       if (part?.type !== "text" || JSON.parse(part.text)?.active !== false) throw new Error("Release unconfirmed");
     } finally {
+      this.#latest = undefined;
       owners.delete(registry);
     }
   }

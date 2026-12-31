@@ -13,6 +13,15 @@ import { isAbsolute, parse, relative, resolve } from "node:path";
 const MAX_TOOL_TEXT_CHARS = 24_000;
 const MAX_TOOL_IMAGES = 2;
 
+// The chat prompt states the shared privacy, routing and handoff rules once.
+// External MCP clients still receive the full standalone tool descriptions.
+const chatDescriptions: Record<string, string> = {
+  computer_targets: "List tabs or windows. Explicit browser discovery can start a managed browser.",
+  computer_observe: "Read a target. Omit adapter for page: IDs. Use summary for large pages. Reobserve after activation.",
+  computer_inspect: "Search current controls without recapture. Use query or offset=next_offset. Keep filters when paging.",
+  computer_act: 'DOM examples: {"target":"id","action_type":"set_value","params":{"value":"text"}} or {"target":"id","action_type":"invoke_function","params":{"operation":"click"}}. For Enter use {"operation":"press","key":"Enter"}. WebMCP uses call_webmcp_tool. Verify returned state.',
+};
+
 function normalizeContent(parts: readonly (TextContent | ImageContent)[]): (TextContent | ImageContent)[] {
   const out: (TextContent | ImageContent)[] = [];
   let textChars = 0;
@@ -106,8 +115,31 @@ export function chatPluginTools(_workspace: string, thread: string, registry: Pl
     sessionId: thread,
     clientName: "Faber Chat",
   };
+  const ownedByComputer = (name: string) => registry.ownerOf(name) === "mcp:computer_use";
+  // Only the local Chat projection may omit these fields. MCP, approval and
+  // runtime validation always receive the concrete, bound arguments.
+  function shortcut(tool: AgentTool) {
+    const description = chatDescriptions[tool.name];
+    if (!computer || !description || !ownedByComputer(tool.name)) return {};
+    const { $schema: _dialect, required, properties, ...schema } = tool.parameters as AgentTool["parameters"] & {
+      $schema?: string; required?: string[]; properties?: Record<string, unknown>;
+    };
+    const optional = tool.name === "computer_observe" ? "adapter" :
+      ["computer_act","computer_inspect"].includes(tool.name) ? "observation_id" : undefined;
+    // Native subtree scopes do not apply to browser pages. Never mutate the
+    // registry's shared declaration or remove constraints from the MCP server.
+    const fields = { ...properties };
+    if (computer.web && tool.name === "computer_observe") delete fields.scope;
+    if (computer.web && tool.name === "computer_inspect") delete fields.view;
+    return {
+      parameters: { ...schema, properties: fields,
+        ...(required ? { required: required.filter((key: string) => key !== optional) } : {}) } as AgentTool["parameters"],
+      description,
+    };
+  }
   const project = (tool: AgentTool, internal = false): AgentTool => ({
     ...tool,
+    ...(!internal && shortcut(tool)),
     ...(tool.name === "computer_session" && registry.ownerOf(tool.name) === "mcp:computer_use"
       ? { parameters: sessionParameters(tool.parameters) } : {}),
     async execute(id, raw, signal, update): Promise<AgentToolResult> {
@@ -117,8 +149,10 @@ export function chatPluginTools(_workspace: string, thread: string, registry: Pl
       const gateway = isMcpGateway ? resolveMcpInvocation(registry, raw) : undefined;
       const target = gateway?.tool ?? tool;
       const targetName = gateway?.name ?? tool.name;
-      const args = gateway?.arguments
+      const supplied = gateway?.arguments
         ?? (raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {});
+      const args = computer && !internal && !gateway && ownedByComputer(targetName)
+        ? computer.bind(targetName, supplied) : supplied;
       await gate.authorize(targetName, args, context, signal);
       signal?.throwIfAborted();
       if (!isCurrent() || registry.getTool(tool.name) !== tool) throw new Error("对话已变更，请重新打开。");
@@ -155,7 +189,10 @@ export function chatPluginTools(_workspace: string, thread: string, registry: Pl
       }
     },
   });
-  const tools = registry.listTools().map(tool => project(tool));
+  // A partial/legacy provider may not offer the normal discovery + inspection path.
+  const compact = computer && ["computer_targets", "computer_observe", "computer_inspect"].every(ownedByComputer);
+  const tools = registry.listTools().filter(tool => !compact || !ownedByComputer(tool.name) ||
+    computer.visible(tool.name)).map(tool => project(tool));
   // Only browser sessions owned by the plugin support creating a task tab.
   if ((browserMode === "managed" || browserMode === "extension") && !registry.getTool("computer_open_url")) {
     const owned = (name: string) => {
@@ -163,7 +200,11 @@ export function chatPluginTools(_workspace: string, thread: string, registry: Pl
       return tool && registry.ownerOf(name) === "mcp:computer_use" ? project(tool, true) : undefined;
     };
     const targets = owned("computer_targets"), observe = owned("computer_observe"), act = owned("computer_act");
-    if (targets && observe && act) tools.unshift(openUrlTool(targets, observe, act, chooseProfile));
+    if (targets && observe && act) {
+      const page = computer?.followPage ? tools.find(t => t.name === "computer_observe") : undefined;
+      const startup = browserMode === "extension" && computer ? undefined : targets;
+      tools.unshift(openUrlTool(startup, observe, act, chooseProfile, page));
+    }
   }
   return tools;
 }

@@ -51,7 +51,12 @@ export function classifyToolError(name: string, text: string): string {
     if (error === "BROWSER_OPERATION_TIMEOUT" || error === "BROWSER_EXTENSION_TIMEOUT" || error === "SCRIPT_TIMEOUT" || error === "NATIVE_TIMEOUT") return "执行超时";
     if (error === "WAIT_CANCELLED" || error === "BROWSER_OPERATION_CANCELLED" || error === "QUEUE_CANCELLED" || error === "SCRIPT_CANCELLED") return "操作已取消";
     if (error === "BROWSER_TAB_LOAD_PENDING" || error === "BROWSER_TRANSITION_PENDING" || error === "BROWSER_NAVIGATION_PENDING") return "页面仍在切换或加载中";
-    if (error === "STALE_OBSERVATION") return "界面状态已变化";
+    if (error === "STALE_OBSERVATION") {
+      if (details.reason === "replaced") return "已有更新的观察结果";
+      if (details.reason === "consumed") return "该观察已用于之前的操作";
+      if (details.reason === "evicted" || details.reason === "unknown") return "找不到该观察记录";
+      return "界面状态已变化";
+    }
     if (error === "STALE_SESSION") return "会话状态已变更";
     if (error === "CLOSED" || error === "NATIVE_DISCONNECTED" || error === "HELPER_MISSING") return "电脑控制服务未连接";
     if (error === "OUT_OF_SCOPE" || error === "INVALID_SCOPE" || error === "UNSUPPORTED_SCOPE") return "目标不在允许范围内";

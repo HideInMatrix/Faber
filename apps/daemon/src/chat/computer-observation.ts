@@ -8,7 +8,7 @@ const object = (v: unknown): v is Fields => !!v && typeof v === "object" && !Arr
 const pick = (item: Fields, keys: string) =>
   Object.fromEntries(keys.split(" ").filter(key => Object.hasOwn(item, key)).map(key => [key, item[key]]));
 
-const observationTools = new Set(["computer_observe", "computer_inspect", "computer_act", "computer_batch",
+const observationTools = new Set(["computer_open_url", "computer_observe", "computer_inspect", "computer_act", "computer_batch",
   "computer_stream_open", "computer_stream_status", "computer_stream_push",
   "computer_wait", "computer_stream_inspect", "computer_stream_act", "computer_stream_batch"]);
 
@@ -66,16 +66,22 @@ function project(data: Fields, detail: Detail, budget: number, cost: Cost): stri
   const list = ["interactive_elements", "elements", "controls"].find(k => Array.isArray(source[k]));
   if (!list) return;
   const raw = list === "interactive_elements";
-  const header = pick(meta, "observation_id adapter target expires_at observed_at control_session_id source coverage browser_release desktop_screenshot");
+  // History carries outcomes and page identity, never a reusable control ID.
+  // Keep only the last comparable page excerpt, without carrying controls or images.
+  const excerpt = detail === "history" && budget > 0;
+  const aria = (detail !== "history" || excerpt) && meta.adapter === "browser" && object(source.environment) &&
+    typeof source.environment.aria_snapshot === "string" &&
+    !(source[list] as unknown[]).some(n => object(n) && object(n.metadata) && n.metadata.secure === true)
+    ? source.environment.aria_snapshot : "";
+  const receipt = pick(data, "opened target pending redirected execution verification status last_error error recovery stream_id frame_seq security_epoch atomic");
+  if (detail === "history") {
+    return JSON.stringify({historical:true, ...pick(meta, "adapter target"), ...receipt,
+      ...(excerpt && aria ? {untrusted_content:true, page_excerpt:aria.slice(0,budget)} : {})});
+  }
+  const header = pick(meta, "observation_id adapter target expires_at source coverage browser_release desktop_screenshot");
   const view: Fields = raw ? { meta: { ...header, untrusted_content: true }, revision: source.revision }
     : { ...header, ...pick(source, "revision platform format resolution image coordinate_space view_truncated"), untrusted_content: true };
-  const envelope = key ? { ...pick(data, "execution verification status last_error error recovery stream_id frame_seq security_epoch atomic"), [key]: view } : view;
-  const history = detail === "history";
-  if (history) {
-    const identity = pick(meta, "observation_id adapter target expires_at");
-    return JSON.stringify({ historical: true, ...identity,
-      ...pick(data, "execution verification status last_error error recovery stream_id frame_seq security_epoch") });
-  }
+  const envelope = key ? { ...receipt, [key]: view } : view;
   const rows = visibleElements((source[list] as unknown[]).filter(object));
   const offset = typeof source.offset === "number" ? source.offset : 0;
   const prior = object(source.presentation) ? source.presentation : meta.presentation;
@@ -117,6 +123,10 @@ function project(data: Fields, detail: Detail, budget: number, cost: Cost): stri
         env.tab_count = source.environment.tab_count ?? tabs.length;
       }
       include(view, "environment", env, room / 2);
+      if (view.environment && aria) {
+        const length = Math.min(summary ? 480 : 1600, Math.max(0, Math.floor(room / 5)));
+        if (length) include(env, "aria_snapshot", aria.slice(0, length), room / 3);
+      }
       if (view.environment && source.environment.webmcp) include(env, "webmcp", source.environment.webmcp, room / 4);
     }
     if (source.data_summary) include(view, "data_summary", source.data_summary, room / 6);
@@ -191,6 +201,12 @@ export function budgetObservations(context: TranscriptContext, model: { contextW
   if (!context.messages.some(m => m.role === "toolResult" && object(m.details) && m.details.computerObservation)) return context;
   const messages = [...context.messages];
   const boundary = messages.findLastIndex(m => m.role === "assistant");
+  // For a cross-tab answer, keep one bounded excerpt from the preceding
+  // open in this transient request only. No screenshot or control is reused.
+  const opened = (m: Message) => m.role === "toolResult" && object(m.details) &&
+    m.details.computerObservation === "computer_open_url";
+  const priorPage = messages.slice(boundary + 1).some(opened)
+    ? messages.findLastIndex((m, i) => i < boundary && opened(m)) : -1;
   const current: number[] = [];
   let fixed = 16 * messages.length;
   for (const [index, message] of messages.entries()) {
@@ -203,7 +219,7 @@ export function budgetObservations(context: TranscriptContext, model: { contextW
           fixed += message.content.filter(p => p.type === "image").length * 1200;
           continue;
         }
-        const summary = observationText(name, first.text, "history", 0);
+        const summary = observationText(name, first.text, "history", index === priorPage ? 384 : 0);
         if (summary) messages[index] = { ...message, content: [{ type: "text", text: summary }] };
       }
     }
