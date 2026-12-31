@@ -1,6 +1,6 @@
 import { constants as bufferConstants } from "node:buffer";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { once } from "node:events";
+import { ChatStream } from "./chat-stream.js";
 import { isIP } from "node:net";
 
 import type { DesktopTopic } from "./desktop-events.js";
@@ -48,6 +48,7 @@ async function readRequest(request: IncomingMessage, limit: number): Promise<Des
 
 export class ControlPlaneHttpService {
   readonly #options: ControlPlaneOptions;
+  readonly #chats = new Map<string, ChatStream>();
   readonly #router: DesktopCommandRouter;
   readonly #server;
   readonly #streams = new Set<ServerResponse>();
@@ -190,25 +191,29 @@ export class ControlPlaneHttpService {
       // Uploads are JSON. Only enforce the runtime's string boundary here.
       const command = await readRequest(request, upload ? bufferConstants.MAX_STRING_LENGTH : MAX_BODY_BYTES);
       if (upload && command.method !== "chat_stream") throw new Error("Invalid chat upload");
+      if (command.method === "chat_resume") {
+        const [key, received, attempt] = command.args;
+        if (typeof key !== "string" || !this.#chats.get(key)?.resume(response, received, attempt)) {
+          writeJson(response, 409, { error: "当前对话流无法恢复，请重新打开历史对话。" });
+        }
+        return;
+      }
       if (command.method === "chat_stream" && this.#options.chat) {
-        const abort = new AbortController();
-        response.once("close", () => abort.abort());
+        const key = command.args[1];
+        if (key !== undefined && (typeof key !== "string" || !/^[a-f0-9-]{36}$/.test(key) || this.#chats.has(key))) {
+          throw new Error("Invalid chat stream ID");
+        }
         if (response.destroyed) return;
-        response.setHeader("content-type", "application/x-ndjson; charset=utf-8");
-        // Local transport liveness is independent of model progress. Approval
-        // prompts, tool calls and private thinking can all be silent on this hop.
-        const heartbeat = setInterval(() => {
-          if (!response.destroyed && !response.writableNeedDrain) response.write('{"type":"heartbeat"}\n');
-        }, 15_000);
+        const stream = new ChatStream(response);
+        if (key) this.#chats.set(key, stream);
         try {
-          await this.#options.chat.stream(command.args[0], abort.signal, async event => {
-            if (response.destroyed) return;
-            if (!response.write(JSON.stringify(event) + "\n")) {
-              await once(response, "drain", { signal: abort.signal });
-            }
-          });
-        } finally { clearInterval(heartbeat); }
-        response.end();
+          await this.#options.chat.stream(command.args[0], stream.abort.signal, event => stream.send(event));
+          stream.end();
+        } catch (error) {
+          stream.end(error);
+        } finally {
+          if (key) this.#chats.delete(key);
+        }
         return;
       }
       writeJson(response, 200, await this.#router.dispatch(command));
