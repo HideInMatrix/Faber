@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from './composables/useLocale'
 import { computed, onMounted, onBeforeUnmount, provide, ref, watch } from 'vue'
-import { Menu, Moon, Sun } from '@lucide/vue'
+import { LoaderCircle, Menu, Moon, Sun } from '@lucide/vue'
 import { useAppUpdater } from './composables/useAppUpdater'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { darkAppearance, toggleAppearance } from './composables/useAppearance'
@@ -33,8 +33,8 @@ const pageName = computed(() => ({
 
 const pillText = computed(() => {
   if (!runtimeManager.ready.value) return t('Runtime 加载中')
-  if (runtimeManager.lifecycleAction.value === 'stop') return t('Runtime 停止中…')
-  if (runtimeManager.lifecycleAction.value === 'start') return t('Runtime 启动中…')
+  if (runtimeManager.lifecycleAction.value === 'stop') return t('Runtime 停止中')
+  if (runtimeManager.lifecycleAction.value === 'start') return t('Runtime 启动中')
   if (runtimeManager.running.value) return t('Runtime 运行中')
   return t(runtimeManager.runtime.value?.exit_reason ? 'Runtime 异常' : 'Runtime 已停止')
 })
@@ -97,7 +97,14 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
           v-if="isChat"
           class="hidden items-center gap-1.5 rounded-full bg-secondary px-3 py-1 text-[12px] text-muted-foreground sm:flex"
         >
-          <span class="size-1.5 flex-none rounded-full" :class="pillDotClass" aria-hidden="true" />
+          <LoaderCircle
+            v-if="!runtimeManager.ready.value || runtimeManager.lifecycleAction.value"
+            :size="12"
+            class="flex-none animate-spin motion-reduce:animate-none"
+            :class="runtimeManager.lifecycleAction.value ? 'text-warning' : 'text-text-muted'"
+            aria-hidden="true"
+          />
+          <span v-else class="size-1.5 flex-none rounded-full" :class="pillDotClass" aria-hidden="true" />
           <span>{{ pillText }}</span>
           <span class="text-border-strong">·</span>
           <button

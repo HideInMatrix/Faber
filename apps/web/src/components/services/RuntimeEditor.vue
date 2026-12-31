@@ -6,7 +6,7 @@ import { t } from '../../composables/useLocale'
 
 import { computed, ref, watch } from 'vue'
 import { streamPrivacyActive } from '@/lib/computer-stream'
-import { Check, Copy, Eye, EyeOff, FolderOpen, Link2, LockKeyhole, RotateCcw, Trash2 } from '@lucide/vue'
+import { Check, Copy, Eye, EyeOff, FolderOpen, Link2, LoaderCircle, LockKeyhole, RotateCcw, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -29,6 +29,7 @@ const props = defineProps<{
   running: boolean
   statusLabel?: string
   statusTone?: 'success' | 'warning' | 'danger' | undefined
+  statusLoading?: boolean
   savedWorkspace: string
   copiedUrl: string
   runtimeUrl: string
@@ -101,7 +102,10 @@ function onProjectMemoryToggle(enabled: boolean) {
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <span id="runtime-url-title" class="text-sm font-medium text-foreground">{{ t('MCP 连接地址') }}</span>
-            <Badge v-if="statusLabel" :variant="statusTone ?? 'default'" :dot="Boolean(statusTone)" role="status">{{ statusLabel }}</Badge>
+            <Badge v-if="statusLabel" :variant="statusTone ?? 'default'" :dot="Boolean(statusTone) && !statusLoading" role="status">
+              <LoaderCircle v-if="statusLoading" :size="11" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              {{ statusLabel }}
+            </Badge>
           </div>
           <code class="mt-0.5 block select-all truncate font-mono text-xs text-muted-foreground">{{ runtimeUrl }}</code>
         </div>

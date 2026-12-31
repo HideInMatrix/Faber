@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download, RefreshCw } from '@lucide/vue'
+import { Download, LoaderCircle, RefreshCw } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
@@ -27,10 +27,10 @@ const badgeVariant = computed<'default' | 'success' | 'warning' | 'danger'>(() =
   return 'default'
 })
 const label = computed(() => {
-  if (checking.value) return t('检查中…')
-  if (updating.value) return t('更新中…')
+  if (checking.value) return t('检查中')
+  if (updating.value) return t('更新中')
   if (failure.value) return t('操作失败')
-  if (!status.value) return t('读取中…')
+  if (!status.value) return t('读取中')
   if (status.value.source === 'custom') return t('自定义组件')
   if (!status.value.supported) return t('不支持')
   if (status.value.updateAvailable) return t('新版本') + ' ' + status.value.latestVersion
@@ -81,7 +81,10 @@ onUnmounted(() => clearInterval(timer))
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="font-mono text-sm font-medium text-foreground">cloudflared</span>
-          <Badge :variant="badgeVariant" role="status">{{ label }}</Badge>
+          <Badge :variant="badgeVariant" role="status">
+            <LoaderCircle v-if="checking || updating || !status" :size="11" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            {{ label }}
+          </Badge>
         </div>
         <div class="mt-0.5 font-mono text-xs text-text-muted tabular-nums">{{ status?.version || '—' }}</div>
       </div>

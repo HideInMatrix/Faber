@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
-  ArrowUp, Folder, Monitor, Plug, Plus, FileUp, X,
-  RefreshCw, Square,
+  ArrowUp, Folder, LoaderCircle, Monitor, Plug, Plus, FileUp, X,
+  Square,
 } from '@lucide/vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import type { ChatAttachment, ChatModel, ChatPluginItem, ChatPluginStatus, ChatThinkingEffort } from '@micromatrix/control-plane'
@@ -49,7 +49,6 @@ const emit = defineEmits<{
   'update:thinkingEffort': [value: ChatThinkingEffort]
   'openWorkspace': []
   'openSettings': []
-  'refreshModels': []
 }>()
 
 const editor = ref<HTMLDivElement | null>(null)
@@ -394,7 +393,10 @@ defineExpose({ focus })
             :class="{ 'absolute -right-1 -top-1 rounded-full border bg-background shadow-xs': 'data' in file || ('poster' in file && file.poster) }"
             :aria-label="t('移除 {name}', { name: file.name })" @click="emit('removeFile', index)"><X :size="13" /></Button>
         </span>
-        <span v-if="readingFiles" role="status" class="text-xs text-muted-foreground">{{ t('正在读取文件…') }}</span>
+        <span v-if="readingFiles" role="status" class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <LoaderCircle :size="12" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          {{ t('正在读取文件') }}
+        </span>
       </InputGroupAddon>
       <div
         data-slot="input-group-control"
@@ -496,21 +498,9 @@ defineExpose({ focus })
             :disabled="disabled || sending"
             @click="emit('openSettings')"
           >
-            <span class="leading-none">{{ refreshingModels ? t('正在查找模型…') : t('去设置模型') }}</span>
+            <LoaderCircle v-if="refreshingModels" :size="12" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            <span class="leading-none">{{ refreshingModels ? t('正在查找模型') : t('去设置模型') }}</span>
           </button>
-
-          <Button
-            type="button"
-            variant="subtle"
-            size="icon"
-            class="size-8 rounded-[9px]"
-            :disabled="disabled || sending || refreshingModels"
-            :title="t('刷新模型')"
-            :aria-label="t('刷新模型')"
-            @click="emit('refreshModels')"
-          >
-            <RefreshCw :size="13" :class="{ 'animate-spin': refreshingModels }" />
-          </Button>
 
           <InputGroupButton
             type="button"

@@ -120,10 +120,34 @@ function closeMobile() {
   mobileOpen.value = false
 }
 
-function handleNewChat() {
-  if (!busy.value) newThread()
+async function focusComposer() {
+  await nextTick()
+  document.querySelector<HTMLElement>('[data-slot="input-group-control"][contenteditable="true"]')?.focus()
+}
+
+async function handleNewChat() {
+  if (busy.value) {
+    toast.info(t('当前正在回复，请先停止或等待完成后再新建任务'))
+    return
+  }
+  projectCollapsed.value = false
+  newThread()
   closeMobile()
-  if (route.name !== 'chat') void router.push({ name: 'chat' })
+  if (route.name !== 'chat') await router.push({ name: 'chat' })
+  await focusComposer()
+}
+
+async function handleNewProjectTask() {
+  if (busy.value) {
+    toast.info(t('当前正在回复，请先停止或等待完成后再新建任务'))
+    return
+  }
+  projectCollapsed.value = false
+  newThread()
+  closeMobile()
+  if (route.name !== 'chat') await router.push({ name: 'chat' })
+  await focusComposer()
+  toast.success(t('已在 {name} 中新建任务', { name: projectName.value }))
 }
 
 async function handleOpenThread(item: ChatThread) {
@@ -276,18 +300,13 @@ function toggleLanguage() {
           ref="searchInput"
           v-model="searchQuery"
           type="search"
-          :placeholder="t('搜索历史对话...')"
-          :aria-label="t('搜索历史对话...')"
+          :placeholder="t('搜索历史对话')"
+          :aria-label="t('搜索历史对话')"
           class="h-7 w-full rounded-[9px] border border-border bg-secondary px-2.5 text-xs text-foreground transition-colors placeholder:text-text-muted focus:border-border-strong focus:bg-card focus:outline-none"
         />
       </div>
 
       <div class="flex-1 overflow-y-auto px-0.5">
-        <div class="mb-1 flex items-center justify-between px-2">
-          <span class="text-[11px] font-medium text-text-muted">{{ t('项目任务 · Work') }}</span>
-          <span class="text-[11px] text-text-muted">{{ t('1 个项目') }}</span>
-        </div>
-
         <!-- Workspace project group -->
         <div class="mb-1.5">
           <div
@@ -308,7 +327,7 @@ function toggleLanguage() {
               class="hidden size-5 flex-none items-center justify-center rounded-md bg-[var(--subtle-surface-bg)] text-muted-foreground hover:bg-[var(--subtle-surface-hover)] hover:text-foreground group-hover:flex"
               :title="t('在 {name} 中新建任务', { name: projectName })"
               :aria-label="t('在 {name} 中新建任务', { name: projectName })"
-              @click.stop="handleNewChat"
+              @click.stop="handleNewProjectTask"
             >
               <Plus :size="12" aria-hidden="true" />
             </button>
@@ -363,15 +382,6 @@ function toggleLanguage() {
               {{ t(searchQuery.trim() ? '无匹配任务' : '暂无历史对话') }}
             </div>
           </div>
-        </div>
-
-        <!-- Disabled normal chat section -->
-        <div class="mt-3 border-t border-border pt-2.5">
-          <div class="flex items-center justify-between px-2 pb-1">
-            <span class="text-[11px] font-medium text-text-muted">{{ t('普通对话') }}</span>
-            <span class="rounded bg-secondary px-1.5 py-0.5 text-[10px] leading-none text-text-muted">{{ t('暂未开放') }}</span>
-          </div>
-          <div class="px-2 text-[11.5px] text-text-muted opacity-80">{{ t('开放后将直接平铺存放') }}</div>
         </div>
       </div>
     </div>

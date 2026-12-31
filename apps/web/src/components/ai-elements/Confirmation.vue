@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle, DialogDescription } from 'reka-ui'
-import { Terminal } from '@lucide/vue'
+import { LoaderCircle, Terminal } from '@lucide/vue'
 import { toolLabel } from './toolLabel'
 import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block'
 import { Button } from '@/components/ui/button'
@@ -54,7 +54,10 @@ defineEmits<{ decide: [id: string, decision: 'deny' | 'once' | 'session'] }>()
           <p v-if="failure" role="alert" class="mt-2.5 text-xs text-danger">{{ failure }}</p>
 
           <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
-            <span class="mr-auto text-[11px] text-text-muted" role="status">{{ t(busy ? '正在提交审批…' : '等待批准') }}</span>
+            <span class="mr-auto inline-flex items-center gap-1.5 text-[11px] text-text-muted" role="status">
+              <LoaderCircle v-if="busy" :size="12" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              {{ t(busy ? '正在提交审批' : '等待批准') }}
+            </span>
             <Button variant="destructive" size="sm" :disabled="busy" @click="$emit('decide', request.request_id, 'deny')">{{ t('拒绝') }}</Button>
             <Button
               v-if="request.can_grant_session"

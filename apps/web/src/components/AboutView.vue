@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Disclosure from '@/components/ui/workbench/Disclosure.vue'
-import { RefreshCw, Download, Save, RotateCcw } from '@lucide/vue'
+import { RefreshCw, Download, Save, RotateCcw, LoaderCircle } from '@lucide/vue'
 import { dateLocale, t } from '../composables/useLocale'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -44,7 +44,7 @@ defineEmits<{ check: []; install: []; restart: []; savePrefix: [] }>()
             @click="$emit('check')"
           >
             <RefreshCw :size="13" :class="{ 'animate-spin': update.phase === 'checking' }" aria-hidden="true" />
-            {{ update.phase === 'checking' ? t('检查中…') : t('检查') }}
+            {{ update.phase === 'checking' ? t('检查中') : t('检查') }}
           </Button>
           <Button
             v-if="update.version && ['available', 'error'].includes(update.phase)"
@@ -66,7 +66,10 @@ defineEmits<{ check: []; install: []; restart: []; savePrefix: [] }>()
           <span class="text-text-muted">{{ t('上次检查') }}</span>
           <span class="font-mono tabular-nums">{{ new Date(update.lastCheckedAt).toLocaleString(dateLocale) }}</span>
         </div>
-        <p v-if="update.phase === 'checking'" class="text-muted-foreground">{{ t('正在检查更新…') }}</p>
+        <p v-if="update.phase === 'checking'" class="flex items-center gap-1.5 text-muted-foreground">
+          <LoaderCircle :size="13" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          {{ t('正在检查更新') }}
+        </p>
         <div v-if="update.phase === 'downloading'" class="space-y-1.5">
           <div class="flex items-center justify-between text-muted-foreground">
             <span>{{ t('正在下载并验证签名：') }}</span>
@@ -76,7 +79,10 @@ defineEmits<{ check: []; install: []; restart: []; savePrefix: [] }>()
             <div class="h-full rounded-full bg-primary transition-all" :style="{ width: `${progress}%` }" />
           </div>
         </div>
-        <p v-if="update.phase === 'installing'" class="text-muted-foreground">{{ t('正在停止 Runtime / Tunnel 并安装更新…') }}</p>
+        <p v-if="update.phase === 'installing'" class="flex items-center gap-1.5 text-muted-foreground">
+          <LoaderCircle :size="13" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          {{ t('正在停止 Runtime / Tunnel 并安装更新') }}
+        </p>
         <p v-if="update.phase === 'installed'" class="text-success">{{ t('更新已安装，重启应用后生效。') }}</p>
         <p v-if="update.error" role="alert" class="whitespace-pre-wrap text-danger [overflow-wrap:anywhere]">{{ t('更新失败：') }}{{ update.error }}</p>
         <div v-if="update.notes" class="rounded-xl bg-secondary px-3.5 py-1.5">

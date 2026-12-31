@@ -7,7 +7,7 @@ import { toast } from 'vue-sonner'
 import SideDrawer from '@/components/ui/drawer/SideDrawer.vue'
 import { Button } from '@/components/ui/button'
 import {
-  Activity, Braces, KeyRound, List, ListPlus, LogIn, Plug, Plus, RefreshCw, Save,
+  Activity, Braces, KeyRound, List, ListPlus, LoaderCircle, LogIn, Plug, Plus, RefreshCw, Save,
   Server, Settings2, SlidersHorizontal, SquareTerminal, Trash2, Wrench, X,
 } from '@lucide/vue'
 import { FormField, FormGrid } from '@/components/ui/form'
@@ -152,7 +152,10 @@ onUnmounted(() => { disposed = true; if (draftLogin && !saved) void desktopApi.c
 
 <template>
   <SideDrawer :title="t(initial ? '编辑 MCP 服务' : '添加 MCP 服务')" :busy="busy" @close="emit('cancel')">
-    <p v-if="loading" class="mb-3 text-xs text-muted-foreground">{{ t('正在读取已保存的配置…') }}</p>
+    <p v-if="loading" class="mb-3 flex items-center gap-1.5 text-xs text-muted-foreground">
+      <LoaderCircle :size="12" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+      {{ t('正在读取已保存的配置') }}
+    </p>
     <div v-if="loadError" class="mb-3 flex items-center justify-between gap-3 text-xs"><p role="alert" class="min-w-0 break-words text-destructive">{{ loadError }}</p><Button size="sm" variant="outline" @click="load" :aria-label="t('重新加载配置')"><RefreshCw :size="15" aria-hidden="true" />{{ t('重载') }}</Button></div>
     <fieldset :disabled="locked || busy || loading || Boolean(loadError)" class="min-w-0 disabled:opacity-60">
       <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold"><Server :size="16" aria-hidden="true" />{{ t('基本信息') }}</h3>

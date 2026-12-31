@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ExternalLink, RefreshCw } from '@lucide/vue'
+import { ExternalLink, LoaderCircle, RefreshCw } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
@@ -17,7 +17,7 @@ const badgeVariant = computed<'default' | 'success' | 'warning' | 'danger'>(() =
   if (status.value?.ready || status.value?.installed) return 'success'
   return 'default'
 })
-const label = computed(() => !status.value ? t('读取中…') : !status.value.installed ? t('未安装') : status.value.ready ? t('已连接') : t('已检测到'))
+const label = computed(() => !status.value ? t('读取中') : !status.value.installed ? t('未安装') : status.value.ready ? t('已连接') : t('已检测到'))
 const hint = computed(() => status.value?.installed ? t('通过系统客户端更新 Tailscale') : t('安装并登录 Tailscale'))
 let timer: ReturnType<typeof setInterval> | undefined
 
@@ -42,7 +42,10 @@ onUnmounted(() => clearInterval(timer))
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="font-mono text-sm font-medium text-foreground">tailscale</span>
-          <Badge :variant="badgeVariant" role="status">{{ label }}</Badge>
+          <Badge :variant="badgeVariant" role="status">
+            <LoaderCircle v-if="!status" :size="11" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            {{ label }}
+          </Badge>
         </div>
         <div class="mt-0.5 truncate font-mono text-xs text-text-muted tabular-nums">{{ status?.version || t('系统客户端') }}</div>
       </div>

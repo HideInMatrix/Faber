@@ -84,8 +84,8 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
         <input
           v-model="searchQuery"
           type="search"
-          :placeholder="t('搜索日志...')"
-          :aria-label="t('搜索日志...')"
+          :placeholder="t('搜索日志')"
+          :aria-label="t('搜索日志')"
           class="h-8 w-48 rounded-[10px] border border-border bg-secondary px-3 text-xs text-foreground transition-colors placeholder:text-text-muted focus:border-border-strong focus:bg-card focus:outline-none"
         />
         <Button

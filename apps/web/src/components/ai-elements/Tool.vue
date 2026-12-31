@@ -10,7 +10,7 @@ import Trace from './Trace.vue'
 import Terminal from './Terminal.vue'
 
 const props = defineProps<{ item: ChatToolActivity }>()
-const states = { running: '执行中…', complete: '已完成', error: '执行失败', stopped: '已停止' }
+const states = { running: '执行中', complete: '已完成', error: '执行失败', stopped: '已停止' }
 const approvals = { reviewing: 'AI 审核中', queued: '等待批准', allowed: '已批准', denied: '已拒绝', cancelled: '审批已取消', timed_out: '审批超时', stopped: '审批已停止' }
 const last = computed(() => props.item.approvals.at(-1))
 const status = computed(() => {

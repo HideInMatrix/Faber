@@ -3,7 +3,7 @@ import { t } from '../composables/useLocale'
 import RuntimeEditor from './services/RuntimeEditor.vue'
 import { useRuntimeManager } from '../composables/useRuntimeManager'
 import { computed } from 'vue'
-import { RefreshCw } from '@lucide/vue'
+import { LoaderCircle, RefreshCw } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 
@@ -15,8 +15,8 @@ const runtimeTone = computed(() => {
 })
 const runtimeLabel = computed(() => {
   if (!manager.ready.value) return t('加载中')
-  if (manager.lifecycleAction.value === 'stop') return t('停止中…')
-  if (manager.lifecycleAction.value === 'start') return t('启动中…')
+  if (manager.lifecycleAction.value === 'stop') return t('停止中')
+  if (manager.lifecycleAction.value === 'start') return t('启动中')
   if (manager.running.value) return t(manager.runtime.value?.network_warning ? '运行中 · 公网异常' : '运行中')
   return t(manager.runtime.value?.exit_reason ? '异常' : '已停止')
 })
@@ -53,7 +53,10 @@ const runtimeLabel = computed(() => {
         <p>{{ t("Runtime 与 Tunnel 尚未启动。") }}</p>
         <Button variant="secondary" size="sm" @click="manager.initialize" :aria-label="t('重新加载配置')"><RefreshCw :size="14" aria-hidden="true" />{{ t('重载') }}</Button>
       </template>
-      <span v-else>{{ manager.initializing.value ? t("正在加载配置（不会启动 Runtime）…") : t("等待本地控制服务…") }}</span>
+      <span v-else class="inline-flex items-center gap-1.5">
+        <LoaderCircle :size="14" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        {{ manager.initializing.value ? t("正在加载配置（不会启动 Runtime）") : t("等待本地控制服务") }}
+      </span>
     </Card>
 
     <RuntimeEditor
@@ -64,6 +67,7 @@ const runtimeLabel = computed(() => {
       :running="manager.running.value"
       :status-label="runtimeLabel"
       :status-tone="runtimeTone"
+      :status-loading="!manager.ready.value || Boolean(manager.lifecycleAction.value)"
       :saved-workspace="manager.runtime.value?.workspace ?? ''"
       :copied-url="manager.copiedUrl.value"
       :runtime-url="manager.runtimeUrl.value"

@@ -24,7 +24,7 @@ function session(selected = '', id: string = crypto.randomUUID()) {
   return reactive({
     id, selected, thinkingEffort: 'default' as ChatThinkingEffort,
     turns: [] as ChatTurn[], draft: '', attachments: [] as ChatAttachment[], queued: [] as FollowUp[],
-    sending: false, stopping: false, readingFiles: false, error: '', choosingProfile: false,
+    sending: false, stopping: false, sendAfterStop: false, readingFiles: false, error: '', choosingProfile: false,
     browserChoice: null as Extract<ChatEvent, { type: 'browser_profiles' }> | null,
   })
 }
@@ -59,6 +59,7 @@ const thread = computed(() => current.value.id)
 const turns = computed(() => current.value.turns)
 const draft = computed({ get: () => current.value.draft, set: value => { current.value.draft = value } })
 const queued = computed(() => current.value.queued)
+const sendAfterStop = computed(() => current.value.sendAfterStop)
 const attachments = computed(() => current.value.attachments)
 const originals = new WeakMap<ChatAttachment, string>()
 const readingFiles = computed(() => current.value.readingFiles)
@@ -277,9 +278,42 @@ async function remove(id: string) {
 async function stop() {
   const state = current.value
   if (!state.sending || state.stopping) return
+  state.sendAfterStop = false
   state.stopping = true
   try { await chatApi.stop(state.id) }
   catch (e) { state.stopping = false; toast.error(t(message(e))) }
+}
+
+function removeQueued(index: number) {
+  const state = current.value
+  if (index < 0 || index >= state.queued.length) return
+  state.queued.splice(index, 1)
+  if (index === 0) state.sendAfterStop = false
+}
+
+async function sendQueuedNow(index: number) {
+  const state = current.value
+  if (index < 0 || index >= state.queued.length || deleting.has(state.id) || !workspace.value) return
+  if (!models.value.some(m => key(m) === state.selected)) return
+  if (!state.sending) {
+    const [item] = state.queued.splice(index, 1)
+    if (item) await generate(state, item, false)
+    return
+  }
+  if (index > 0) {
+    const [item] = state.queued.splice(index, 1)
+    if (item) state.queued.unshift(item)
+  }
+  state.sendAfterStop = true
+  if (!state.stopping) {
+    state.stopping = true
+    try { await chatApi.stop(state.id) }
+    catch (e) {
+      state.stopping = false
+      state.sendAfterStop = false
+      toast.error(t(message(e)))
+    }
+  }
 }
 
 async function send(retry = false) {
@@ -404,10 +438,12 @@ async function generate(state: Session, { prompt, files }: FollowUp, retry: bool
       try { await list() } catch (e) { state.error = message(e) }
       void refreshPluginStatus()
     }
-    const advance = !state.stopping && !state.error
-      && (turn.status === 'complete' || turn.status === 'length')
+    const shouldSendAfterStop = state.sendAfterStop && !state.error && state.queued.length > 0
+    const advance = (!state.stopping && !state.error
+      && (turn.status === 'complete' || turn.status === 'length')) || shouldSendAfterStop
     state.sending = false
     state.stopping = false
+    state.sendAfterStop = false
     if (active.get(state.id) === state) {
       active.delete(state.id)
       if (advance) void advanceQueue(state)
@@ -425,7 +461,10 @@ export function useChat() {
     turns,
     draft,
     queued,
+    sendAfterStop,
     sendNext,
+    sendQueuedNow,
+    removeQueued,
     inputDisabled,
     attachments,
     addFiles,

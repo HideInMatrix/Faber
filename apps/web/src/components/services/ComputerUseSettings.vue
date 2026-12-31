@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Select } from '@/components/ui/select'
 import {
-  Check, ChevronDown, ChevronUp, ExternalLink, Globe, LockKeyhole,
+  Check, ChevronDown, ChevronUp, ExternalLink, Globe, LoaderCircle, LockKeyhole,
   Power, Puzzle, RefreshCw, Save, ShieldCheck, SlidersHorizontal,
 } from '@lucide/vue'
 import { t } from '../../composables/useLocale'
@@ -74,7 +74,7 @@ const browserBadgeLabel = computed(() => {
 })
 
 const summarySubtext = computed(() => {
-  if (!status.value) return loadingError.value || t('正在读取配置…')
+  if (!status.value) return loadingError.value || t('正在读取配置')
   if (!status.value.enabled) return t('已停用 · 启用后可配置系统权限与浏览器连接')
   if (status.value.mode === 'browser-only') return t('仅允许读写网页，通过浏览器通道操作页面')
   if (needsMacAccess.value) return t('系统权限待授权 · 点击展开完成 macOS 权限与浏览器配置')
@@ -235,7 +235,10 @@ defineExpose({ refresh: () => action(refresh) })
       class="space-y-5 border-t border-border bg-sidebar px-6 py-5"
       :aria-label="t('内置 Computer Use')"
     >
-      <p v-if="!status" class="text-xs text-muted-foreground">{{ loadingError || t("正在读取配置…") }}</p>
+      <p v-if="!status" class="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <LoaderCircle v-if="!loadingError" :size="12" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        {{ loadingError || t("正在读取配置") }}
+      </p>
       <p v-else-if="!status.supported || !status.available || status.conflict" role="alert" class="text-xs text-danger">
         {{ status.conflict ? t("computer_use ID 已被占用，请先为外部 MCP 改名。") : t("原生 helper 缺失或系统不支持，请安装完整的桌面包。") }}
       </p>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { LoaderCircle } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -23,7 +24,7 @@ const badgeVariant = computed<'default' | 'success' | 'warning' | 'danger'>(() =
   if (status.value?.installed) return 'success'
   return 'default'
 })
-const label = computed(() => busy.value ? t('更新中…') : !status.value ? t('读取中…') : !status.value.supported ? t('不支持') : status.value.installed ? t('已安装') : t('未安装'))
+const label = computed(() => busy.value ? t('更新中') : !status.value ? t('读取中') : !status.value.supported ? t('不支持') : status.value.installed ? t('已安装') : t('未安装'))
 const action = computed(() => status.value?.installed ? t('更新 {name}', { name: props.component }) : t('从官网下载 {name}', { name: props.component }))
 const hint = computed(() => status.value?.runtimeBusy ? t('停止 Runtime 后更新') : action.value)
 let timer: ReturnType<typeof setInterval> | undefined
@@ -56,7 +57,10 @@ onUnmounted(() => clearInterval(timer))
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="font-mono text-sm font-medium text-foreground">{{ component }}</span>
-          <Badge :variant="badgeVariant" role="status">{{ label }}</Badge>
+          <Badge :variant="badgeVariant" role="status">
+            <LoaderCircle v-if="busy || !status" :size="11" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            {{ label }}
+          </Badge>
         </div>
         <div class="mt-0.5 font-mono text-xs text-text-muted tabular-nums">{{ status?.version || '—' }}</div>
       </div>

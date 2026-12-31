@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { Eye, EyeOff, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/vue'
+import { Eye, EyeOff, LoaderCircle, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/vue'
 import type { ChatProviderKind, ChatProviderSaveInput, ChatProviderView, SecretUpdate } from '@micromatrix/control-plane'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
@@ -259,7 +259,8 @@ onMounted(refresh)
 
           <div class="flex items-center gap-1.5" @click.stop>
             <Button size="sm" variant="secondary" :disabled="Boolean(testingId) || busy" @click="quickTest(item)">
-              {{ testingId === item.id ? t('测试中…') : t('测试') }}
+              <LoaderCircle v-if="testingId === item.id" :size="12" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              {{ testingId === item.id ? t('测试中') : t('测试') }}
             </Button>
             <Button size="icon" variant="subtle" class="size-8" :aria-label="t('编辑')" :title="t('编辑')" :disabled="busy" @click="startEdit(item)">
               <Pencil :size="14" />
@@ -399,10 +400,12 @@ onMounted(refresh)
       <template #footer>
         <Button variant="subtle" size="sm" :disabled="saving || testing" @click="drawerOpen = false">{{ t('取消') }}</Button>
         <Button variant="secondary" size="sm" :disabled="saving || testing" @click="runTest">
-          {{ testing ? t('测试中…') : t('测试连接') }}
+          <LoaderCircle v-if="testing" :size="12" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          {{ testing ? t('测试中') : t('测试连接') }}
         </Button>
         <Button size="sm" :disabled="saving || testing" @click="save">
-          {{ saving ? t('保存中…') : t('保存') }}
+          <LoaderCircle v-if="saving" :size="12" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          {{ saving ? t('保存中') : t('保存') }}
         </Button>
       </template>
     </SideDrawer>

@@ -2,8 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  Clock3, Code2, Copy, FolderOpen, GraduationCap, Lightbulb,
-  Paperclip, PenLine, Play, Plug, RotateCcw, X,
+  ArrowUp, Clock3, Code2, Copy, FolderOpen, GraduationCap, Lightbulb,
+  LoaderCircle, Paperclip, PenLine, Play, Plug, RotateCcw, X,
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { Item, ItemActions, ItemContent, ItemTitle } from '@/components/ui/item'
@@ -28,8 +28,8 @@ const {
   workspace, thread, turns, draft, selected, thinkingEffort, allowedEfforts, options, model,
   browserChoice, choosingProfile, chooseBrowserProfile,
   pluginStatus, busy, sending, stopping, refreshing, error, modelError,
-  load, refreshModels, refreshPluginStatus,
-  queued, sendNext, inputDisabled, attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, stop,
+  load, refreshPluginStatus,
+  queued, sendAfterStop, sendNext, sendQueuedNow, removeQueued, deleting, inputDisabled, attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, stop,
 } = useChat()
 
 const mentionLabels = computed(() => new Map(
@@ -148,10 +148,33 @@ onBeforeUnmount(() => {
             <span v-if="item.files.length" class="flex items-center gap-1 text-muted-foreground" :title="item.files.map(file => file.name).join(', ')">
               <Paperclip :size="13" />{{ item.files.length }}
             </span>
-            <Button v-if="!sending && index === 0" size="sm" variant="ghost" :disabled="busy || !model" @click="sendNext">
+            <Button
+              v-if="sending"
+              size="sm"
+              variant="outline"
+              class="h-6 shrink-0 rounded-md px-2 text-[11px]"
+              :disabled="deleting.has(thread) || !model || (stopping && sendAfterStop && index === 0)"
+              :title="t('中断当前生成并立即发送此消息')"
+              @click="sendQueuedNow(index)"
+            >
+              <LoaderCircle v-if="stopping && sendAfterStop && index === 0" :size="12" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              <ArrowUp v-else :size="12" aria-hidden="true" />
+              {{ stopping && sendAfterStop && index === 0 ? t('即将发送') : t('立即发送') }}
+            </Button>
+            <Button v-else-if="index === 0" size="sm" variant="ghost" :disabled="busy || !model" @click="sendNext">
               <Play :size="14" />{{ t('继续发送') }}
             </Button>
-            <Button variant="ghost" size="icon" class="size-6 shrink-0" :aria-label="t('移除待发送消息')" @click="queued.splice(index, 1)">
+            <Button
+              v-else
+              size="sm"
+              variant="outline"
+              class="h-6 shrink-0 rounded-md px-2 text-[11px]"
+              :disabled="deleting.has(thread) || !model"
+              @click="sendQueuedNow(index)"
+            >
+              <ArrowUp :size="12" aria-hidden="true" />{{ t('立即发送') }}
+            </Button>
+            <Button variant="ghost" size="icon" class="size-6 shrink-0" :aria-label="t('移除待发送消息')" @click="removeQueued(index)">
               <X :size="14" />
             </Button>
           </div>
@@ -182,7 +205,6 @@ onBeforeUnmount(() => {
           @stop="stop"
           @open-workspace="directory = workspace; workspaceVisible = true"
           @open-settings="router?.push({ name: 'settings' })"
-          @refresh-models="refreshModels"
         />
       </div>
 
@@ -273,10 +295,33 @@ onBeforeUnmount(() => {
             <span v-if="item.files.length" class="flex items-center gap-1 text-muted-foreground" :title="item.files.map(file => file.name).join(', ')">
               <Paperclip :size="13" />{{ item.files.length }}
             </span>
-            <Button v-if="!sending && index === 0" size="sm" variant="ghost" :disabled="busy || !model" @click="sendNext">
+            <Button
+              v-if="sending"
+              size="sm"
+              variant="outline"
+              class="h-6 shrink-0 rounded-md px-2 text-[11px]"
+              :disabled="deleting.has(thread) || !model || (stopping && sendAfterStop && index === 0)"
+              :title="t('中断当前生成并立即发送此消息')"
+              @click="sendQueuedNow(index)"
+            >
+              <LoaderCircle v-if="stopping && sendAfterStop && index === 0" :size="12" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              <ArrowUp v-else :size="12" aria-hidden="true" />
+              {{ stopping && sendAfterStop && index === 0 ? t('即将发送') : t('立即发送') }}
+            </Button>
+            <Button v-else-if="index === 0" size="sm" variant="ghost" :disabled="busy || !model" @click="sendNext">
               <Play :size="14" />{{ t('继续发送') }}
             </Button>
-            <Button variant="ghost" size="icon" class="size-6 shrink-0" :aria-label="t('移除待发送消息')" @click="queued.splice(index, 1)">
+            <Button
+              v-else
+              size="sm"
+              variant="outline"
+              class="h-6 shrink-0 rounded-md px-2 text-[11px]"
+              :disabled="deleting.has(thread) || !model"
+              @click="sendQueuedNow(index)"
+            >
+              <ArrowUp :size="12" aria-hidden="true" />{{ t('立即发送') }}
+            </Button>
+            <Button variant="ghost" size="icon" class="size-6 shrink-0" :aria-label="t('移除待发送消息')" @click="removeQueued(index)">
               <X :size="14" />
             </Button>
           </div>
@@ -307,7 +352,6 @@ onBeforeUnmount(() => {
           @stop="stop"
           @open-workspace="directory = workspace; workspaceVisible = true"
           @open-settings="router?.push({ name: 'settings' })"
-          @refresh-models="refreshModels"
         />
       </footer>
     </template>
@@ -330,6 +374,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 :deep(.chat-markdown) { line-height: 1.75; font-size: 14.5px; color: oklch(var(--foreground)); }
+:deep(.chat-markdown > :first-child) { margin-top: 0; }
+:deep(.chat-markdown > :last-child) { margin-bottom: 0; }
 :deep(.chat-markdown p) { margin: 0.6em 0; }
 :deep(.chat-markdown pre:not([data-slot])), :deep(.chat-markdown blockquote) { margin: 0.75em 0; }
 :deep(.chat-markdown :is(h3,h4,h5,h6)) { font-family: var(--font-serif); font-weight: 500; font-size: 1.1em; margin: 1em 0 0.45em; }
