@@ -63,7 +63,7 @@ export class McpAuthStore {
   #logins = new Map<string, Login>();
   #preparing = new Map<string, AbortController>();
   #disposed = false;
-  constructor(readonly path: string, private remember: boolean) {
+  constructor(readonly path: string, private remember: boolean, private readonly changed?: () => void) {
     if (remember) {
       let migratedOAuth = false;
       try {
@@ -320,7 +320,7 @@ export class McpAuthStore {
       exchanging = true;
       void auth(provider, { serverUrl: config.url, authorizationCode: url.searchParams.get("code")!, fetchFn: fetchLogin }).then(result => {
         if (result !== "AUTHORIZED") throw new Error("OAuth exchange incomplete");
-        login.status = "authorized"; login.message = ""; delete login.previous; response.end("授权完成，可以关闭此页面并返回 Faber。");
+        login.status = "authorized"; this.changed?.(); login.message = ""; delete login.previous; response.end("授权完成，可以关闭此页面并返回 Faber。");
       }).catch(error => { const message=oauthFailure(error,"Token 交换",[...this.#secrets(config),url.searchParams.get("code") ?? ""]).message; const pending=login.status === "pending"; this.cancel(config.id, false); if (pending) { login.status = "failed"; login.message = message; } response.writeHead(400).end(message); })
         .finally(() => { clearTimeout(login.timer); server.close(); });
     });
@@ -335,7 +335,7 @@ export class McpAuthStore {
     const redirect = callback.href;
     const previous = matchesIdentity(config, this.#record(config).oauth) ? this.#record(config).oauth : undefined;
     const login: Login = { abort, ...(previous ? { previous } : {}), key: key(config), identity: identityKey(config), state, server, status: "pending", message: "", timer: setTimeout(() => this.cancel(config.id), 180_000) };
-    login.timer.unref(); this.#logins.set(config.id, login);
+    login.timer.unref(); this.#logins.set(config.id, login); this.changed?.();
     // Reauthorize the same URL identity. Keep old successful credentials until
     // login succeeds, so closing a browser doesn't log out.
     let authorizationUrl = "";
@@ -365,6 +365,7 @@ export class McpAuthStore {
     login.abort.abort(new DOMException("OAuth cancelled","AbortError"));
     clearTimeout(login.timer); login.server.close(); if (disconnect) login.server.closeAllConnections();
     if (login.status === "pending") {
+      this.changed?.();
       const record = this.#records[login.key];
       if (record) {
         const candidate = { values: record.values, ...(login.previous ? { oauth: login.previous } : {}) };

@@ -28,7 +28,7 @@ export class ComputerVideo {
   #jpeg: string | undefined;
   #waiters = new Set<() => void>();
 
-  constructor(create: () => DisplayCapture, readonly enabled: () => boolean) {
+  constructor(create: () => DisplayCapture, readonly enabled: () => boolean, readonly changed: () => void = () => {}) {
     try {
       this.#capture = create();
       void this.#read(this.#capture);
@@ -56,6 +56,7 @@ export class ComputerVideo {
   }
 
   #notify() {
+    this.changed();
     for (const done of this.#waiters) done();
   }
 

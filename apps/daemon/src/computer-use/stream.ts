@@ -78,7 +78,7 @@ class LiveStream {
 
   constructor(readonly upstream: Call, options: OpenOptions, source: "local" | "agent",
     discover: (scope: string, signal: AbortSignal) => Promise<ComputerStreamTarget>,
-    readonly onEnd: (reason: "emergency_stopped" | "scope_invalidated" | "closed") => void) {
+    readonly onEnd: (reason: "emergency_stopped" | "scope_invalidated" | "closed") => void, readonly changed: () => void) {
     this.view = { id: randomUUID(), target: { scope: options.scope, label: "" }, source,
       state: "connecting", fps: options.max_fps, quality: options.jpeg_quality };
     this.#opening = this.#connect(options, discover);
@@ -134,6 +134,7 @@ class LiveStream {
   }
 
   #sync() {
+    this.changed();
     const session = this.session!;
     this.view.state = session.state;
     if (!["ready", "confirm_required"].includes(session.state)) this.#clearFrame();
@@ -237,6 +238,7 @@ class LiveStream {
 
   close(error?: string): Promise<void> {
     if (this.#closing) return this.#closing;
+    this.changed();
     if (this.active) this.view.state = "closed";
     if (error) this.view.error = error;
     this.#clearFrame();
@@ -266,11 +268,13 @@ export class ComputerStreamHost {
   #browserRoute = false;
   #lifetime = new AbortController();
   constructor(readonly upstream: Call, readonly enabled: () => boolean, readonly onRevoke: () => void = () => {},
-    readonly mode: ComputerUseMode = "full", readonly createCapture?: () => DisplayCapture) {}
+    readonly mode: ComputerUseMode = "full", readonly createCapture?: () => DisplayCapture,
+    readonly changed: () => void = () => {}) {}
 
   stopVideo() {
     const video = this.#video;
     this.#video = undefined;
+    if (video) this.changed();
     if (video) this.#videoClosing = video.close();
     return this.#videoClosing;
   }
@@ -288,7 +292,8 @@ export class ComputerStreamHost {
     if (this.#video || this.#current?.active || this.mode !== "full" || !this.createCapture || !this.enabled()) return;
     this.#clearPreview();
     this.#desktopControl = undefined;
-    this.#video = new ComputerVideo(this.createCapture, this.enabled);
+    this.#video = new ComputerVideo(this.createCapture, this.enabled, this.changed);
+    this.changed();
   }
 
   #abortInFlight() {
@@ -306,6 +311,7 @@ export class ComputerStreamHost {
 
   async #endDesktopSession(strict = false): Promise<void> {
     const hadControl = !!this.#desktopControl;
+    if (hadControl) this.changed();
     this.#desktopControl = undefined;
     if (!strict && !hadControl) return;
     try {
@@ -323,6 +329,7 @@ export class ComputerStreamHost {
   }
 
   #clearPreview() {
+    this.changed();
     this.#previewRevision++;
     this.#previewSession = undefined;
     this.#preview = undefined;
@@ -346,6 +353,7 @@ export class ComputerStreamHost {
     // Non-visual browser/file calls alone should not pop up an empty player.
     if (!jpeg && !desktop && !previous) return;
 
+    this.changed();
     const id = previous?.id ?? this.#desktopControl?.id ?? randomUUID();
     const target = scope ? { scope, label: "" } : previous?.target ?? { scope: "", label: "" };
     if (desktop && session) {
@@ -566,8 +574,10 @@ export class ComputerStreamHost {
       if (source !== "agent") return;
       if (reason === "emergency_stopped" || reason === "closed" || reason === "scope_invalidated") this.#revoke();
       void this.#endDesktopSession();
-    });
+    }, this.changed);
+    this.changed();
     await stream.ready(signal);
+    this.changed();
     // The input stream now supplies its own live video and confirmation UI.
     // Keep the monitor running until the first authenticated frame is ready.
     void this.stopVideo();

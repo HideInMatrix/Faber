@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import { ChevronUp, CircleAlert, GripHorizontal, LockKeyhole, MonitorPlay, Play, ShieldCheck, Square } from '@lucide/vue'
 import type { ComputerStreamCommand, ComputerStreamView } from '@micromatrix/control-plane'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { desktopApi } from '@/api/desktop'
+import { desktopApi, onDesktopEvent, subscribeFrames } from '@/api/desktop'
 import { t } from '@/composables/useLocale'
 import { useStreamPanelGeometry } from '@/composables/useStreamPanelGeometry'
 import { streamMessage, streamPrivacyActive, targetName } from '@/lib/computer-stream'
@@ -65,8 +65,9 @@ watchEffect(() => {
     target.scope.startsWith('display:') || /faber/i.test(target.label))
 })
 
-let timer = 0
-let request: AbortController | undefined
+const visible = ref(!document.hidden)
+let unsubscribe: () => void
+let unsubscribeOffline: () => void
 let disposed = false
 let decodeToken = 0
 let renderedFrameKey = ''
@@ -168,89 +169,71 @@ function setExpanded(open: boolean) {
     clearPreview()
     if (!live.value) dismiss()
   }
-  void refresh(open)
 }
 
-async function refresh(forceFrame = false) {
-  window.clearTimeout(timer)
-  request?.abort()
-  if (disposed) return
-  const controller = request = new AbortController()
+function applyStream(next: ComputerStreamView | null) {
   const previous = view.value
-  const after = !forceFrame && previous?.jpeg ? `${previous.id}:${previous.frame}` : ''
-  const preview = expanded.value && !document.hidden && !playbackPaused.value
-  try {
-    const next = await desktopApi.computerStream(preview, after, controller.signal)
-    if (controller.signal.aborted) return
-    offline.value = false
-    const nextIsLive = isLiveView(next)
-    // Never display a decoded frame under a different target/session. For
-    // successive calls on the same target leave the canvas and pause state alone.
-    if (!next || next.id !== previous?.id || next.state !== previous.state) error.value = ''
-    if (next && previous && (next.id !== previous.id || next.target.scope !== previous.target.scope)) {
-      clearCanvas()
-      playbackPaused.value = false
-    }
-    if (next && next.id !== previous?.id) {
-      playbackPaused.value = false
-      if (nextIsLive || (next.source === 'monitor' && next.error)) {
-        collapsedId.value = ''
-        expanded.value = true
-      }
-    } else if (next && nextIsLive && next.id !== collapsedId.value && !expanded.value) {
-      expanded.value = true
-    }
-    if (next?.confirmation && next.confirmation.action_id !== previous?.confirmation?.action_id) {
+  offline.value = false
+  const nextIsLive = isLiveView(next)
+  // Never display a decoded frame under a different target/session. For
+  // successive calls on the same target leave the canvas and pause state alone.
+  if (!next || next.id !== previous?.id || next.state !== previous.state) error.value = ''
+  if (next && previous && (next.id !== previous.id || next.target.scope !== previous.target.scope)) {
+    clearCanvas()
+    playbackPaused.value = false
+  }
+  if (next && next.id !== previous?.id) {
+    playbackPaused.value = false
+    if (nextIsLive || (next.source === 'monitor' && next.error)) {
       collapsedId.value = ''
       expanded.value = true
-      void desktopApi.showPermissionPrompt().catch(() => {})
     }
-    if (next && previous?.jpeg && !forceFrame && after === `${next.id}:${next.frame}` && preview) {
-      next.jpeg = previous.jpeg
-    }
-    if (next && (document.hidden || !expanded.value || next.state === 'redacted_suspended')) {
-      delete next.jpeg
-    }
-    view.value = next
-    if (!next || !nextIsLive || next.state === 'redacted_suspended' || next.state === 'takeover_paused'
-      || (next.source === 'monitor' && next.state === 'awaiting_frame')) {
-      playbackPaused.value = false
-      clearCanvas()
-      if ((!next && previous) || (next?.state === 'closed' && !next.error && isLiveView(previous))) {
-        expanded.value = false
-      }
-    } else if (!playbackPaused.value && next.jpeg && expanded.value && !document.hidden) {
-      const frameKey = `${next.id}:${next.frame ?? 0}`
-      void nextTick(() => {
-        if (view.value === next && view.value.jpeg && !playbackPaused.value) {
-          void renderFrame(view.value.jpeg, frameKey)
-        }
-      })
-    } else if (!playbackPaused.value && next.state === 'paused') {
-      clearCanvas()
-    }
-  } catch {
-    if (controller.signal.aborted) return
+  } else if (next && nextIsLive && next.id !== collapsedId.value && !expanded.value) {
+    expanded.value = true
+  }
+  if (next?.confirmation && next.confirmation.action_id !== previous?.confirmation?.action_id) {
+    collapsedId.value = ''
+    expanded.value = true
+    void desktopApi.showPermissionPrompt().catch(() => {})
+  }
+  if (next && (document.hidden || !expanded.value || next.state === 'redacted_suspended')) {
+    delete next.jpeg
+  }
+  view.value = next
+  if (!next || !nextIsLive || next.state === 'active' || next.state === 'no_image' || next.state === 'redacted_suspended' || next.state === 'takeover_paused'
+    || (next.source === 'monitor' && next.state === 'awaiting_frame')) {
     playbackPaused.value = false
-    clearPreview()
-    offline.value = true
-  } finally {
-    if (!controller.signal.aborted) {
-      // Fetch the first image immediately after a metadata poll opens the panel.
-      const visible = expanded.value && !document.hidden
-      let delay = 400
-      if (live.value || busy.value) {
-        if (playbackPaused.value) delay = 250
-        // The monitor request waits server-side for a new frame or a state change.
-        else if (view.value?.source === 'monitor' && view.value.jpeg) delay = 0
-        else delay = view.value?.source === 'observation' ? 200 : 100
-        if (!visible) delay = 400
-        else if (!preview && !playbackPaused.value) delay = 0
-      }
-      timer = window.setTimeout(() => void refresh(), delay)
+    clearCanvas()
+    if ((!next && previous) || (next?.state === 'closed' && !next.error && isLiveView(previous))) {
+      expanded.value = false
     }
+  } else if (!playbackPaused.value && next.jpeg && expanded.value && !document.hidden) {
+    const frameKey = `${next.id}:${next.frame ?? 0}`
+    void nextTick(() => {
+      if (view.value === next && view.value.jpeg && !playbackPaused.value) {
+        void renderFrame(view.value.jpeg, frameKey)
+      }
+    })
+  } else if (!playbackPaused.value && next.state === 'paused') {
+    clearCanvas()
   }
 }
+
+// Keep state and confirmations live even while video delivery is suspended.
+watch(() => {
+  const current = view.value
+  if (!current || !live.value || !visible.value || !expanded.value || playbackPaused.value || offline.value
+    || !['ready', 'observed', 'confirm_required'].includes(current.state)) return ''
+  return JSON.stringify([current.id, current.target.scope, current.state])
+}, (key, _, onCleanup) => {
+  if (!key) return
+  onCleanup(subscribeFrames(frame => {
+    const current = view.value
+    if (!frame.jpeg || frame.frame === undefined || !current || current.id !== frame.id || current.target.scope !== frame.target.scope
+      || current.state !== frame.state || playbackPaused.value || document.hidden || !expanded.value) return
+    applyStream({ ...current, frame: frame.frame, jpeg: frame.jpeg })
+  }, clearPreview))
+})
 
 async function run(work: () => Promise<unknown>) {
   if (busy.value) return
@@ -262,7 +245,6 @@ async function run(work: () => Promise<unknown>) {
     if (message !== 'Stream cancelled') error.value = message
   } finally {
     busy.value = false
-    await refresh(true)
   }
 }
 
@@ -296,7 +278,6 @@ function togglePlayback() {
   playbackPaused.value = !playbackPaused.value
   if (!playbackPaused.value) {
     renderedFrameKey = ''
-    void refresh(true)
   }
 }
 
@@ -343,20 +324,25 @@ function visibility() {
     playbackPaused.value = false
     clearPreview()
   }
-  void refresh(!document.hidden)
+  visible.value = !document.hidden
 }
 
 onMounted(() => {
   document.addEventListener('visibilitychange', visibility)
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
-  void refresh()
+  unsubscribe = onDesktopEvent('stream', applyStream)
+  unsubscribeOffline = onDesktopEvent('offline', () => {
+    offline.value = true
+    playbackPaused.value = false
+    clearPreview()
+  })
 })
 
 onBeforeUnmount(() => {
   disposed = true
-  request?.abort()
-  window.clearTimeout(timer)
+  unsubscribe?.()
+  unsubscribeOffline?.()
   window.clearTimeout(escapeFallbackTimer)
   clearPreview()
   document.removeEventListener('visibilitychange', visibility)

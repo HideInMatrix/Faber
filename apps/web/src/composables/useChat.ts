@@ -146,7 +146,7 @@ async function refreshPluginStatus() {
     const status = await chatApi.pluginStatus()
     if (version === statusVersion) pluginStatus.value = status
   }
-  catch { /* Keep previous status on transient polling failure. */ }
+  catch { /* Keep previous status on transient failure. */ }
 }
 
 async function saveProvider(input: ChatProviderSaveInput): Promise<ChatProviderView> {
@@ -440,7 +440,6 @@ async function generate(state: Session, { prompt, files }: FollowUp, retry: bool
     state.browserChoice = null
     if (active.get(state.id) === state) {
       try { await list() } catch (e) { state.error = message(e) }
-      void refreshPluginStatus()
     }
     const shouldSendAfterStop = state.sendAfterStop && !state.error && state.queued.length > 0
     const advance = (!state.stopping && !state.error

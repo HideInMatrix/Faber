@@ -4,7 +4,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { desktopApi } from '../api/desktop'
+import { desktopApi, onDesktopEvent } from '../api/desktop'
 import type { CloudflaredStatusDto } from '../types'
 import { dateLocale, t } from '../composables/useLocale'
 import { componentUpdateBusy } from '../composables/useComponentUpdate'
@@ -43,7 +43,7 @@ const statusHint = computed(() => [
   status.value?.checkedAt ? t('上次检查：') + new Date(status.value.checkedAt).toLocaleString(dateLocale.value) : '',
   status.value?.supported ? t('更新成功后下次启动隧道时生效，无需重启应用；下载或校验失败会保留原组件。') : '',
 ].filter(Boolean).join('\n'))
-let timer: ReturnType<typeof setInterval> | undefined
+let unsubscribe: () => void
 
 async function refresh() {
   if (loading.value || action.value) return
@@ -71,8 +71,11 @@ async function run(operation: 'checking' | 'updating') {
     void refresh()
   }
 }
-onMounted(() => { void refresh(); timer = setInterval(() => void refresh(), 5000) })
-onUnmounted(() => clearInterval(timer))
+onMounted(() => {
+  void refresh()
+  unsubscribe = onDesktopEvent('runtime', () => void refresh())
+})
+onUnmounted(() => unsubscribe?.())
 </script>
 
 <template>

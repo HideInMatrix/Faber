@@ -4,7 +4,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { desktopApi } from '../api/desktop'
+import { desktopApi, onDesktopEvent } from '../api/desktop'
 import { t } from '../composables/useLocale'
 import type { TailscaleStatusDto } from '../types'
 
@@ -19,7 +19,7 @@ const badgeVariant = computed<'default' | 'success' | 'warning' | 'danger'>(() =
 })
 const label = computed(() => !status.value ? t('读取中') : !status.value.installed ? t('未安装') : status.value.ready ? t('已连接') : t('已检测到'))
 const hint = computed(() => status.value?.installed ? t('通过系统客户端更新 Tailscale') : t('安装并登录 Tailscale'))
-let timer: ReturnType<typeof setInterval> | undefined
+let unsubscribe: () => void
 
 async function refresh() {
   if (loading.value) return
@@ -32,8 +32,11 @@ async function openOfficial() {
   try { await desktopApi.openAuthorizationUrl(status.value?.installed ? 'https://tailscale.com/docs/features/client/update' : 'https://tailscale.com/download') }
   catch (e) { toast.error(e instanceof Error ? e.message : String(e)) }
 }
-onMounted(() => { void refresh(); timer = setInterval(() => void refresh(), 10000) })
-onUnmounted(() => clearInterval(timer))
+onMounted(() => {
+  void refresh()
+  unsubscribe = onDesktopEvent('runtime', () => void refresh())
+})
+onUnmounted(() => unsubscribe?.())
 </script>
 
 <template>

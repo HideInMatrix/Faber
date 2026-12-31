@@ -4,7 +4,7 @@ import { LoaderCircle } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { desktopApi } from '../api/desktop'
+import { desktopApi, onDesktopEvent } from '../api/desktop'
 import type { NgrokStatusDto } from '../types'
 import { t } from '../composables/useLocale'
 import { componentUpdateBusy } from '../composables/useComponentUpdate'
@@ -27,7 +27,7 @@ const badgeVariant = computed<'default' | 'success' | 'warning' | 'danger'>(() =
 const label = computed(() => busy.value ? t('更新中') : !status.value ? t('读取中') : !status.value.supported ? t('不支持') : status.value.installed ? t('已安装') : t('未安装'))
 const action = computed(() => status.value?.installed ? t('更新 {name}', { name: props.component }) : t('从官网下载 {name}', { name: props.component }))
 const hint = computed(() => status.value?.runtimeBusy ? t('停止 Runtime 后更新') : action.value)
-let timer: ReturnType<typeof setInterval> | undefined
+let unsubscribe: () => void
 
 async function refresh() {
   if (loading.value || running.value) return
@@ -47,8 +47,11 @@ async function install() {
   } catch (e) { error.value = e instanceof Error ? e.message : String(e) }
   finally { running.value = false; componentUpdateBusy.value = false; void refresh() }
 }
-onMounted(() => { void refresh(); timer = setInterval(() => void refresh(), 5000) })
-onUnmounted(() => clearInterval(timer))
+onMounted(() => {
+  void refresh()
+  unsubscribe = onDesktopEvent('runtime', () => void refresh())
+})
+onUnmounted(() => unsubscribe?.())
 </script>
 
 <template>

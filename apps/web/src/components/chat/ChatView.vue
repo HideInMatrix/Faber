@@ -14,7 +14,7 @@ import type { ChatTurn } from '@micromatrix/control-plane'
 import { t } from '@/composables/useLocale'
 import { useChat } from '@/composables/useChat'
 import { isTauri } from '@tauri-apps/api/core'
-import { desktopApi } from '@/api/desktop'
+import { desktopApi, onDesktopEvent } from '@/api/desktop'
 import { FormField } from '@/components/ui/form'
 import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import VirtualTurns from '../ai-elements/VirtualTurns.vue'
@@ -72,10 +72,7 @@ function applyStarter(promptText: string) {
   }
 }
 
-let statusTimer = 0
-function onVisibility() {
-  if (document.visibilityState === 'visible') void refreshPluginStatus()
-}
+let unsubscribe: () => void
 
 async function browse() {
   try {
@@ -100,18 +97,12 @@ async function copy(text: string) {
 }
 
 onMounted(async () => {
-  statusTimer = window.setInterval(() => void refreshPluginStatus(), 5000)
-  window.addEventListener('focus', onVisibility)
-  document.addEventListener('visibilitychange', onVisibility)
+  unsubscribe = onDesktopEvent('plugins', () => void refreshPluginStatus())
   await load()
   promptInput.value?.focus()
 })
 
-onBeforeUnmount(() => {
-  window.clearInterval(statusTimer)
-  window.removeEventListener('focus', onVisibility)
-  document.removeEventListener('visibilitychange', onVisibility)
-})
+onBeforeUnmount(() => unsubscribe?.())
 </script>
 
 <template>

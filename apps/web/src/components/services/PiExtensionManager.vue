@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import PiSkillEditor from './PiSkillEditor.vue'
 import McpConnectionEditor from './McpConnectionEditor.vue'
-import { desktopApi } from '../../api/desktop'
+import { desktopApi, onDesktopEvent } from '../../api/desktop'
 import type { PiExtensionConfigurationDto, PiExtensionsDto, PiMcpConnectionDto, PiSkillImportPreviewDto, PiSkillSourceDto } from '../../types'
 
 const emit = defineEmits<{ changed: [] }>()
@@ -73,9 +73,19 @@ function connectionStatus(id: string) {
   return t(({ idle: '待按需启动', paused: '已暂停', stopped: '未连接', connecting: '连接中', reconnecting: '正在重连', connected: '已连接', disconnected: '连接已断开', tested: '测试通过', test_failed: '测试失败', error: '连接失败' } as Record<string, string>)[status?.status ?? 'stopped'] ?? '未连接')
 }
 
+let refreshVersion = 0
 async function refresh() {
-  try { state.value = await desktopApi.piExtensions(); fetchError.value = false }
-  catch (error) { fetchError.value = true; throw error }
+  const version = ++refreshVersion
+  try {
+    const result = await desktopApi.piExtensions()
+    if (version !== refreshVersion) return
+    state.value = result
+    fetchError.value = false
+  } catch (error) {
+    if (version !== refreshVersion) return
+    fetchError.value = true
+    throw error
+  }
 }
 async function action(work: () => Promise<void>) {
   if (busy.value) return
@@ -148,12 +158,12 @@ async function remove(kind: 'mcp' | 'skills', id: string) {
   })
 }
 
-let statusTimer: ReturnType<typeof setInterval> | undefined
+let unsubscribe: () => void
 onMounted(() => {
   void refresh().catch(error => toast.error(error instanceof Error ? error.message : String(error)))
-  statusTimer = setInterval(() => { if (!busy.value) void refresh().catch(() => {}) }, 3000)
+  unsubscribe = onDesktopEvent('plugins', () => { if (!busy.value) void refresh().catch(() => {}) })
 })
-onUnmounted(() => clearInterval(statusTimer))
+onUnmounted(() => unsubscribe?.())
 defineExpose({ refresh: () => action(async () => {}) })
 </script>
 

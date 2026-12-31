@@ -66,7 +66,7 @@ function providerDefinitions(): ProviderDefinition[] {
   ];
 }
 
-function runtimeDto(runtime: RuntimeSnapshot) {
+export function runtimeDto(runtime: RuntimeSnapshot) {
   const publicUrl = runtime.configuredPublicUrl.replace(/\/mcp\/?$/, "").replace(/\/$/, "");
   const optionDefinitions = providerDefinitions().flatMap((provider) => provider.options);
   const allowedOptions = new Set(optionDefinitions.map((option) => option.key));

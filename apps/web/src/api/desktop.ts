@@ -261,3 +261,76 @@ export const chatApi = {
     } finally { window.clearTimeout(timer) }
   },
 }
+
+type DesktopMessages = {
+  runtime: RuntimeDto
+  stream: ComputerStreamView | null
+  permissions: null
+  plugins: null
+  logs: null
+  offline: null
+}
+
+function connectEvents(path: 'events' | 'frames', receive: (topic: keyof DesktopMessages, data: unknown) => void) {
+  let source: EventSource | undefined
+  let retry = 0
+  let closed = false
+  async function connect() {
+    try {
+      await waitForDesktopControl()
+      if (closed) return
+      source = new EventSource(`${controlUrl}/api/desktop/${path}`)
+      for (const topic of ['runtime', 'stream', 'permissions', 'plugins', 'logs'] as const) {
+        source.addEventListener(topic, event => {
+          if (!closed) receive(topic, JSON.parse((event as MessageEvent).data))
+        })
+      }
+      source.onopen = () => {
+        if (path === 'events') {
+          for (const topic of ['permissions', 'plugins', 'logs'] as const) receive(topic, null)
+        }
+      }
+      source.onerror = () => {
+        if (closed) return
+        receive('offline', null)
+        // EventSource retries interrupted streams itself, except after a fatal close.
+        if (source?.readyState === EventSource.CLOSED) retry = window.setTimeout(connect, 3000)
+      }
+    } catch {
+      if (!closed) retry = window.setTimeout(connect, 3000)
+    }
+  }
+  void connect()
+  return () => {
+    closed = true
+    window.clearTimeout(retry)
+    source?.close()
+  }
+}
+
+const subscribers = new Map<string, Set<(data: unknown) => void>>()
+let disconnect: (() => void) | undefined
+export function onDesktopEvent<K extends keyof DesktopMessages>(topic: K, handler: (data: DesktopMessages[K]) => void) {
+  const listeners = subscribers.get(topic) ?? new Set<(data: unknown) => void>()
+  const listener = (data: unknown) => handler(data as DesktopMessages[K])
+  listeners.add(listener)
+  subscribers.set(topic, listeners)
+  disconnect ??= connectEvents('events', (key, data) => {
+    subscribers.get(key)?.forEach(callback => callback(data))
+  })
+  return () => {
+    listeners.delete(listener)
+    if (!listeners.size) subscribers.delete(topic)
+    if (!subscribers.size) {
+      disconnect?.()
+      disconnect = undefined
+    }
+  }
+}
+
+export function subscribeFrames(frame: (view: ComputerStreamView) => void, offline: () => void) {
+  return connectEvents('frames', (topic, data) => {
+    if (topic === 'stream' && data) frame(data as ComputerStreamView)
+    if (topic === 'offline') offline()
+  })
+}

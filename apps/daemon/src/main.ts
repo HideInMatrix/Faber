@@ -1,6 +1,6 @@
 import { createLocalChat } from "./chat/host.js";
 import { parseComputerUseMode } from "./computer-use/builtin.js";
-import { BufferedPluginLogger, ControlPlaneHttpService } from "@micromatrix/control-plane";
+import { BufferedPluginLogger, ControlPlaneHttpService, DesktopEvents } from "@micromatrix/control-plane";
 import { webAssets } from "@micromatrix/web-assets";
 import { parseComputerUseBrowser } from "./computer-use/browser.js";
 import { startHostedComputerUseMcp } from "./computer-use/host.js";
@@ -13,8 +13,9 @@ import { APP_VERSION } from "./version.js";
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const logger = new BufferedPluginLogger();
-  const runtime = new RuntimeSupervisor(config, logger);
+  const events = new DesktopEvents();
+  const logger = new BufferedPluginLogger(2000, () => events.notify("logs"));
+  const runtime = new RuntimeSupervisor(config, logger, undefined, events);
   const chatDir = path.join(path.dirname(config.configFile), "chat");
   const { chat, chatHost } = createLocalChat(runtime, chatDir);
   const control = new ControlPlaneHttpService({
@@ -24,6 +25,7 @@ async function main(): Promise<void> {
     host: config.controlHost,
     port: config.controlPort,
     runtime,
+    events,
     logs: logger,
     approvals: {
       requests: () => [...chatHost.approval.requests(), ...runtime.approval.requests()].sort((a, b) => a.createdAt - b.createdAt),

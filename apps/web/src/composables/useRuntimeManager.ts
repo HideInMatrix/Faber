@@ -2,7 +2,7 @@ import { t } from './useLocale'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { updateInstallationLocked } from './useAppUpdater'
-import { desktopApi } from '../api/desktop'
+import { desktopApi, onDesktopEvent } from '../api/desktop'
 import { confirmRuntimeStopped } from '../api/runtimeStop'
 import {
   emptyRuntimeDraft,
@@ -27,8 +27,8 @@ const lifecycleAction = ref<'start' | 'stop' | null>(null)
 let lifecycleSequence = 0
 let startupAbort: AbortController | null = null
 const copiedUrl = ref('')
-let pollTimer = 0
-let pollSubscribers = 0
+let unsubscribe: (() => void) | undefined
+let subscribers = 0
 let initializePromise: Promise<void> | null = null
 let initializationErrorShown = false
 
@@ -64,9 +64,14 @@ export function useRuntimeManager() {
   async function refreshRuntime() {
     const previous = runtime.value
     const sequence = lifecycleSequence
-    const wasRunning = Boolean(runtime.value?.running)
     const updated = await desktopApi.runtime()
     if (sequence !== lifecycleSequence || runtime.value !== previous) return
+    applyRuntime(updated)
+  }
+
+  function applyRuntime(updated: RuntimeDto) {
+    const previous = runtime.value
+    const wasRunning = previous?.running
     runtime.value = updated
     if (previous?.stopping && !updated.stopping && !updated.running && lifecycleAction.value !== 'stop') {
       toast.success(t("Runtime 已停止。"))
@@ -226,18 +231,6 @@ export function useRuntimeManager() {
     }
   }
 
-  async function pollRuntime() {
-    if (!ready.value) {
-      if (initializationError.value) return
-      await initialize()
-      return
-    }
-    // The Stop transaction/reconciler owns these reads until it settles. Do
-    // not race its completion proof with an older interval status response.
-    if (busy.value || lifecycleAction.value === 'stop') return
-    try { await refreshRuntime() } catch { /* transient polling failure */ }
-  }
-
   async function initialize() {
     if (ready.value) return
     if (initializePromise) return initializePromise
@@ -245,8 +238,9 @@ export function useRuntimeManager() {
     initializationError.value = ''
     initializePromise = (async () => {
       try {
+        const previous = runtime.value
         const snapshot = await desktopApi.bootstrap()
-        runtime.value = snapshot.runtime
+        if (runtime.value === previous) runtime.value = snapshot.runtime
         networkProviders.value = snapshot.network_providers
         draft.value = runtimeDraft(snapshot.runtime)
         try {
@@ -272,16 +266,11 @@ export function useRuntimeManager() {
   }
 
   onMounted(() => {
-    pollSubscribers++
+    if (++subscribers === 1) unsubscribe = onDesktopEvent('runtime', applyRuntime)
     void initialize()
-    if (!pollTimer) pollTimer = window.setInterval(() => void pollRuntime(), 1000)
   })
   onBeforeUnmount(() => {
-    pollSubscribers = Math.max(0, pollSubscribers - 1)
-    if (pollSubscribers === 0 && pollTimer) {
-      window.clearInterval(pollTimer)
-      pollTimer = 0
-    }
+    if (--subscribers === 0) unsubscribe?.()
   })
 
   return {

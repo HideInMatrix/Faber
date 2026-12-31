@@ -158,6 +158,7 @@ export interface RuntimeControl {
     diagnostics: readonly { path: string; message: string }[];
   }>;
   importSkills?(path: string, selectedPaths: readonly string[], replaceSourceId?: string): Promise<number>;
+  computerStreamSnapshot?(preview: boolean): ComputerStreamView | null;
   computerStreamStatus?(preview: boolean, after?: string): ComputerStreamView | null | Promise<ComputerStreamView | null>;
   computerStreamTargets?(): Promise<ComputerStreamTarget[]>;
   computerStreamCommand?(command: unknown): Promise<void>;
@@ -227,6 +228,7 @@ export interface CloudflaredStatus {
 }
 
 export interface ControlPlaneOptions {
+  events?: import("./desktop-events.js").DesktopEvents;
   readonly chat?: import("./chat.js").ChatControl;
   readonly appName: string;
   readonly version: string;

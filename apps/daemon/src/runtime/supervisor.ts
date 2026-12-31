@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { ApprovalPolicy, type ApprovalMode, type ApprovalReviewer, type ToolExecutionContext } from "@micromatrix/approval";
+import { DesktopEvents } from "@micromatrix/control-plane";
 import type { ChatPluginItem, ChatPluginStatus, RuntimeConfigurationUpdate, RuntimeControl, RuntimeSnapshot, SecretUpdate, ComputerUseMode, BuiltinComputerUseStatus, ComputerUsePermissionStatus } from "@micromatrix/control-plane";
 import { DesktopProxy, desktopPlatform } from "@hideinmatrix/computer-use";
 import { parseComputerUseBrowser, computerUseBrowserDataDirectory } from "../computer-use/browser.js";
@@ -114,6 +115,9 @@ export class RuntimeSupervisor implements RuntimeControl {
     const view = local?.snapshot(false);
     if (view && !["closed", "scope_invalidated", "emergency_stopped"].includes(view.state)) return local;
     return this.#stream?.snapshot(false) ? this.#stream : local ?? this.#stream;
+  }
+  computerStreamSnapshot(preview: boolean) {
+    return this.#visibleStream()?.snapshot(preview) ?? null;
   }
   computerStreamStatus(preview: boolean, after?: string) {
     return this.#visibleStream()?.nextFrame(preview, after) ?? null;
@@ -267,7 +271,8 @@ export class RuntimeSupervisor implements RuntimeControl {
     });
   }
 
-  constructor(config: DaemonConfig, logger: PluginLogger, local?: { owner: RuntimeSupervisor; directory: string }) {
+  constructor(config: DaemonConfig, logger: PluginLogger, local?: { owner: RuntimeSupervisor; directory: string },
+    readonly events: DesktopEvents = local?.owner.events ?? new DesktopEvents()) {
     const owner = local?.owner;
     this.#runtimeRunning = () => owner ? owner.#running : this.#running;
     if (local) this.#chatDirectory = local.directory;
@@ -280,8 +285,9 @@ export class RuntimeSupervisor implements RuntimeControl {
     this.#logger = logger;
     this.#capabilityTools = owner ? owner.#capabilityTools : new McpCatalogStore(`${config.configFile}.mcp-catalog.json`,message=>logger.log("warn",message));
     this.#pruneMcpCatalog();
-    this.#mcpAuth = owner ? owner.#mcpAuth : new McpAuthStore(`${config.configFile}.mcp-credentials.json`, config.rememberSecrets);
+    this.#mcpAuth = owner ? owner.#mcpAuth : new McpAuthStore(`${config.configFile}.mcp-credentials.json`, config.rememberSecrets, () => this.events.notify("plugins"));
     this.approval = new ApprovalPolicy(config.permissionMode, 120_000, (event) => {
+      if (!event.source) this.events.notify("permissions");
       const level = ["reviewing", "queued", "allowed"].includes(event.outcome) ? "info" : "warn";
       this.#logger.log(level, `Tool approval: ${event.outcome}`, { ...event });
     });
@@ -559,7 +565,7 @@ export class RuntimeSupervisor implements RuntimeControl {
         if (!controller) throw new Error("Computer Use disconnected");
         return controller.call(name, args, callSignal);
       }, () => builtin.allowActions && this.#pluginsActive && this.#mcpHealth.get("computer_use")?.status === "connected",
-      () => this.approval.resetComputer(), builtin.mode, createDisplayCapture);
+      () => this.approval.resetComputer(), builtin.mode, createDisplayCapture, () => this.events.notify("stream"));
     }
     this.#skills = loadSkillCatalog(extensions.skills, this.#config.workspace);
     const connections = builtin.enabled ? [computerUseConnection(this.#config.workspace, true, builtin.mode, this.#config.computerUse)] : [];
@@ -658,6 +664,7 @@ export class RuntimeSupervisor implements RuntimeControl {
           keepRunningOnFailure: true,
           onProbeResult: ({ ok, failures, error }) => {
             if (!this.#running) return;
+            if (this.#networkWarning || failures >= 3) this.events.notify("runtime");
             if (ok) {
               if (this.#networkWarning) this.#logger.log("info", "Public MCP route recovered; Runtime remained running");
               this.#networkWarning = "";
@@ -708,7 +715,11 @@ export class RuntimeSupervisor implements RuntimeControl {
   stop(): Promise<void> {
     if (this.#stopping) return this.#stopping;
     const work = this.#stop(); this.#stopping = work;
-    void work.finally(() => { if (this.#stopping === work) this.#stopping = undefined; }).catch(() => {});
+    this.events.notify("runtime");
+    void work.finally(() => {
+      if (this.#stopping === work) this.#stopping = undefined;
+      this.events.notify("runtime");
+    }).catch(() => {});
     return work;
   }
 
@@ -994,9 +1005,11 @@ export class RuntimeSupervisor implements RuntimeControl {
       this.#testingMcp = connection;
       try {
         const tools = (await connection.connect(this.#config.workspace)).map(tool => tool.name);
+        this.events.notify("plugins");
         if (!this.#pluginsActive) this.#mcpHealth.set(config.id, { status: "tested", message: `连接成功，发现 ${tools.length} 个工具；测试连接已关闭。`, discoveredAt: Date.now(), toolCount: tools.length });
         return { tools };
       } catch (error) {
+        this.events.notify("plugins");
         if (!this.#pluginsActive) this.#mcpHealth.set(config.id, { status: "test_failed", message: error instanceof Error ? error.message : "Connection test failed", discoveredAt: 0 });
         throw error;
       } finally { await connection.close(); if (this.#testingMcp === connection) this.#testingMcp = undefined; }
@@ -1023,11 +1036,13 @@ export class RuntimeSupervisor implements RuntimeControl {
         } catch { /* untrusted/malformed tool content is not a permission proof */ }
       } } satisfies Pick<McpOptions,"onResult"> : {}),
       onTools: tools => {
+        this.events.notify("plugins");
         if (tools.length || this.#mcpHealth.get(config.id)?.status === "connected") this.#capabilityTools.set(config.id,{identity:this.#capabilityIdentity(config),discoveredAt:Date.now(),
           tools:tools.map(tool=>({name:tool.name,description:(tool.description ?? "").slice(0,1024),
             schema_revision:createHash("sha256").update(JSON.stringify(tool.inputSchema)).digest("hex")}))});
       },
       onStatus: (status, message) => {
+        this.events.notify("plugins");
         if (stream && ["disconnected", "error", "stopped", "paused"].includes(status)) void stream.disconnect();
         this.#mcpHealth.set(config.id, { status, message, discoveredAt: status === "connected" ? Date.now() : this.#mcpHealth.get(config.id)?.discoveredAt ?? 0 });
         if (status === "disconnected" || status === "reconnecting") this.#logger.log("warn", "MCP connection interrupted", {id:config.id,transport:config.transport,status,reason:message});
@@ -1073,7 +1088,7 @@ export class RuntimeSupervisor implements RuntimeControl {
       this.#assertExtensionsEditable();
       const config=parseExtensions({mcp:[value]}).mcp[0]!;
       this.#mcpDraftAuth.get(config.id)?.close();
-      const store=new McpAuthStore(`${this.#config.configFile}.oauth-draft-${crypto.randomUUID()}`,false);
+      const store=new McpAuthStore(`${this.#config.configFile}.oauth-draft-${crypto.randomUUID()}`, false, () => this.events.notify("plugins"));
       store.update(config,this.#mcpAuth.temporaryValues(config,updates));
       store.adoptSession(config,this.#mcpAuth);
       this.#mcpDraftAuth.set(config.id,store);
@@ -1131,6 +1146,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     this.#connection(id);
     const controller=this.#mcpControllers.get(id);if(!controller)throw new Error("MCP is not enabled");
     this.#pausedMcp.add(id);
+    this.events.notify("plugins");
     await controller.pause();
     return {id:`mcp:${id}`,status:"paused",available:false};
   }
@@ -1176,6 +1192,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     this.#mcpControllers.delete(id);
     this.#registry.setServiceTools(id, []);
     await previous?.close();
+    this.events.notify("plugins");
     this.#mcpHealth.delete(id);
     if (!config?.enabled) { this.#pausedMcp.delete(id); return; }
     const host = this.#host;
@@ -1237,12 +1254,14 @@ export class RuntimeSupervisor implements RuntimeControl {
   async #unloadHost(): Promise<void> {
     this.approval.resetSession();
     const host = this.#host;
+    if (this.#host) this.events.notify("plugins");
     this.#host = undefined;
     this.#localPluginsActive = false;
     host?.cancel();
     // Close owned transports concurrently before Pi's sequential shutdown hooks.
     await this.#closeMcpConnections();
     this.#stream = undefined;
+    this.events.notify("stream");
     this.#projectMemoryRoot = undefined;
     this.#projectMemoryTools = [];
     this.#skills = [];
@@ -1254,10 +1273,19 @@ export class RuntimeSupervisor implements RuntimeControl {
   }
 
   #exclusive<T>(action: () => Promise<T>): Promise<T> {
+    const config = this.#config;
+    const host = this.#host;
+    const skills = this.#skills;
     const result = (this.#transition ?? Promise.resolve()).catch(() => undefined).then(action);
     const transition = result.then(() => undefined);
     this.#transition = transition;
-    const clear = () => { if (this.#transition === transition) this.#transition = undefined; };
+    const clear = () => {
+      if (this.#transition === transition) this.#transition = undefined;
+      if (config !== this.#config || host !== this.#host || skills !== this.#skills) {
+        this.events.notify("plugins");
+      }
+      if (!this.#chatDirectory) this.events.notify("runtime");
+    };
     void transition.then(clear, clear);
     return result;
   }
@@ -1297,6 +1325,7 @@ export class RuntimeSupervisor implements RuntimeControl {
     this.#networkWarning = "";
     this.#exitReason = `Network provider stopped unexpectedly: ${error.message}`;
     this.approval.resetSession();
+    this.events.notify("runtime");
     this.#logger.log("error", this.#exitReason);
     void this.#stream?.dispose();
     this.#failureCleanup = (async () => {

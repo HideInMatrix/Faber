@@ -1,7 +1,7 @@
 import { t } from './useLocale'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
-import { desktopApi } from '@/api/desktop'
+import { desktopApi, onDesktopEvent } from '@/api/desktop'
 import type { PermissionRequestDto } from '@/types'
 
 function stringifyPermissionArguments(request: PermissionRequestDto | null) {
@@ -28,18 +28,15 @@ function createPermissionState() {
 
 function createPermissionActions(state: ReturnType<typeof createPermissionState>) {
   const { activePermissionRequest, permissionRequests, permissionResponding } = state
+  let pending = false
   let refreshing = false
-  let wasReachable = false
-  let failures = 0
   let notifiedRequestId = ''
 
   async function refreshPermissionRequests(surfaceError = false) {
-    if (refreshing) return
+    if (refreshing) { pending = true; return }
     refreshing = true
     try {
       permissionRequests.value = await desktopApi.listPermissionRequests()
-      wasReachable = true
-      failures = 0
       toast.dismiss('permission-refresh')
       const requestId = activePermissionRequest.value?.request_id ?? ''
       if (requestId && requestId !== notifiedRequestId) {
@@ -56,12 +53,12 @@ function createPermissionActions(state: ReturnType<typeof createPermissionState>
         }
       }
     } catch (error) {
-      failures += 1
-      if (surfaceError || (wasReachable && failures === 3)) {
+      if (surfaceError) {
         toast.error(t("审批连接失败，工具可能正在等待批准：{value0}", { value0: error instanceof Error ? error.message : String(error) }), { id: 'permission-refresh', duration: Infinity })
       }
     } finally {
       refreshing = false
+      if (pending) { pending = false; void refreshPermissionRequests(true) }
     }
   }
 
@@ -75,7 +72,7 @@ function createPermissionActions(state: ReturnType<typeof createPermissionState>
       const accepted = await desktopApi.respondPermissionRequest(request.request_id, decision)
       if (!accepted) toast.error(t("授权请求已过期或不再有效。"))
       else toast.success(t(decision === 'deny' ? '已拒绝' : '已批准') + ' · ' + request.tool_name, { id: 'approval-result' })
-      await refreshPermissionRequests(false)
+      if (!accepted) await refreshPermissionRequests(true)
     } catch {
       if (activePermissionRequest.value?.request_id === id) state.permissionFailure.value = t('审批提交失败，请重试。')
     } finally {
@@ -89,27 +86,11 @@ function createPermissionActions(state: ReturnType<typeof createPermissionState>
 export function usePermissionRequests() {
   const state = createPermissionState()
   const actions = createPermissionActions(state)
-  let pollTimer = 0
-  let disposed = false
-  const refresh = () => void actions.refreshPermissionRequests(false)
-  const onVisibility = () => { if (document.visibilityState === 'visible') refresh() }
-
-  onMounted(async () => {
-    // Runtime bootstrap owns startup diagnostics; do not emit a second toast
-    // before the desktop control service has finished starting.
-    await actions.refreshPermissionRequests(false)
-    if (disposed) return
-    pollTimer = window.setInterval(refresh, 900)
-    window.addEventListener('focus', refresh)
-    document.addEventListener('visibilitychange', onVisibility)
+  let unsubscribe: () => void
+  onMounted(() => {
+    unsubscribe = onDesktopEvent('permissions', () => void actions.refreshPermissionRequests(true))
   })
-
-  onBeforeUnmount(() => {
-    disposed = true
-    window.clearInterval(pollTimer)
-    window.removeEventListener('focus', refresh)
-    document.removeEventListener('visibilitychange', onVisibility)
-  })
+  onBeforeUnmount(() => unsubscribe?.())
 
   return {
     ...state,

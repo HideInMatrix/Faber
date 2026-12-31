@@ -7,7 +7,7 @@ export class BufferedPluginLogger implements PluginLogger, LogStore {
   #nextId = 1;
   #entries: LogEntry[] = [];
 
-  constructor(limit = 2_000) {
+  constructor(limit = 2_000, readonly changed?: () => void) {
     this.#limit = limit;
   }
 
@@ -16,6 +16,7 @@ export class BufferedPluginLogger implements PluginLogger, LogStore {
     const line = `[${level}] ${message}${suffix}`;
     this.#entries.push({ id: this.#nextId++, time: Date.now() / 1_000, message: line });
     if (this.#entries.length > this.#limit) this.#entries.splice(0, this.#entries.length - this.#limit);
+    this.changed?.();
     if (level === "error") console.error(line);
     else if (level === "warn") console.warn(line);
     else console.log(line);

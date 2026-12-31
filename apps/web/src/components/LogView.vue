@@ -3,7 +3,7 @@ import { t } from '../composables/useLocale'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
-import { desktopApi } from '../api/desktop'
+import { desktopApi, onDesktopEvent } from '../api/desktop'
 import type { LogEntryDto } from '../types'
 import LogPanel from './LogPanel.vue'
 
@@ -14,7 +14,9 @@ const clearing = ref(false)
 const levelFilter = ref<LogLevel>('ALL')
 const searchQuery = ref('')
 let cursor = 0
-let pollTimer = 0
+let unsubscribe: () => void
+let refreshing = false
+let pending = false
 
 const levels: LogLevel[] = ['ALL', 'INFO', 'WARN', 'ERROR']
 
@@ -30,15 +32,20 @@ const filteredLogs = computed(() => {
 })
 
 async function refreshLogs(surfaceError = false) {
-  if (clearing.value) return
+  if (clearing.value || refreshing) { pending = true; return }
+  refreshing = true
+  const after = cursor
   try {
     const response = await desktopApi.logs(cursor)
-    if (clearing.value) return
+    if (clearing.value || cursor !== after) return
     cursor = response.cursor
     logs.value.push(...response.entries)
     if (logs.value.length > 600) logs.value.splice(0, logs.value.length - 600)
   } catch (error) {
     if (surfaceError) toast.error(error instanceof Error ? error.message : String(error), { id: 'logs-refresh' })
+  } finally {
+    refreshing = false
+    if (pending) { pending = false; void refreshLogs() }
   }
 }
 
@@ -53,15 +60,15 @@ async function clearLogs() {
     toast.error(error instanceof Error ? error.message : String(error))
   } finally {
     clearing.value = false
+    void refreshLogs()
   }
 }
 
-onMounted(async () => {
-  await refreshLogs(true)
-  pollTimer = window.setInterval(() => void refreshLogs(false), 900)
+onMounted(() => {
+  unsubscribe = onDesktopEvent('logs', () => void refreshLogs())
+  void refreshLogs(true)
 })
-
-onBeforeUnmount(() => window.clearInterval(pollTimer))
+onBeforeUnmount(() => unsubscribe?.())
 </script>
 
 <template>

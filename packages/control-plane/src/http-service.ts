@@ -3,7 +3,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { once } from "node:events";
 import { isIP } from "node:net";
 
-import { DesktopCommandRouter, UnsupportedDesktopCommandError } from "./commands.js";
+import type { DesktopTopic } from "./desktop-events.js";
+import { runtimeDto, DesktopCommandRouter, UnsupportedDesktopCommandError } from "./commands.js";
 import type { ControlPlaneOptions, DesktopApiRequest } from "./types.js";
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
@@ -49,6 +50,7 @@ export class ControlPlaneHttpService {
   readonly #options: ControlPlaneOptions;
   readonly #router: DesktopCommandRouter;
   readonly #server;
+  readonly #streams = new Set<ServerResponse>();
 
   constructor(options: ControlPlaneOptions) {
     if (!isLoopback(options.host)) throw new Error("Control plane must bind to a loopback address");
@@ -76,9 +78,63 @@ export class ControlPlaneHttpService {
 
   async stop(): Promise<void> {
     if (!this.#server.listening) return;
+    for (const response of this.#streams) response.destroy();
     await new Promise<void>((resolve, reject) =>
       this.#server.close((error) => (error ? reject(error) : resolve())),
     );
+  }
+
+  #subscribe(response: ServerResponse, frames: boolean) {
+    const { runtime, events } = this.#options;
+    response.writeHead(200, { "content-type": "text/event-stream", "x-accel-buffering": "no" });
+    response.write(": connected\n\n");
+    this.#streams.add(response);
+    let missedFrame = false;
+    let previousStream = "";
+    let previousRuntime = "";
+    const send = (topic: DesktopTopic) => {
+      if (response.destroyed) return;
+      if (frames && topic !== "stream") return;
+      if (response.writableNeedDrain) {
+        // Drop intermediate frames. A stalled state channel resyncs on reconnect.
+        if (!frames) response.destroy();
+        else missedFrame = true;
+        return;
+      }
+      let data = "null";
+      if (topic === "stream") {
+        const view = runtime.computerStreamSnapshot?.(frames) ?? null;
+        if (frames) {
+          if (!view?.jpeg) return;
+          data = JSON.stringify(view);
+        } else {
+          data = JSON.stringify(view && { ...view, frame: undefined, jpeg: undefined });
+          if (previousStream === data) return;
+          previousStream = data;
+        }
+      } else if (topic === "runtime") {
+        data = JSON.stringify(runtimeDto(runtime.snapshot()));
+        if (previousRuntime === data) return;
+        previousRuntime = data;
+      }
+      response.write(`event: ${topic}\ndata: ${data}\n\n`);
+    };
+    if (frames) response.on("drain", () => {
+      if (!missedFrame) return;
+      missedFrame = false;
+      send("stream");
+    });
+    const unsubscribe = events?.subscribe(send);
+    const heartbeat = setInterval(() => {
+      if (!response.writableNeedDrain) response.write(": keepalive\n\n");
+    }, 25000);
+    response.once("close", () => {
+      clearInterval(heartbeat);
+      unsubscribe?.();
+      this.#streams.delete(response);
+    });
+    if (!frames) send("runtime");
+    send("stream");
   }
 
   async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -100,7 +156,7 @@ export class ControlPlaneHttpService {
       response.setHeader("vary", "origin");
     }
     if (request.method === "OPTIONS") {
-      response.setHeader("access-control-allow-methods", "POST, OPTIONS");
+      response.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
       response.setHeader("access-control-allow-headers", "content-type");
       response.writeHead(204).end();
       return;
@@ -108,6 +164,14 @@ export class ControlPlaneHttpService {
     const url = new URL(request.url ?? "/", this.localBaseUrl);
     if (url.pathname === "/healthz") {
       writeJson(response, 200, { ok: true, process_id: process.pid });
+      return;
+    }
+    if (request.method === "GET" && (url.pathname === "/api/desktop/events" || url.pathname === "/api/desktop/frames")) {
+      if (!request.headers.accept?.includes("text/event-stream") || (!origin && request.headers["sec-fetch-site"] === "cross-site")) {
+        writeJson(response, 403, { error: "stream_not_allowed" });
+        return;
+      }
+      this.#subscribe(response, url.pathname.endsWith("/frames"));
       return;
     }
     if ((request.method === "GET" || request.method === "HEAD") && this.#serveWeb(url.pathname, request, response)) return;
