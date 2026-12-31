@@ -928,6 +928,17 @@ export const englishMessages: Readonly<Record<string, string>> = {
   '正在读取已保存的配置': 'Loading saved configuration',
   '搜索历史对话': 'Search chat history',
   '搜索日志': 'Search logs',
+  '< 1 秒': '< 1 s',
+  '{minutes} 分 {seconds} 秒': '{minutes}m {seconds}s',
+  '{hours} 时 {minutes} 分 {seconds} 秒': '{hours}h {minutes}m {seconds}s',
+  '{days} 天 {hours} 时 {minutes} 分 {seconds} 秒': '{days}d {hours}h {minutes}m {seconds}s',
+  '正在调用工具': 'Calling tools',
+  '思考与工具过程': 'Thinking & tool steps',
+  '思考过程': 'Thinking process',
+  '执行中断': 'Execution interrupted',
+  '{count} 次工具调用': '{count} tool calls',
+  '已工作 {duration}': 'Worked for {duration}',
+  '{count} 步过程': '{count} steps',
 }
 
 export function validLocale(value: unknown): value is AppLocale { return value === 'zh-CN' || value === 'en' }

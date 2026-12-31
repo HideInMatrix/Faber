@@ -21,6 +21,7 @@ defineProps<{
   model?: string
   streaming?: boolean
   stopping?: boolean
+  hideStreamingIndicator?: boolean
   status?: ChatTurn['status']
   error?: string
   errorDetail?: string
@@ -55,10 +56,10 @@ defineProps<{
         <slot name="tools" />
         <ChatMarkdown v-if="content" :source="content" :rich="!streaming" class="min-w-0 pt-[1.5px]" />
         <slot />
-        <div v-if="streaming" role="status" class="flex min-h-7 items-center">
+        <div v-if="streaming && !hideStreamingIndicator" role="status" class="flex min-h-7 items-center">
           <SpinnerAnimationRow :label="stopping ? t('正在停止') : t('正在生成')" :stopping="Boolean(stopping)" />
         </div>
-        <template v-else>
+        <template v-else-if="!streaming">
           <div v-if="status === 'error'" role="alert" class="mt-1 min-w-0 text-sm text-danger">
             <p class="whitespace-pre-wrap [overflow-wrap:anywhere]">{{ t(error || '模型生成失败') }}</p>
             <CodeBlock v-if="errorDetail" variant="destructive" size="sm" class="mt-2 rounded-xl">

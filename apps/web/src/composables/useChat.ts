@@ -24,7 +24,7 @@ function session(selected = '', id: string = crypto.randomUUID()) {
   return reactive({
     id, selected, thinkingEffort: 'default' as ChatThinkingEffort,
     turns: [] as ChatTurn[], draft: '', attachments: [] as ChatAttachment[], queued: [] as FollowUp[],
-    sending: false, stopping: false, sendAfterStop: false, readingFiles: false, error: '', choosingProfile: false,
+    sending: false, stopping: false, sendAfterStop: false, startedAt: null as number | null, readingFiles: false, error: '', choosingProfile: false,
     browserChoice: null as Extract<ChatEvent, { type: 'browser_profiles' }> | null,
   })
 }
@@ -97,6 +97,7 @@ async function chooseBrowserProfile(index: number) {
 }
 const sending = computed(() => current.value.sending)
 const stopping = computed(() => current.value.stopping)
+const startedAt = computed(() => current.value.startedAt)
 const error = computed(() => current.value.error)
 const modelError = ref('')
 const busy = computed(() => loading.value || sending.value || readingFiles.value)
@@ -359,6 +360,7 @@ async function generate(state: Session, { prompt, files }: FollowUp, retry: bool
   }
   state.sending = true
   state.stopping = false
+  state.startedAt = Date.now()
   state.error = ''
   const pending: ChatTurn = {
     provider: target.provider,
@@ -410,6 +412,8 @@ async function generate(state: Session, { prompt, files }: FollowUp, retry: bool
       if (event.type === 'finish') {
         for (const file of files) originals.delete(toRaw(file))
         turn.status = event.status
+        if (event.durationMs !== undefined) turn.durationMs = event.durationMs
+        else if (state.startedAt !== null) turn.durationMs = Math.max(0, Date.now() - state.startedAt)
         if (event.error) turn.error = event.error
         if (event.errorDetail) turn.errorDetail = event.errorDetail
         if (retry && previous && (event.status === 'error' || event.status === 'stopped')) {
@@ -441,9 +445,13 @@ async function generate(state: Session, { prompt, files }: FollowUp, retry: bool
     const shouldSendAfterStop = state.sendAfterStop && !state.error && state.queued.length > 0
     const advance = (!state.stopping && !state.error
       && (turn.status === 'complete' || turn.status === 'length')) || shouldSendAfterStop
+    if (turn.durationMs === undefined && state.startedAt !== null) {
+      turn.durationMs = Math.max(0, Date.now() - state.startedAt)
+    }
     state.sending = false
     state.stopping = false
     state.sendAfterStop = false
+    state.startedAt = null
     if (active.get(state.id) === state) {
       active.delete(state.id)
       if (advance) void advanceQueue(state)
@@ -483,6 +491,7 @@ export function useChat() {
     chooseBrowserProfile,
     sending,
     stopping,
+    startedAt,
     refreshing,
     error,
     modelError,

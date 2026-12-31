@@ -201,6 +201,7 @@ export class ChatService implements ChatControl {
     if (data.retry) history.pop();
     const stop = new AbortController();
     const signal = AbortSignal.any([stop.signal, disconnected]);
+    const startedAt = Date.now();
     const turn: ChatTurn = { id: randomUUID(), prompt: data.prompt, answer: "", tools: [],
       ...(attachments.length ? { attachments } : {}),
       provider: provider.id, model: data.model, thinkingEffort, status: "stopped" };
@@ -266,13 +267,14 @@ export class ChatService implements ChatControl {
         turn.error = turn.error ? turn.error + " " + warning : warning;
         if (turn.status !== "stopped") turn.status = "error";
       }
+      turn.durationMs = Math.max(0, Date.now() - startedAt);
       this.#active.delete(thread);
       // Do not discard the original answer on a failed or cancelled regeneration.
       if (!active.deleted && (!data.retry || turn.status === "complete" || turn.status === "length")) {
         this.store.save(workspace, thread, turn, data.retry ? data.previous : null);
       }
     }
-    await emit({ type: "finish", status: turn.status, ...(turn.error ? { error: turn.error } : {}),
+    await emit({ type: "finish", status: turn.status, durationMs: turn.durationMs, ...(turn.error ? { error: turn.error } : {}),
       ...(turn.errorDetail ? { errorDetail: turn.errorDetail } : {}) });
   }
 }

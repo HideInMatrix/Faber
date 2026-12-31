@@ -123,6 +123,7 @@ export interface ChatTurn extends ChatModel {
   answer: string;
   tools: string[];
   status: "complete" | "stopped" | "error" | "length";
+  durationMs?: number;
   error?: string;
   errorDetail?: string;
 }
@@ -149,7 +150,7 @@ export type ChatEvent =
   | { type: "text"; value: string }
   | { type: "tool"; value: string; activity?: ChatToolActivity }
   | { type: "activity"; activity: ChatActivity }
-  | { type: "finish"; status: ChatTurn["status"]; error?: string; errorDetail?: string };
+  | { type: "finish"; status: ChatTurn["status"]; durationMs?: number; error?: string; errorDetail?: string };
 
 export interface ChatControl {
   models(): Promise<ChatModel[]>;

@@ -19,3 +19,17 @@ export function toolLabel(name: string) {
 export function elapsedLabel(ms: number) {
   return ms < 1000 ? t('{count} 毫秒', { count: ms }) : t('{seconds} 秒', { seconds: (ms / 1000).toFixed(1) })
 }
+
+export function formatWorkDuration(ms: number, options?: { live?: boolean }) {
+  const safeMs = Math.max(0, ms)
+  const totalSeconds = Math.floor(safeMs / 1000)
+  if (!options?.live && safeMs > 0 && totalSeconds === 0) return t('< 1 秒')
+  const days = Math.floor(totalSeconds / 86400)
+  const hours = Math.floor((totalSeconds % 86400) / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  if (days > 0) return t('{days} 天 {hours} 时 {minutes} 分 {seconds} 秒', { days, hours, minutes, seconds })
+  if (hours > 0) return t('{hours} 时 {minutes} 分 {seconds} 秒', { hours, minutes, seconds })
+  if (minutes > 0) return t('{minutes} 分 {seconds} 秒', { minutes, seconds })
+  return t('{seconds} 秒', { seconds })
+}

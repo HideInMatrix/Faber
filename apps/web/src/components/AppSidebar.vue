@@ -23,7 +23,7 @@ const router = useRouter()
 const updater = useAppUpdater()
 const runtimeManager = useRuntimeManager()
 const {
-  workspace, threads, thread, turns, pluginStatus, busy,
+  workspace, threads, deleting, thread, turns, pluginStatus,
   load: loadChat, newThread, open: openThread, remove: removeThread,
 } = useChat()
 
@@ -126,10 +126,6 @@ async function focusComposer() {
 }
 
 async function handleNewChat() {
-  if (busy.value) {
-    toast.info(t('当前正在回复，请先停止或等待完成后再新建任务'))
-    return
-  }
   projectCollapsed.value = false
   newThread()
   closeMobile()
@@ -138,27 +134,22 @@ async function handleNewChat() {
 }
 
 async function handleNewProjectTask() {
-  if (busy.value) {
-    toast.info(t('当前正在回复，请先停止或等待完成后再新建任务'))
-    return
-  }
   projectCollapsed.value = false
   newThread()
   closeMobile()
   if (route.name !== 'chat') await router.push({ name: 'chat' })
   await focusComposer()
-  toast.success(t('已在 {name} 中新建任务', { name: projectName.value }))
 }
 
 async function handleOpenThread(item: ChatThread) {
-  if (busy.value) return
-  await openThread(item)
+  if (deleting.has(item.id)) return
   closeMobile()
-  if (route.name !== 'chat') void router.push({ name: 'chat' })
+  const nav = route.name !== 'chat' ? router.push({ name: 'chat' }) : Promise.resolve()
+  await Promise.all([nav, openThread(item)])
 }
 
 async function handleDeleteThread(id: string) {
-  if (busy.value) return
+  if (deleting.has(id)) return
   await removeThread(id)
   deletingId.value = ''
   toast.success(t('已删除对话'))
@@ -351,7 +342,7 @@ function toggleLanguage() {
                     class="flex size-5 flex-none items-center justify-center rounded-md bg-danger-bg text-danger hover:brightness-95"
                     :aria-label="t('确认删除')"
                     :title="t('确认删除')"
-                    :disabled="busy"
+                    :disabled="deleting.has(item.id)"
                     @click.stop="handleDeleteThread(item.id)"
                   >
                     <Check :size="11" aria-hidden="true" />

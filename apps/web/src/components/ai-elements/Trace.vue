@@ -10,7 +10,7 @@ defineProps<{ expanded?: boolean; terminal?: boolean; icon: Component; title: st
 </script>
 
 <template>
-  <Trace class="mb-1 rounded-xl border border-border bg-secondary">
+  <Trace class="rounded-lg border border-border bg-card">
     <TraceCollapsible v-slot="{ open }" :default-open="!!expanded">
       <TraceCollapsibleTrigger class="w-full rounded-xl px-3.5 py-1.5 hover:bg-accent/60">
         <TraceLine v-bind="failed ? { status: 'error' as const } : running ? { status: 'running' as const } : {}" class="w-full flex-1 items-center text-xs leading-4">

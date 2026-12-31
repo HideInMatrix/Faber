@@ -10,6 +10,7 @@ import { Item, ItemActions, ItemContent, ItemTitle } from '@/components/ui/item'
 import { Button } from '@/components/ui/button'
 import SideDrawer from '@/components/ui/drawer/SideDrawer.vue'
 import FaberMark from '@/components/FaberMark.vue'
+import type { ChatTurn } from '@micromatrix/control-plane'
 import { t } from '@/composables/useLocale'
 import { useChat } from '@/composables/useChat'
 import { isTauri } from '@tauri-apps/api/core'
@@ -27,7 +28,7 @@ const router = useRouter()
 const {
   workspace, thread, turns, draft, selected, thinkingEffort, allowedEfforts, options, model,
   browserChoice, choosingProfile, chooseBrowserProfile,
-  pluginStatus, busy, sending, stopping, refreshing, error, modelError,
+  pluginStatus, busy, sending, stopping, startedAt, refreshing, error, modelError,
   load, refreshPluginStatus,
   queued, sendAfterStop, sendNext, sendQueuedNow, removeQueued, deleting, inputDisabled, attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, stop,
 } = useChat()
@@ -37,6 +38,14 @@ const mentionLabels = computed(() => new Map(
 ))
 function threadTitle(title: string) {
   return title.replace(MENTION_PATTERN, (_, prefix, mention) => prefix + (mentionLabels.value.get(mention) ?? mention))
+}
+
+function hasActiveProcessOnly(turn: ChatTurn) {
+  const activities = turn.activities
+  if (!activities?.length) return false
+  if (activities.some(item => item.status === 'running')) return true
+  const lastOffset = activities.reduce((max, item) => Math.max(max, Math.min(item.offset, turn.answer.length)), 0)
+  return !turn.answer.slice(lastOffset).trim()
 }
 
 const workspaceVisible = ref(false)
@@ -234,10 +243,20 @@ onBeforeUnmount(() => {
             :model="turn.model"
             :streaming="sending && index === turns.length - 1"
             :stopping="stopping"
+            :hide-streaming-indicator="sending && index === turns.length - 1 && hasActiveProcessOnly(turn)"
             :status="turn.status"
             v-bind="{ ...(turn.error && { error: turn.error }), ...(turn.errorDetail && { errorDetail: turn.errorDetail }) }"
           >
-            <ToolCallGroup v-if="turn.activities?.length" :activities="turn.activities" :answer="turn.answer" :streaming="sending && index === turns.length - 1" />
+            <ToolCallGroup
+              v-if="turn.activities?.length"
+              :activities="turn.activities"
+              :answer="turn.answer"
+              :streaming="sending && index === turns.length - 1"
+              :stopping="stopping"
+              :status="turn.status"
+              :started-at="sending && index === turns.length - 1 ? startedAt : null"
+              v-bind="turn.durationMs !== undefined ? { durationMs: turn.durationMs } : {}"
+            />
             <template v-if="!turn.activities?.length && turn.tools.length" #tools>
               <details class="mb-3 rounded-xl border border-border bg-secondary px-3.5 py-2 text-xs text-muted-foreground">
                 <summary class="cursor-pointer font-medium">{{ t('{count} 步操作', { count: turn.tools.length }) }}</summary>
