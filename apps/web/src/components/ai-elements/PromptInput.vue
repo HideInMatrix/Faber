@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
-  ArrowUp, FolderOpen, Monitor, Plug, Plus, FileUp, X,
-  RefreshCw, ShieldCheck, Square,
+  ArrowUp, Folder, Monitor, Plug, Plus, FileUp, X,
+  RefreshCw, Square,
 } from '@lucide/vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import type { ChatAttachment, ChatModel, ChatPluginItem, ChatPluginStatus, ChatThinkingEffort } from '@micromatrix/control-plane'
@@ -370,7 +370,7 @@ defineExpose({ focus })
         @mousedown.prevent="insertMentionChip(item)"
         @mouseenter="mentionIndex = index"
       >
-        <span class="qc-tile !size-7 !rounded-md">
+        <span class="grid size-7 flex-none place-items-center rounded-md border border-border bg-secondary text-foreground">
           <component :is="iconFor(item.kind)" :size="14" aria-hidden="true" />
         </span>
         <span class="min-w-0 flex-1 text-left leading-tight">
@@ -404,7 +404,7 @@ defineExpose({ focus })
         aria-multiline="true"
         class="ai-prompt-editor"
         :data-empty="isEmpty ? 'true' : 'false'"
-        :data-placeholder="t('和 Faber 一起工作，输入 @ 调用工具，支持 Markdown')"
+        :data-placeholder="t('今天有什么可以帮您？')"
         :aria-label="t('消息')"
         @input="onInput"
         @paste="onPaste"
@@ -416,11 +416,11 @@ defineExpose({ focus })
       />
 
       <InputGroupAddon align="block-end" class="ai-prompt-toolbar">
-        <div class="flex min-w-0 items-center gap-1">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
           <PopoverRoot v-model:open="menuOpen">
             <PopoverTrigger as-child>
-              <InputGroupButton type="button" size="icon-sm" class="rounded-full" :disabled="disabled"
-                :aria-label="t('添加文件或插件')" :title="t('添加文件或插件')"><Plus :size="17" /></InputGroupButton>
+              <InputGroupButton type="button" size="icon-sm" class="size-8 rounded-[9px] bg-secondary text-muted-foreground hover:bg-accent hover:text-foreground" :disabled="disabled"
+                :aria-label="t('添加文件或插件')" :title="t('添加文件或插件')"><Plus :size="16" /></InputGroupButton>
             </PopoverTrigger>
             <PopoverPortal>
               <PopoverContent side="top" align="start" :side-offset="8" :collision-padding="12"
@@ -444,6 +444,26 @@ defineExpose({ focus })
               </PopoverContent>
             </PopoverPortal>
           </PopoverRoot>
+
+          <div class="inline-flex items-center rounded-[9px] border border-border bg-secondary p-0.5" role="group" :aria-label="t('工作模式')">
+            <button type="button" disabled :title="t('暂未开放')" class="cursor-not-allowed rounded-[7px] border-0 bg-transparent px-2.5 py-1 text-[12.5px] leading-[1.25] font-medium text-text-muted opacity-42">Chat</button>
+            <button type="button" class="cursor-pointer rounded-[7px] border-0 bg-card px-2.5 py-1 text-[12.5px] leading-[1.25] font-medium text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.07)]">Work</button>
+          </div>
+
+          <button
+            type="button"
+            class="ai-pill-btn ai-workspace hidden min-w-0 max-w-[136px] sm:inline-flex"
+            :disabled="disabled || sending"
+            :title="workspace"
+            :aria-label="t('工作目录')"
+            @click="emit('openWorkspace')"
+          >
+            <Folder :size="13" class="shrink-0" aria-hidden="true" />
+            <span class="truncate font-mono leading-none">{{ workspaceName }}</span>
+          </button>
+        </div>
+
+        <div class="ai-prompt-actions ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
           <Select
             :model-value="permissionMode"
             :options="permissionOptions"
@@ -453,26 +473,11 @@ defineExpose({ focus })
             class="ai-pill-select shrink-0"
             @update:model-value="value => emit('update:permissionMode', value)"
           >
-            <span class="inline-flex items-center gap-1.5 text-xs leading-none">
-              <ShieldCheck :size="13" class="shrink-0 opacity-75" />
+            <span class="inline-flex items-center gap-1 text-xs leading-none">
               <span>{{ permissionLabel }}</span>
             </span>
           </Select>
 
-          <button
-            type="button"
-            class="ai-pill-btn ai-workspace min-w-0 max-w-[160px]"
-            :disabled="disabled || sending"
-            :title="workspace"
-            :aria-label="t('工作目录')"
-            @click="emit('openWorkspace')"
-          >
-            <FolderOpen :size="13" class="shrink-0 opacity-75" />
-            <span class="truncate leading-none">{{ workspaceName }}</span>
-          </button>
-        </div>
-
-        <div class="ai-prompt-actions ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
           <ModelSelector
             v-if="modelOptions.length"
             :model="selectedModel"
@@ -496,28 +501,28 @@ defineExpose({ focus })
 
           <Button
             type="button"
-            variant="ghost"
+            variant="subtle"
             size="icon"
-            class="size-8 rounded-full text-muted-foreground hover:text-foreground"
+            class="size-8 rounded-[9px]"
             :disabled="disabled || sending || refreshingModels"
             :title="t('刷新模型')"
             :aria-label="t('刷新模型')"
             @click="emit('refreshModels')"
           >
-            <RefreshCw :size="14" :class="{ 'animate-spin': refreshingModels }" />
+            <RefreshCw :size="13" :class="{ 'animate-spin': refreshingModels }" />
           </Button>
 
           <InputGroupButton
             type="button"
             size="icon-sm" variant="default"
-            class="ml-0.5 size-8 rounded-full"
+            class="size-8 rounded-xl"
             :disabled="showStop ? stopping : !canSend"
             :aria-label="actionLabel"
             :title="sending && !showStop ? t('加入待发送列表，按 Esc 停止生成') : actionLabel"
             @click="showStop ? emit('stop') : emit('submit')"
           >
-            <Square v-if="showStop" :size="13" fill="currentColor" />
-            <ArrowUp v-else :size="17" />
+            <Square v-if="showStop" :size="12" fill="currentColor" />
+            <ArrowUp v-else :size="16" />
           </InputGroupButton>
         </div>
       </InputGroupAddon>
@@ -527,39 +532,40 @@ defineExpose({ focus })
 
 <style scoped>
 .ai-prompt-card {
-  background: oklch(var(--qc-chat-composer));
-  border: 1px solid oklch(var(--border));
-  border-radius: 22px;
-  box-shadow: 0 4px 18px rgb(0 0 0 / 0.06);
-  transition: background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out;
+  background: oklch(var(--card));
+  border: 1px solid var(--border-control);
+  border-radius: 20px;
+  padding: 14px;
+  box-shadow: var(--shadow-composer);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 .ai-prompt-card:focus-within {
-  background: oklch(var(--qc-chat-composer-focus));
-  border-color: oklch(var(--ring) / 0.6);
-  box-shadow: 0 6px 24px rgb(0 0 0 / 0.1), 0 0 0 1px oklch(var(--ring) / 0.25);
+  background: oklch(var(--card));
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-composer-focus);
 }
 .ai-prompt-editor {
   position: relative;
   display: block;
   width: 100%;
-  min-height: 56px;
+  min-height: 52px;
   max-height: 220px;
   overflow-y: auto;
-  padding: 14px 18px 8px;
+  padding: 2px 4px 8px;
   outline: none;
   color: oklch(var(--foreground));
-  font-size: 14.5px;
-  line-height: 1.65;
+  font-size: 15px;
+  line-height: 1.6;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .ai-prompt-editor[data-empty="true"]::before {
   content: attr(data-placeholder);
   position: absolute;
-  left: 18px;
-  right: 18px;
-  top: 14px;
-  color: oklch(var(--muted-foreground));
+  left: 4px;
+  right: 4px;
+  top: 2px;
+  color: var(--text-muted);
   pointer-events: none;
 }
 .ai-prompt-editor :deep(p) { margin: 0.2em 0; }
@@ -577,8 +583,9 @@ defineExpose({ focus })
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 2px 10px 10px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0 0;
 }
 .ai-pill-btn {
   display: inline-flex;
@@ -587,13 +594,13 @@ defineExpose({ focus })
   gap: 6px;
   height: 32px;
   padding: 0 10px;
-  border-radius: 9999px;
+  border-radius: 9px;
   border: 0;
-  background: transparent;
-  font-size: 12.5px;
+  background: oklch(var(--secondary));
+  font-size: 12px;
   line-height: 1;
   color: oklch(var(--muted-foreground));
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 130ms ease, color 130ms ease;
 }
 @media (max-width: 400px) {
   .ai-prompt-actions { width: 100%; gap: 2px; }
@@ -624,11 +631,12 @@ defineExpose({ focus })
 :deep(.ai-pill-select) {
   height: 32px;
   width: auto;
-  padding: 0 10px;
-  border-radius: 9999px;
-  background: transparent !important;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 0 !important;
+  background: oklch(var(--secondary)) !important;
   color: oklch(var(--muted-foreground));
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1;
 }
 :deep(.ai-pill-select:hover:not(:disabled)) {

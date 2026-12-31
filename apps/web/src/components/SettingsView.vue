@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { Eye, EyeOff, Pencil, Plus, RefreshCw, Server, Trash2 } from '@lucide/vue'
+import { Eye, EyeOff, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/vue'
 import type { ChatProviderKind, ChatProviderSaveInput, ChatProviderView, SecretUpdate } from '@micromatrix/control-plane'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
 import { FormField } from '@/components/ui/form'
-import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
+import { InputGroup, InputGroupInput } from '@/components/ui/input-group'
 import { Select } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import SideDrawer from '@/components/ui/drawer/SideDrawer.vue'
-import ListSection from '@/components/ui/workbench/ListSection.vue'
 import { t } from '@/composables/useLocale'
 import { streamPrivacyActive } from '@/lib/computer-stream'
 import { useChat } from '@/composables/useChat'
@@ -210,85 +211,81 @@ function addModelToList(id: string) {
   const current = parseModels(form.value.modelsText)
   if (!current.includes(id)) current.push(id)
   form.value.modelsText = current.join('\n')
+  toast(t('已加入 {name}', { name: id }))
 }
 
 onMounted(refresh)
 </script>
 
 <template>
-  <section class="w-full min-w-0">
+  <section class="mx-auto max-w-[920px] space-y-4 px-4 pb-10 pt-6 sm:px-8">
     <Teleport to="#page-actions">
-      <Button size="sm" variant="outline" :disabled="loading" @click="refresh">
-        <RefreshCw :size="15" :class="{ 'animate-spin': loading }" aria-hidden="true" />
+      <Button size="sm" variant="subtle" :disabled="loading" @click="refresh">
+        <RefreshCw :size="13" :class="{ 'animate-spin': loading }" aria-hidden="true" />
         <span>{{ t('刷新') }}</span>
       </Button>
       <Button size="sm" @click="startCreate">
-        <Plus :size="15" aria-hidden="true" />
+        <Plus :size="14" aria-hidden="true" />
         <span>{{ t('添加服务商') }}</span>
       </Button>
     </Teleport>
 
-    <ListSection
-      :title="t('模型服务商')"
-      :message="!providers.length ? t(loading ? '加载中' : '暂无模型服务商') : undefined"
-    >
-      <tr v-for="item in providers" :key="item.id" class="qc-tall">
-        <td>
-          <div class="qc-identity">
-            <div class="qc-tile"><Server :size="16" aria-hidden="true" /></div>
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <strong class="font-semibold">{{ item.name }}</strong>
-                <span class="rounded bg-secondary px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
-                  {{ kindOptions.find(option => option.value === item.kind)?.label }}
-                </span>
-                <span v-if="item.hasApiKey" class="rounded bg-secondary px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
-                  {{ t('已配置 API Key') }}
-                </span>
-                <span v-if="item.vision" class="rounded bg-secondary px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
-                  {{ t('视觉') }}
-                </span>
-              </div>
-              <div class="mt-0.5 truncate font-mono text-xs text-muted-foreground" :title="item.baseUrl">
-                {{ item.baseUrl }}
-              </div>
+    <Card as="section" class="overflow-hidden">
+      <div class="divide-y divide-border">
+        <div v-if="!providers.length" class="px-6 py-10 text-center text-xs text-text-muted">
+          {{ t(loading ? '加载中' : '暂无模型服务商，点击右上角添加') }}
+        </div>
+
+        <div
+          v-for="item in providers"
+          :key="item.id"
+          class="flex cursor-pointer flex-wrap items-center justify-between gap-4 px-6 py-4 transition-colors hover:bg-black/[0.015] dark:hover:bg-white/[0.02]"
+          @click="startEdit(item)"
+        >
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-sm font-medium text-foreground">{{ item.name }}</span>
+              <Badge>{{ kindOptions.find(option => option.value === item.kind)?.label }}</Badge>
+              <Badge v-if="item.hasApiKey">{{ t('已配置 API Key') }}</Badge>
+              <Badge v-if="item.vision">{{ t('视觉') }}</Badge>
+              <Badge :variant="item.enabled ? 'success' : 'default'">
+                {{ t(item.enabled ? '已启用' : '已停用') }}
+              </Badge>
+            </div>
+            <div class="mt-0.5 truncate font-mono text-xs text-text-muted" :title="item.baseUrl">
+              {{ item.baseUrl }} · {{ t('{count} 个模型', { count: item.models.length }) }}{{ item.discoverModels ? ' · ' + t('自动发现') : '' }}
             </div>
           </div>
-        </td>
-        <td>
-          <span class="qc-badge" :data-tone="item.enabled ? 'success' : undefined">
-            {{ t(item.enabled ? '已启用' : '已停用') }}
-          </span>
-        </td>
-        <td>
-          <div class="flex items-center justify-end gap-1.5">
-            <Button size="sm" variant="outline" :disabled="Boolean(testingId) || busy" @click="quickTest(item)">
+
+          <div class="flex items-center gap-1.5" @click.stop>
+            <Button size="sm" variant="secondary" :disabled="Boolean(testingId) || busy" @click="quickTest(item)">
               {{ testingId === item.id ? t('测试中…') : t('测试') }}
             </Button>
-            <Button size="icon" variant="ghost" :aria-label="t('编辑')" :title="t('编辑')" :disabled="busy" @click="startEdit(item)">
-              <Pencil :size="15" />
+            <Button size="icon" variant="subtle" class="size-8" :aria-label="t('编辑')" :title="t('编辑')" :disabled="busy" @click="startEdit(item)">
+              <Pencil :size="14" />
             </Button>
             <template v-if="deleting === item.id">
-              <Button size="sm" variant="ghost" @click="deleting = ''">{{ t('取消') }}</Button>
+              <Button size="sm" variant="subtle" @click="deleting = ''">{{ t('取消') }}</Button>
               <Button size="sm" variant="destructive" :disabled="busy" @click="confirmRemove(item.id)">
                 {{ t('确认删除') }}
               </Button>
             </template>
-            <Button v-else size="icon" variant="ghost" :aria-label="t('删除')" :title="t('删除')" :disabled="busy" @click="deleting = item.id">
-              <Trash2 :size="15" />
+            <Button v-else size="icon" variant="subtle" class="size-8" :aria-label="t('删除')" :title="t('删除')" :disabled="busy" @click="deleting = item.id">
+              <Trash2 :size="14" />
             </Button>
             <Switch
               :model-value="item.enabled"
               :disabled="busy"
+              class="ml-1"
               :aria-label="t(item.enabled ? '停用 {name}' : '启用 {name}', { name: item.name })"
               @update:model-value="value => toggleEnabled(item, value)"
             />
           </div>
-        </td>
-      </tr>
-    </ListSection>
+        </div>
+      </div>
+    </Card>
 
-    <p class="mt-3 text-xs leading-5 text-muted-foreground">
+    <p class="px-1 text-xs leading-5 text-text-muted">
       {{ t('支持 Ollama、OpenAI 兼容接口、Responses、Anthropic Messages 和 Google Gemini。API Key 仅保存在本机配置文件中。') }}
     </p>
 
@@ -298,50 +295,58 @@ onMounted(refresh)
       :busy="saving || testing || busy"
       @close="drawerOpen = false"
     >
-      <div class="grid gap-4">
+      <div class="space-y-4">
         <FormField :label="t('配置名称')">
           <input v-model="form.name" type="text" maxlength="80" :placeholder="t('例如：我的本地模型 / 自定义网关')" />
         </FormField>
 
         <FormField :label="t('协议类型')">
-          <Select v-model="form.kind" :options="kindOptions" :aria-label="t('协议类型')" />
+          <Select v-model="form.kind" :options="kindOptions" :aria-label="t('协议类型')" class="text-xs" />
         </FormField>
 
         <FormField :label="t('接口地址')">
-          <input v-model="form.baseUrl" type="url" :placeholder="baseUrlPlaceholder" />
+          <input v-model="form.baseUrl" type="url" class="font-mono text-xs" :placeholder="baseUrlPlaceholder" />
         </FormField>
 
-        <FormField :label="t('API Key（可选）')">
-          <InputGroup>
-            <InputGroupInput
-              v-model="form.apiKey"
-              :type="showKey ? 'text' : 'password'"
-              :disabled="clearKey"
-              :placeholder="form.hasApiKey && !clearKey ? t('留空则保留现有值') : t('本地服务可留空')"
-              autocomplete="off"
-            />
-            <InputGroupButton
+        <div class="space-y-1.5">
+          <label class="block text-xs font-medium text-muted-foreground">{{ t('API Key（可选）') }}</label>
+          <div class="flex gap-1.5">
+            <InputGroup class="flex-1">
+              <InputGroupInput
+                v-model="form.apiKey"
+                class="font-mono text-xs"
+                :type="showKey ? 'text' : 'password'"
+                :disabled="clearKey"
+                :placeholder="form.hasApiKey && !clearKey ? t('留空则保留现有值') : t('本地服务可留空')"
+                autocomplete="off"
+              />
+            </InputGroup>
+            <Button
               type="button"
+              variant="subtle"
+              size="icon"
+              class="size-9 flex-none rounded-[10px]"
               :disabled="streamPrivacyActive"
+              :title="t(showKey ? '隐藏 API Key' : '显示 API Key')"
               :aria-label="t(showKey ? '隐藏 API Key' : '显示 API Key')"
               @click="showKey = !showKey"
             >
-              <EyeOff v-if="showKey" :size="15" />
-              <Eye v-else :size="15" />
-            </InputGroupButton>
-          </InputGroup>
-          <div v-if="form.hasApiKey" class="flex items-center justify-between text-xs text-muted-foreground">
+              <EyeOff v-if="showKey" :size="14" />
+              <Eye v-else :size="14" />
+            </Button>
+          </div>
+          <div v-if="form.hasApiKey" class="flex items-center justify-between text-[11px] text-text-muted">
             <span>{{ clearKey ? t('保存时将清除已保存的 API Key') : t('已保存 API Key，留空保留') }}</span>
-            <button type="button" class="cursor-pointer underline hover:text-foreground" @click="clearKey = !clearKey; form.apiKey = ''">
+            <button type="button" class="cursor-pointer border-0 bg-transparent p-0 text-muted-foreground underline hover:text-foreground" @click="clearKey = !clearKey; form.apiKey = ''">
               {{ clearKey ? t('撤销清除') : t('清除') }}
             </button>
           </div>
-        </FormField>
+        </div>
 
-        <div class="flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
+        <div class="flex items-center justify-between gap-3 rounded-xl bg-secondary px-3.5 py-2.5">
           <div>
-            <div class="text-xs font-medium">{{ t('自动拉取模型列表') }}</div>
-            <div class="text-[11px] text-muted-foreground">
+            <div class="text-xs font-medium text-foreground">{{ t('自动拉取模型列表') }}</div>
+            <div class="text-[11px] text-text-muted">
               {{ form.kind === 'ollama' ? t('通过 /api/tags 自动发现模型') : t('通过 /models 自动发现模型') }}
             </div>
           </div>
@@ -351,61 +356,55 @@ onMounted(refresh)
         <FormField :label="t('自定义模型（每行一个，可选）')">
           <textarea
             v-model="form.modelsText"
+            class="font-mono text-xs"
             rows="3"
             :placeholder="form.kind === 'ollama' ? 'qwen3.5:9b' : 'model-name'"
           />
         </FormField>
 
-        <div class="flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
+        <div class="flex items-center justify-between gap-3 rounded-xl bg-secondary px-3.5 py-2.5">
           <div>
-            <div class="text-xs font-medium">{{ t('支持图片输入（视觉 / 截图）') }}</div>
-            <div class="text-[11px] text-muted-foreground">{{ t('开启后会将工具返回的截图传给模型') }}</div>
+            <div class="text-xs font-medium text-foreground">{{ t('支持图片输入（视觉 / 截图）') }}</div>
+            <div class="text-[11px] text-text-muted">{{ t('开启后会将工具返回的截图传给模型') }}</div>
           </div>
           <Switch v-model="form.vision" :aria-label="t('支持图片输入（视觉 / 截图）')" />
         </div>
 
-        <div class="flex items-center justify-between rounded-lg border border-border px-3 py-2.5">
-          <div class="text-xs font-medium">{{ t('启用此配置') }}</div>
+        <div class="flex items-center justify-between gap-3 rounded-xl bg-secondary px-3.5 py-2.5">
+          <div class="text-xs font-medium text-foreground">{{ t('启用此配置') }}</div>
           <Switch v-model="form.enabled" :aria-label="t('启用此配置')" />
         </div>
 
-        <p v-if="formError" role="alert" class="text-xs text-destructive">{{ t(formError) }}</p>
+        <p v-if="formError" role="alert" class="text-xs text-danger">{{ t(formError) }}</p>
 
-        <div v-if="testedModels.length" class="rounded-lg bg-secondary p-2.5">
-          <div class="mb-1.5 text-xs font-medium">{{ t('发现的模型（点击可加入自定义列表）') }}</div>
+        <div v-if="testedModels.length" class="rounded-xl bg-secondary p-3">
+          <div class="mb-2 text-xs font-medium text-foreground">{{ t('发现的模型（点击可加入自定义列表）') }}</div>
           <div class="flex flex-wrap gap-1.5">
             <button
               v-for="id in testedModels.slice(0, 24)"
               :key="id"
               type="button"
-              class="cursor-pointer rounded bg-background px-2 py-0.5 font-mono text-[11px] hover:bg-accent"
+              class="cursor-pointer rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-foreground hover:bg-accent"
               @click="addModelToList(id)"
             >
-              {{ id }}
+              + {{ id }}
             </button>
           </div>
-          <div v-if="testedModels.length > 24" class="mt-1.5 text-[11px] text-muted-foreground">
+          <div v-if="testedModels.length > 24" class="mt-1.5 text-[11px] text-text-muted">
             {{ t('共 {count} 个模型', { count: testedModels.length }) }}
           </div>
         </div>
       </div>
 
       <template #footer>
-        <Button variant="ghost" :disabled="saving || testing" @click="drawerOpen = false">{{ t('取消') }}</Button>
-        <Button variant="outline" :disabled="saving || testing" @click="runTest">
+        <Button variant="subtle" size="sm" :disabled="saving || testing" @click="drawerOpen = false">{{ t('取消') }}</Button>
+        <Button variant="secondary" size="sm" :disabled="saving || testing" @click="runTest">
           {{ testing ? t('测试中…') : t('测试连接') }}
         </Button>
-        <Button :disabled="saving || testing" @click="save">
+        <Button size="sm" :disabled="saving || testing" @click="save">
           {{ saving ? t('保存中…') : t('保存') }}
         </Button>
       </template>
     </SideDrawer>
   </section>
 </template>
-
-<style scoped>
-:deep(.qc-table th:last-child),
-:deep(.qc-table td:last-child) {
-  width: 240px;
-}
-</style>

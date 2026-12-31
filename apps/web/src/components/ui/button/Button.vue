@@ -4,11 +4,7 @@ import { Primitive, type PrimitiveProps } from 'reka-ui'
 import { cn } from '@/lib/utils'
 import { buttonVariants, type ButtonVariants } from '.'
 
-// Vue's SFC runtime-prop extractor cannot walk Reka UI's flattened declaration
-// bundle. Keep inheritance for typing, but declare runtime-consumed props here.
 interface Props extends /* @vue-ignore */ ButtonHTMLAttributes {
-  // Explicit declarations are required for Vue's runtime prop extraction.
-  // Without these, Primitive falls back to a div instead of a native button.
   as?: Exclude<PrimitiveProps['as'], undefined>
   asChild?: boolean
   variant?: ButtonVariants['variant']
@@ -27,8 +23,9 @@ const props = withDefaults(defineProps<Props>(), {
 const semanticForeground = computed(() => {
   const variant = props.variant ?? 'default'
   if (variant === 'default') return 'oklch(var(--primary-foreground))'
-  if (variant === 'secondary') return 'oklch(var(--secondary-foreground))'
-  if (variant === 'destructive') return 'white'
+  if (variant === 'secondary') return 'oklch(var(--foreground))'
+  if (variant === 'subtle') return 'oklch(var(--muted-foreground))'
+  if (variant === 'destructive' || variant === 'destructiveOutline') return 'var(--danger)'
   return ''
 })
 </script>
@@ -36,6 +33,7 @@ const semanticForeground = computed(() => {
 <template>
   <Primitive
     data-slot="button"
+    :data-variant="props.variant ?? 'default'"
     :as="props.as"
     :as-child="props.asChild"
     :class="cn(buttonVariants({ variant: props.variant, size: props.size }), props.class)"

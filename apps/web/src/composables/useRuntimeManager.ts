@@ -28,6 +28,7 @@ let lifecycleSequence = 0
 let startupAbort: AbortController | null = null
 const copiedUrl = ref('')
 let pollTimer = 0
+let pollSubscribers = 0
 let initializePromise: Promise<void> | null = null
 let initializationErrorShown = false
 
@@ -271,11 +272,13 @@ export function useRuntimeManager() {
   }
 
   onMounted(() => {
+    pollSubscribers++
     void initialize()
     if (!pollTimer) pollTimer = window.setInterval(() => void pollRuntime(), 1000)
   })
   onBeforeUnmount(() => {
-    if (pollTimer) {
+    pollSubscribers = Math.max(0, pollSubscribers - 1)
+    if (pollSubscribers === 0 && pollTimer) {
       window.clearInterval(pollTimer)
       pollTimer = 0
     }

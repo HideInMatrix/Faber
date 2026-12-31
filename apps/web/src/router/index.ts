@@ -12,8 +12,8 @@ export type AppRouteName =
 export type WorkbenchMode = 'runtime' | 'chat'
 const modeKey = 'faber-workbench-mode'
 function startMode(): WorkbenchMode {
-  try { return localStorage.getItem(modeKey) === 'chat' ? 'chat' : 'runtime' }
-  catch { return 'runtime' }
+  try { return localStorage.getItem(modeKey) === 'runtime' ? 'runtime' : 'chat' }
+  catch { return 'chat' }
 }
 
 export const workbenchMode = shallowRef<WorkbenchMode>(startMode())

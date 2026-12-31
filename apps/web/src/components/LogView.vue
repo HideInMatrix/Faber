@@ -1,18 +1,33 @@
 <script setup lang="ts">
 import { t } from '../composables/useLocale'
-
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
-import { Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { desktopApi } from '../api/desktop'
 import type { LogEntryDto } from '../types'
 import LogPanel from './LogPanel.vue'
 
+type LogLevel = 'ALL' | 'INFO' | 'WARN' | 'ERROR'
+
 const logs = ref<LogEntryDto[]>([])
 const clearing = ref(false)
+const levelFilter = ref<LogLevel>('ALL')
+const searchQuery = ref('')
 let cursor = 0
 let pollTimer = 0
+
+const levels: LogLevel[] = ['ALL', 'INFO', 'WARN', 'ERROR']
+
+const filteredLogs = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return logs.value.filter(entry => {
+    const match = /^\[(debug|info|warn|error)\] /.exec(entry.message)
+    const lv = (match?.[1] ?? 'info').toUpperCase()
+    if (levelFilter.value !== 'ALL' && lv !== levelFilter.value) return false
+    if (q && !entry.message.toLowerCase().includes(q)) return false
+    return true
+  })
+})
 
 async function refreshLogs(surfaceError = false) {
   if (clearing.value) return
@@ -50,18 +65,38 @@ onBeforeUnmount(() => window.clearInterval(pollTimer))
 </script>
 
 <template>
-  <section class="w-full">
-    <Teleport to="#page-actions">
-      <Button
-        size="sm"
-        variant="destructiveOutline"
-        :disabled="clearing || logs.length === 0"
-        @click="clearLogs"
-      >
-        <Trash2 :size="14" />
-        {{ t("清除") }}
-      </Button>
-    </Teleport>
-    <LogPanel :logs="logs" />
+  <section class="mx-auto max-w-[920px] space-y-4 px-4 pb-10 pt-6 sm:px-8">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="inline-flex items-center rounded-[9px] border border-border bg-secondary p-0.5" role="group" :aria-label="t('日志级别筛选')">
+        <button
+          v-for="lv in levels"
+          :key="lv"
+          type="button"
+          class="cursor-pointer rounded-[7px] border-0 px-2.5 py-1 text-[12.5px] leading-[1.25] font-medium transition-colors"
+          :class="levelFilter === lv
+            ? 'bg-card text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.07)]'
+            : 'bg-transparent text-muted-foreground hover:text-foreground'"
+          @click="levelFilter = lv"
+        >{{ lv === 'ALL' ? t('全部') : lv }}</button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <input
+          v-model="searchQuery"
+          type="search"
+          :placeholder="t('搜索日志...')"
+          :aria-label="t('搜索日志...')"
+          class="h-8 w-48 rounded-[10px] border border-border bg-secondary px-3 text-xs text-foreground transition-colors placeholder:text-text-muted focus:border-border-strong focus:bg-card focus:outline-none"
+        />
+        <Button
+          size="sm"
+          variant="secondary"
+          :disabled="clearing || logs.length === 0"
+          @click="clearLogs"
+        >{{ t("清空") }}</Button>
+      </div>
+    </div>
+
+    <LogPanel :logs="filteredLogs" />
   </section>
 </template>

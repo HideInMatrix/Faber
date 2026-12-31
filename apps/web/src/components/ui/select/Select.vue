@@ -40,29 +40,31 @@ onMounted(() => {
       v-bind="$attrs"
       data-slot="select-trigger"
       :class="cn(
-        'qc-field flex h-9 w-full min-w-0 cursor-pointer items-center rounded-lg font-normal leading-none',
-        compact ? 'justify-center px-1 text-xs' : 'justify-between gap-2 px-2.5 text-sm',
+        'flex h-9 w-full min-w-0 cursor-pointer items-center rounded-[10px] border border-border bg-secondary font-normal leading-none text-foreground transition-colors',
+        'focus:border-border-strong focus:bg-card focus:outline-none',
+        'disabled:cursor-not-allowed disabled:opacity-55',
+        compact ? 'justify-center px-1 text-xs' : 'justify-between gap-2 px-3 text-sm',
         props.class,
       )"
     >
       <SelectValue class="inline-flex min-w-0 items-center truncate leading-none"><slot>{{ selected?.label }}</slot></SelectValue>
-      <SelectIcon v-if="!compact" as-child><ChevronDown class="size-4 shrink-0 opacity-60" /></SelectIcon>
+      <SelectIcon v-if="!compact" as-child><ChevronDown class="size-3.5 shrink-0 opacity-60" /></SelectIcon>
     </SelectTrigger>
     <SelectPortal :to="portal">
       <SelectContent
         data-slot="select-content"
         position="popper" align="start" :side-offset="4" :collision-padding="8"
-        class="qc-menu overflow-hidden text-sm font-normal"
+        class="z-40 min-w-40 overflow-hidden rounded-xl border border-border bg-card p-1 text-sm font-normal text-foreground shadow-[0_10px_28px_rgba(0,0,0,0.12)]"
         style="min-width: var(--reka-select-trigger-width); max-width: var(--reka-select-content-available-width)"
       >
         <SelectViewport style="max-height: min(18rem, calc(var(--reka-select-content-available-height) - 8px))">
           <SelectItem
             v-for="option in options" :key="option.value" :value="option.value"
             data-slot="select-item"
-            class="relative flex cursor-pointer select-none items-center rounded-lg py-2 pl-2.5 pr-8 outline-none"
+            class="relative flex cursor-pointer select-none items-center rounded-lg py-2 pl-2.5 pr-8 text-[13px] outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45 data-[highlighted]:bg-accent"
           >
             <SelectItemText>{{ option.label }}</SelectItemText>
-            <SelectItemIndicator class="absolute right-2 flex"><Check class="size-4" /></SelectItemIndicator>
+            <SelectItemIndicator class="absolute right-2 flex"><Check class="size-3.5" /></SelectItemIndicator>
           </SelectItem>
         </SelectViewport>
       </SelectContent>

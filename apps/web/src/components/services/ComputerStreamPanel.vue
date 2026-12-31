@@ -370,8 +370,8 @@ onBeforeUnmount(() => {
 <template>
   <Collapsible :open="expanded" @update:open="setExpanded">
     <CollapsibleTrigger as-child>
-      <Button :variant="live ? 'outline' : 'ghost'" :size="live ? 'sm' : 'icon'" :title="title" :aria-label="t('实时流')">
-        <MonitorPlay :size="16" :class="{ active: live }" aria-hidden="true" />
+      <Button :variant="live ? 'outline' : 'subtle'" :size="live ? 'sm' : 'icon'" :class="{ 'size-8': !live }" :title="title" :aria-label="t('实时流')">
+        <MonitorPlay :size="14" :class="{ active: live }" aria-hidden="true" />
         <span v-if="live" class="max-w-28 truncate">{{ title }}</span>
       </Button>
     </CollapsibleTrigger>
@@ -503,7 +503,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .stream-panel:not([hidden]) {
-  position: fixed; top: 62px; right: var(--qc-gutter); z-index: 80;
+  position: fixed; top: 62px; right: 24px; z-index: 80;
   display: flex; flex-direction: column; gap: 8px; box-sizing: border-box;
   width: 460px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow: hidden;
   padding: 8px 12px 12px; background: oklch(var(--background)); border: 1px solid oklch(var(--border));

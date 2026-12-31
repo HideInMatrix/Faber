@@ -89,13 +89,13 @@ const modelLabel = computed(() => {
         :title="modelTitle"
         v-bind="{ 'aria-description': modelTitle }"
         :disabled="disabled || refreshing"
-        class="ai-model-select ml-auto min-w-0 max-w-[min(220px,100%)] rounded-full text-muted-foreground hover:text-foreground"
+        class="ai-model-select h-8 min-w-0 max-w-[140px] rounded-[9px] bg-secondary px-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
       >
         <span class="truncate">{{ modelLabel }}</span>
         <ChevronDownIcon :size="13" />
       </InputGroupButton>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="start" :collision-padding="8" class="qc-menu w-60 max-w-[calc(100vw-16px)] max-h-[50vh] overflow-y-auto">
+    <DropdownMenuContent align="start" :collision-padding="8" class="z-40 max-h-[50vh] w-60 max-w-[calc(100vw-16px)] overflow-y-auto rounded-xl border border-border bg-card p-1 text-foreground shadow-[0_10px_28px_rgba(0,0,0,0.12)]">
       <DropdownMenuRadioGroup v-model="model">
         <template v-for="(provider, index) in providers" :key="provider.id">
           <DropdownMenuSeparator v-if="index > 0" />
@@ -123,13 +123,13 @@ const modelLabel = computed(() => {
         :aria-label="t('思考强度')"
         v-bind="{ 'aria-description': currentEffort }"
         :disabled="disabled || refreshing"
-        class="ai-effort-select min-w-0 rounded-full text-muted-foreground hover:text-foreground"
+        class="ai-effort-select h-8 min-w-0 rounded-[9px] bg-secondary px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
       >
         {{ currentEffort }}
         <ChevronDownIcon :size="13" />
       </InputGroupButton>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="start" :collision-padding="8" class="qc-menu w-36 max-h-[50vh] overflow-y-auto">
+    <DropdownMenuContent align="start" :collision-padding="8" class="z-40 max-h-[50vh] w-36 overflow-y-auto rounded-xl border border-border bg-card p-1 text-foreground shadow-[0_10px_28px_rgba(0,0,0,0.12)]">
       <DropdownMenuRadioGroup v-model="effort" v-bind="{ 'aria-label': t('思考强度') }">
         <DropdownMenuRadioItem
           v-for="item in efforts"

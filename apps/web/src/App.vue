@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { t } from './composables/useLocale'
-
 import { computed, onMounted, onBeforeUnmount, provide, ref, watch } from 'vue'
-import { ChevronRight, Moon, Sun } from '@lucide/vue'
+import { Menu, Moon, Sun } from '@lucide/vue'
 import { useAppUpdater } from './composables/useAppUpdater'
-import { RouterView, useRoute } from 'vue-router'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 import { darkAppearance, toggleAppearance } from './composables/useAppearance'
 import { approvalModalActive } from './components/ui/drawer/context'
 import { Toaster } from 'vue-sonner'
@@ -14,10 +13,39 @@ import Confirmation from './components/ai-elements/Confirmation.vue'
 import ComputerStreamPanel from './components/services/ComputerStreamPanel.vue'
 import AppSidebar from './components/AppSidebar.vue'
 import { usePermissionRequests } from './composables/usePermissionRequests'
+import { useRuntimeManager } from './composables/useRuntimeManager'
 
 const route = useRoute()
+const router = useRouter()
 const workBody = ref<HTMLElement | null>(null)
-const pageName = computed(() => ({ chat: t('对话'), runtime: 'Runtime', plugins: t('插件'), logs: t('运行日志'), settings: t('设置'), about: t('关于') })[String(route.name) as 'chat' | 'runtime' | 'plugins' | 'logs' | 'settings' | 'about'] ?? 'Runtime')
+const mobileMenuOpen = ref(false)
+const runtimeManager = useRuntimeManager()
+
+const isChat = computed(() => route.name === 'chat')
+const pageName = computed(() => ({
+  chat: t('对话'),
+  runtime: 'Runtime',
+  plugins: t('插件'),
+  logs: t('运行日志'),
+  settings: t('模型服务商'),
+  about: t('关于 Faber'),
+})[String(route.name) as 'chat' | 'runtime' | 'plugins' | 'logs' | 'settings' | 'about'] ?? 'Runtime')
+
+const pillText = computed(() => {
+  if (!runtimeManager.ready.value) return t('Runtime 加载中')
+  if (runtimeManager.lifecycleAction.value === 'stop') return t('Runtime 停止中…')
+  if (runtimeManager.lifecycleAction.value === 'start') return t('Runtime 启动中…')
+  if (runtimeManager.running.value) return t('Runtime 运行中')
+  return t(runtimeManager.runtime.value?.exit_reason ? 'Runtime 异常' : 'Runtime 已停止')
+})
+
+const pillDotClass = computed(() => {
+  if (runtimeManager.running.value) return 'bg-success'
+  if (runtimeManager.lifecycleAction.value) return 'bg-warning'
+  if (runtimeManager.ready.value && runtimeManager.runtime.value?.exit_reason) return 'bg-danger'
+  return 'bg-text-muted'
+})
+
 watch(() => route.name, () => { if (workBody.value) workBody.value.scrollTop = 0 })
 
 const updater = useAppUpdater()
@@ -41,32 +69,75 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
 </script>
 
 <template>
-  <div class="qc-shell">
-    <AppSidebar />
-    <main class="qc-work" aria-labelledby="current-page-title">
-      <header class="qc-top">
-        <div class="flex min-w-0 items-center gap-2 text-sm">
-          <span class="text-muted-foreground">{{ t('工作台') }}</span>
-          <ChevronRight :size="14" class="text-muted-foreground" aria-hidden="true" />
-          <h1 id="current-page-title" class="m-0 truncate text-sm font-semibold">{{ pageName }}</h1>
+  <div class="flex h-full w-full overflow-hidden bg-background">
+    <AppSidebar v-model:mobile-open="mobileMenuOpen" />
+    <div class="relative flex min-w-0 flex-1 flex-col bg-background">
+      <header
+        class="relative z-20 flex h-[54px] shrink-0 items-center justify-between gap-3 border-b bg-background px-4 sm:px-6"
+        :class="isChat ? 'border-transparent' : 'border-border'"
+      >
+        <div class="flex min-w-0 items-center gap-2">
+          <Button
+            variant="subtle"
+            size="icon"
+            class="size-8 lg:hidden"
+            :aria-label="t('打开菜单')"
+            @click="mobileMenuOpen = true"
+          >
+            <Menu :size="16" aria-hidden="true" />
+          </Button>
+          <h1
+            id="current-page-title"
+            :class="isChat ? 'sr-only' : 'm-0 truncate font-serif text-[17px] font-medium text-foreground'"
+          >{{ pageName }}</h1>
         </div>
-        <div class="flex shrink-0 items-center gap-2">
+
+        <!-- Centered Runtime Status Pill (Chat view only) -->
+        <div
+          v-if="isChat"
+          class="hidden items-center gap-1.5 rounded-full bg-secondary px-3 py-1 text-[12px] text-muted-foreground sm:flex"
+        >
+          <span class="size-1.5 flex-none rounded-full" :class="pillDotClass" aria-hidden="true" />
+          <span>{{ pillText }}</span>
+          <span class="text-border-strong">·</span>
+          <button
+            type="button"
+            class="cursor-pointer border-0 bg-transparent p-0 text-[12px] font-medium text-link hover:underline"
+            @click="router.push({ name: 'runtime' })"
+          >{{ t('管理') }}</button>
+        </div>
+
+        <div class="flex shrink-0 items-center gap-1.5">
           <ComputerStreamPanel />
-          <div id="page-actions" class="flex items-center gap-2 empty:hidden" />
-          <Button variant="ghost" size="icon" :aria-label="t(darkAppearance ? '切换为浅色' : '切换为深色')" :title="t(darkAppearance ? '切换为浅色' : '切换为深色')" @click="toggleAppearance">
-            <Sun v-if="darkAppearance" :size="16" aria-hidden="true" /><Moon v-else :size="16" aria-hidden="true" />
+          <div id="page-actions" class="flex items-center gap-1.5 empty:hidden" />
+          <Button
+            variant="subtle"
+            size="icon"
+            class="size-8"
+            :aria-label="t(darkAppearance ? '切换浅色模式' : '切换深色模式')"
+            :title="t(darkAppearance ? '切换浅色模式' : '切换深色模式')"
+            @click="toggleAppearance"
+          >
+            <Sun v-if="darkAppearance" :size="14" aria-hidden="true" /><Moon v-else :size="14" aria-hidden="true" />
           </Button>
         </div>
       </header>
-      <div ref="workBody" class="qc-work-body">
-        <div :class="route.name === 'chat' ? 'h-full' : 'qc-page'"><RouterView /></div>
-      </div>
-    </main>
+
+      <main ref="workBody" class="min-h-0 min-w-0 flex-1 overflow-y-auto" aria-labelledby="current-page-title">
+        <div :class="isChat ? 'h-full' : 'w-full min-w-0'"><RouterView /></div>
+      </main>
+    </div>
   </div>
 
   <Toaster position="top-center" :duration="4000" rich-colors close-button />
 
-  <Confirmation v-if="activePermissionRequest" :key="activePermissionRequest.request_id"
-    :request="activePermissionRequest" :busy="permissionResponding" :summary="permissionArguments"
-    :failure="permissionFailure" @decide="respondPermission" />
+  <Confirmation
+    v-if="activePermissionRequest"
+    :key="activePermissionRequest.request_id"
+    :request="activePermissionRequest"
+    :busy="permissionResponding"
+    :summary="permissionArguments"
+    :failure="permissionFailure"
+    @decide="respondPermission"
+  />
 </template>

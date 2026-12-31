@@ -7,6 +7,9 @@ import { t } from '../../composables/useLocale'
 import { desktopApi } from '../../api/desktop'
 import type { OAuthClientDto } from '../../types'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+
 const props = defineProps<{ locked: boolean }>()
 const pendingDelete = ref<string | null>(null)
 const clients = ref<OAuthClientDto[]>([])
@@ -104,51 +107,65 @@ async function pruneDuplicates() {
 }
 onMounted(refresh)
 </script>
+
 <template>
-  <section class="min-w-0">
-    <div class="qc-rule-head flex items-center justify-between gap-3">
-      <h2 class="qc-section-title">{{ t('OAuth 客户端') }}</h2>
+  <Card as="section" class="overflow-hidden">
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-6 py-4">
+      <h2 class="m-0 font-serif text-[17px] leading-[1.4] font-medium text-foreground">{{ t('OAuth 客户端') }}</h2>
       <div class="flex flex-wrap items-center gap-2">
         <Button
           v-if="duplicateCount > 0"
-          variant="outline"
+          variant="secondary"
           size="sm"
           :disabled="locked || busy"
           :title="locked ? t('停止 Runtime 后可修改') : t('清理同域名下的闲置重复凭证')"
           @click="pruneDuplicates"
         >{{ t('清理重复 ({count})', { count: duplicateCount }) }}</Button>
-        <Button variant="outline" size="sm" :disabled="busy" @click="refresh"><RefreshCw :size="15" />{{ t('刷新') }}</Button>
+        <Button variant="subtle" size="sm" :disabled="busy" @click="refresh">
+          <RefreshCw :size="13" aria-hidden="true" />{{ t('刷新') }}
+        </Button>
       </div>
     </div>
-    <p v-if="error" role="alert" class="text-xs text-destructive">{{ error }}</p>
-    <p v-else-if="!clients.length" class="py-3 text-sm text-muted-foreground">{{ t('暂无客户端') }}</p>
-    <div v-else class="grid gap-3">
-      <div v-for="client in clients" :key="client.client_id" class="grid min-w-0 gap-2 rounded-lg bg-card p-3">
-        <div class="flex items-center justify-between gap-3">
+
+    <p v-if="error" role="alert" class="px-6 py-4 text-xs text-danger">{{ error }}</p>
+    <p v-else-if="!clients.length" class="px-6 py-8 text-center text-xs text-text-muted">{{ t('暂无客户端') }}</p>
+    <div v-else class="divide-y divide-border">
+      <div v-for="client in clients" :key="client.client_id" class="grid min-w-0 gap-2 px-6 py-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex min-w-0 flex-wrap items-center gap-2">
-            <strong>{{ client.client_name }}</strong>
-            <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{{ statusLabel(client) }}</span>
+            <strong class="text-sm font-medium text-foreground">{{ client.client_name }}</strong>
+            <Badge :variant="(client.active_sessions ?? 0) > 0 ? 'success' : 'default'">{{ statusLabel(client) }}</Badge>
+            <span class="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{{ client.token_endpoint_auth_method }}</span>
           </div>
-          <div class="flex flex-wrap items-center justify-end gap-2">
-            <span class="text-xs text-muted-foreground">{{ client.token_endpoint_auth_method }}</span>
-            <Button variant="destructiveOutline" size="sm" :disabled="locked || busy" :title="locked ? t('停止 Runtime 后可修改') : t('删除 OAuth 客户端')" @click="pendingDelete = client.client_id"><Trash2 :size="15" aria-hidden="true" />{{ t('删除') }}</Button>
-          </div>
+          <Button
+            variant="destructive"
+            size="sm"
+            :disabled="locked || busy"
+            :title="locked ? t('停止 Runtime 后可修改') : t('删除 OAuth 客户端')"
+            @click="pendingDelete = client.client_id"
+          ><Trash2 :size="13" aria-hidden="true" />{{ t('删除') }}</Button>
         </div>
-        <div v-if="pendingDelete === client.client_id" class="flex flex-wrap items-center gap-2 text-xs" role="group" :aria-label="t('删除 OAuth 客户端')">
-          <span class="flex-1">{{ t('删除后该客户端需重新注册及授权。') }}</span>
-          <Button size="sm" variant="outline" :disabled="busy" @click="pendingDelete = null"><X :size="15" aria-hidden="true" />{{ t('取消') }}</Button>
-          <Button size="sm" variant="destructiveOutline" :disabled="locked || busy" @click="remove(client.client_id)"><Check :size="15" aria-hidden="true" />{{ t('确认') }}</Button>
+
+        <div v-if="pendingDelete === client.client_id" class="flex flex-wrap items-center gap-2 rounded-xl bg-secondary px-3 py-2 text-xs" role="group" :aria-label="t('删除 OAuth 客户端')">
+          <span class="flex-1 text-foreground">{{ t('删除后该客户端需重新注册及授权。') }}</span>
+          <Button size="sm" variant="subtle" :disabled="busy" @click="pendingDelete = null"><X :size="13" aria-hidden="true" />{{ t('取消') }}</Button>
+          <Button size="sm" variant="destructive" :disabled="locked || busy" @click="remove(client.client_id)"><Check :size="13" aria-hidden="true" />{{ t('确认') }}</Button>
         </div>
+
         <div v-if="client.last_resource" class="flex min-w-0 items-center gap-2 text-xs">
-          <span class="text-muted-foreground">{{ t('绑定域名') }}</span>
-          <code class="min-w-0 flex-1 break-all">{{ formatResource(client.last_resource) }}</code>
+          <span class="text-text-muted">{{ t('绑定域名') }}</span>
+          <code class="min-w-0 flex-1 break-all font-mono text-muted-foreground">{{ formatResource(client.last_resource) }}</code>
         </div>
-        <div class="flex min-w-0 items-center gap-2"><span class="text-xs text-muted-foreground">Client ID</span><code class="min-w-0 flex-1 break-all text-xs">{{ client.client_id }}</code><Button variant="ghost" size="icon" :aria-label="t('复制')" @click="copy(client.client_id)"><Copy :size="15" /></Button></div>
-        <Disclosure class="text-xs">
+        <div class="flex min-w-0 items-center gap-2">
+          <span class="text-xs text-text-muted">Client ID</span>
+          <code class="min-w-0 flex-1 break-all font-mono text-xs text-muted-foreground">{{ client.client_id }}</code>
+          <Button variant="subtle" size="icon" class="size-7" :aria-label="t('复制')" @click="copy(client.client_id)"><Copy :size="13" /></Button>
+        </div>
+        <Disclosure class="text-xs text-muted-foreground">
           <template #title>{{ t('重定向 URI') }} ({{ client.redirect_uris.length }})</template>
-          <div class="grid gap-1 break-all text-muted-foreground"><div v-for="uri in client.redirect_uris" :key="uri">{{ uri }}</div></div>
+          <div class="grid gap-1 break-all font-mono text-[11px] text-muted-foreground"><div v-for="uri in client.redirect_uris" :key="uri">{{ uri }}</div></div>
         </Disclosure>
       </div>
     </div>
-  </section>
+  </Card>
 </template>

@@ -21,9 +21,23 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="grid gap-4">
-    <AboutView v-model:prefix="updater.prefixDraft.value" :version="version" :update="updater.state" :native="updater.native" :busy="updater.busy.value" :progress="updater.progress.value" @check="updater.check" @install="updater.install" @restart="updater.restart" @save-prefix="updater.savePrefix">
-      <template #components><CloudflaredUpdate /><ManagedCliUpdate component="ngrok" /><ManagedCliUpdate component="frpc" /><TailscaleUpdate /></template>
-    </AboutView>
-  </div>
+  <AboutView
+    v-model:prefix="updater.prefixDraft.value"
+    :version="version"
+    :update="updater.state"
+    :native="updater.native"
+    :busy="updater.busy.value"
+    :progress="updater.progress.value"
+    @check="updater.check"
+    @install="updater.install"
+    @restart="updater.restart"
+    @save-prefix="updater.savePrefix"
+  >
+    <template #components>
+      <CloudflaredUpdate />
+      <ManagedCliUpdate component="ngrok" />
+      <ManagedCliUpdate component="frpc" />
+      <TailscaleUpdate />
+    </template>
+  </AboutView>
 </template>

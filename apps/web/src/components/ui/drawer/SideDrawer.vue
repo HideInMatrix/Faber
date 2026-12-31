@@ -46,13 +46,26 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <dialog ref="panel" class="qc-drawer" :class="{ 'is-closing': closing }" :aria-labelledby="titleId" @cancel.prevent="dismiss" @animationend.self="onAnimationEnd">
-      <header class="qc-drawer-head">
-        <h2 :id="titleId" class="qc-section-title">{{ title }}</h2>
-        <Button variant="ghost" size="icon" class="qc-drawer-close" :aria-label="t('关闭')" :disabled="busy || closing" @click="dismiss"><X :size="22" :stroke-width="2.15" aria-hidden="true" /></Button>
+    <dialog
+      ref="panel"
+      class="qc-drawer fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none w-[min(460px,100%)] max-w-none grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden border-0 border-l border-border bg-card p-0 text-foreground shadow-[-12px_0_40px_rgba(0,0,0,0.16)]"
+      :class="{ 'is-closing': closing }"
+      :aria-labelledby="titleId"
+      @cancel.prevent="dismiss"
+      @animationend.self="onAnimationEnd"
+    >
+      <header class="flex items-center justify-between gap-2 border-b border-border px-5 py-3.5">
+        <h2 :id="titleId" class="m-0 font-serif text-[17px] leading-[1.4] font-medium text-foreground">{{ title }}</h2>
+        <Button variant="subtle" size="icon" class="size-7 [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:w-10" :aria-label="t('关闭')" :disabled="busy || closing" @click="dismiss">
+          <X :size="15" aria-hidden="true" />
+        </Button>
       </header>
-      <div class="qc-drawer-body"><slot /></div>
-      <footer v-if="$slots.footer" class="qc-drawer-foot"><slot name="footer" :dismiss="dismiss" :closing="closing" /></footer>
+      <div class="qc-drawer-body min-h-0 overflow-auto overscroll-contain p-5 [&_[role=alert]]:[overflow-wrap:anywhere] [&_[role=status]]:[overflow-wrap:anywhere] [&_fieldset]:m-0 [&_fieldset]:min-w-0 [&_fieldset]:border-0 [&_fieldset]:p-0">
+        <slot />
+      </div>
+      <footer v-if="$slots.footer" class="flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3.5">
+        <slot name="footer" :dismiss="dismiss" :closing="closing" />
+      </footer>
     </dialog>
   </Teleport>
 </template>

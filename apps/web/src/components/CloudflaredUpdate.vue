@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Cloud, Download, RefreshCw, CheckCircle2, Info, AlertCircle, LoaderCircle } from '@lucide/vue'
+import { Download, RefreshCw } from '@lucide/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { desktopApi } from '../api/desktop'
 import type { CloudflaredStatusDto } from '../types'
 import { dateLocale, t } from '../composables/useLocale'
@@ -19,16 +20,22 @@ const appBusy = computed(() => ['checking', 'downloading', 'installing', 'instal
 const checking = computed(() => action.value === 'checking' || status.value?.phase === 'checking')
 const updating = computed(() => action.value === 'updating' || status.value?.phase === 'updating')
 const failure = computed(() => error.value || status.value?.error || '')
+const badgeVariant = computed<'default' | 'success' | 'warning' | 'danger'>(() => {
+  if (failure.value) return 'danger'
+  if (status.value?.updateAvailable) return 'warning'
+  if (status.value?.supported && !checking.value && !updating.value) return 'success'
+  return 'default'
+})
 const label = computed(() => {
   if (checking.value) return t('检查中…')
   if (updating.value) return t('更新中…')
   if (failure.value) return t('操作失败')
   if (!status.value) return t('读取中…')
   if (status.value.source === 'custom') return t('自定义组件')
-  if (!status.value.supported) return t('不支持独立更新')
-  if (status.value.updateAvailable) return t('新版本：') + ' ' + status.value.latestVersion
+  if (!status.value.supported) return t('不支持')
+  if (status.value.updateAvailable) return t('新版本') + ' ' + status.value.latestVersion
   if (status.value.latestVersion) return t('已是最新版')
-  return t('独立更新')
+  return t('已内置')
 })
 const statusHint = computed(() => [
   status.value?.source === 'custom' ? t('正在使用自定义程序，请自行更新；移除自定义路径后可更新内置组件。') : '',
@@ -57,7 +64,6 @@ async function run(operation: 'checking' | 'updating') {
     if (operation === 'updating') toast.success(t('cloudflared 更新完成，下次启动隧道时生效。'))
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
-    // Clear stale availability after a failed check; a failed install remains retryable.
     if (operation === 'checking' && status.value) status.value.updateAvailable = false
   } finally {
     action.value = ''
@@ -70,30 +76,41 @@ onUnmounted(() => clearInterval(timer))
 </script>
 
 <template>
-  <section class="mt-5" aria-labelledby="cloudflared-heading">
-    <div class="qc-panel flex min-w-0 items-center gap-3 px-4 py-3">
-      <div class="qc-tile"><Cloud :size="17" aria-hidden="true" /></div>
-      <h2 id="cloudflared-heading" class="min-w-0 flex-1 truncate text-sm font-medium" title="Cloudflare Tunnel">Cloudflare Tunnel</h2>
-      <span class="shrink-0 text-xs tabular-nums text-muted-foreground">{{ status?.version || '—' }}</span>
-      <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" role="status" :title="statusHint">
-        <LoaderCircle v-if="checking || updating || (!status && !failure)" :size="14" class="flex-none animate-spin motion-reduce:animate-none" aria-hidden="true" />
-        <AlertCircle v-else-if="failure" :size="14" class="flex-none text-destructive" aria-hidden="true" />
-        <CheckCircle2 v-else-if="status?.latestVersion && !status.updateAvailable && status.supported" :size="14" class="flex-none text-success" aria-hidden="true" />
-        <Info v-else :size="14" class="flex-none" aria-hidden="true" />
-        <span class="truncate">{{ label }}</span>
-      </span>
+  <div class="flex flex-col justify-between gap-2 rounded-xl bg-secondary px-4 py-3" :title="statusHint">
+    <div class="flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-mono text-sm font-medium text-foreground">cloudflared</span>
+          <Badge :variant="badgeVariant" role="status">{{ label }}</Badge>
+        </div>
+        <div class="mt-0.5 font-mono text-xs text-text-muted tabular-nums">{{ status?.version || '—' }}</div>
+      </div>
       <div class="flex flex-none items-center gap-1">
-        <Button size="icon" variant="ghost" :disabled="!status?.supported || busy || appBusy || componentUpdateBusy" @click="run('checking')" :aria-label="t('检查 cloudflared 更新')" :title="t('检查 cloudflared 更新')">
-          <RefreshCw :size="16" :class="{ 'animate-spin motion-reduce:animate-none': checking }" aria-hidden="true" />
+        <Button
+          size="icon"
+          variant="subtle"
+          class="size-7"
+          :disabled="!status?.supported || busy || appBusy || componentUpdateBusy"
+          :aria-label="t('检查 cloudflared 更新')"
+          :title="t('检查 cloudflared 更新')"
+          @click="run('checking')"
+        >
+          <RefreshCw :size="13" :class="{ 'animate-spin motion-reduce:animate-none': checking }" aria-hidden="true" />
         </Button>
-        <span v-if="status?.updateAvailable" class="inline-flex" :title="status.runtimeBusy ? t('请先停止 Runtime 与隧道，再更新 cloudflared。') : t('更新 cloudflared')">
-          <Button size="icon" variant="ghost" :disabled="status.runtimeBusy || busy || appBusy || componentUpdateBusy" @click="run('updating')" :aria-label="t('更新 cloudflared')">
-            <Download :size="16" aria-hidden="true" />
-          </Button>
-        </span>
+        <Button
+          v-if="status?.updateAvailable"
+          size="sm"
+          class="h-7 px-2.5 text-[11px]"
+          :disabled="status.runtimeBusy || busy || appBusy || componentUpdateBusy"
+          :title="status.runtimeBusy ? t('请先停止 Runtime 与隧道，再更新 cloudflared。') : t('更新 cloudflared')"
+          :aria-label="t('更新 cloudflared')"
+          @click="run('updating')"
+        >
+          <Download :size="12" aria-hidden="true" />{{ t('更新') }}
+        </Button>
       </div>
     </div>
-    <p v-if="status?.updateAvailable && status.runtimeBusy" class="mt-2 text-xs text-muted-foreground" role="status">{{ t('停止 Runtime 后更新') }}</p>
-    <p v-if="failure" role="alert" class="mt-2 break-words text-xs text-destructive">{{ failure }}</p>
-  </section>
+    <p v-if="status?.updateAvailable && status.runtimeBusy" class="text-[11px] text-text-muted" role="status">{{ t('停止 Runtime 后更新') }}</p>
+    <p v-if="failure" role="alert" class="break-words text-[11px] text-danger">{{ failure }}</p>
+  </div>
 </template>

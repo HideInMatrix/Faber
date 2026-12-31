@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Clock3, Copy, FolderOpen, History, Paperclip, Play, Plus, RotateCcw, Trash2, X } from '@lucide/vue'
+import {
+  Clock3, Code2, Copy, FolderOpen, GraduationCap, Lightbulb,
+  Paperclip, PenLine, Play, Plug, RotateCcw, X,
+} from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { Item, ItemActions, ItemContent, ItemTitle } from '@/components/ui/item'
 import { Button } from '@/components/ui/button'
 import SideDrawer from '@/components/ui/drawer/SideDrawer.vue'
-import { dateLocale, t } from '@/composables/useLocale'
+import FaberMark from '@/components/FaberMark.vue'
+import { t } from '@/composables/useLocale'
 import { useChat } from '@/composables/useChat'
 import { isTauri } from '@tauri-apps/api/core'
-import { chatApi, desktopApi } from '@/api/desktop'
+import { desktopApi } from '@/api/desktop'
 import { FormField } from '@/components/ui/form'
 import { InputGroup, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import VirtualTurns from '../ai-elements/VirtualTurns.vue'
@@ -21,10 +25,10 @@ import PromptInput from '../ai-elements/PromptInput.vue'
 
 const router = useRouter()
 const {
-  workspace, threads, deleting: pendingDeletes, thread, turns, draft, selected, thinkingEffort, allowedEfforts, options, model,
+  workspace, thread, turns, draft, selected, thinkingEffort, allowedEfforts, options, model,
   browserChoice, choosingProfile, chooseBrowserProfile,
   pluginStatus, busy, sending, stopping, refreshing, error, modelError,
-  load, newThread, open, remove, refreshModels, refreshPluginStatus,
+  load, refreshModels, refreshPluginStatus,
   queued, sendNext, inputDisabled, attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, stop,
 } = useChat()
 
@@ -35,29 +39,29 @@ function threadTitle(title: string) {
   return title.replace(MENTION_PATTERN, (_, prefix, mention) => prefix + (mentionLabels.value.get(mention) ?? mention))
 }
 
-const historyVisible = ref(false)
-const query = ref('')
-const results = ref<typeof threads.value>()
-watch([query, historyVisible, threads], ([value, visible], _, cleanup) => {
-  if (!visible) query.value = ''
-  results.value = undefined
-  if (!visible || !value.trim()) return
-  let cancelled = false
-  const timer = window.setTimeout(async () => {
-    try {
-      const data = await chatApi.list(value)
-      if (!cancelled && data.workspace === workspace.value) results.value = data.threads
-    } catch (error) { if (!cancelled) toast.error(String(error)) }
-  }, 200)
-  cleanup(() => { cancelled = true; window.clearTimeout(timer) })
-})
 const workspaceVisible = ref(false)
 const directory = ref('')
-const deleting = ref('')
 const promptInput = ref<InstanceType<typeof PromptInput> | null>(null)
 
 const canSend = computed(() => Boolean(!inputDisabled.value && (draft.value.trim() || attachments.value.length) && model.value && workspace.value))
 const permissionMode = computed(() => pluginStatus.value?.permissionMode ?? 'safe')
+
+const starterChips = [
+  { label: '代码审查', icon: PenLine, prompt: '帮我审查 @workspace 最近的改动并指出潜在问题。' },
+  { label: '读懂项目', icon: GraduationCap, prompt: '总结当前工作目录 @workspace 的核心模块与依赖关系。' },
+  { label: '编程', icon: Code2, prompt: '检查当前工作区代码结构并协助实现下一个功能。' },
+  { label: 'MCP 工具', icon: Plug, prompt: '列出当前已连接的 MCP 插件与可用工具。' },
+  { label: '电脑控制', icon: Lightbulb, prompt: '使用 @Computer 查看当前浏览器标签页的页面状态。' },
+] as const
+
+function applyStarter(promptText: string) {
+  draft.value = t(promptText)
+  if (model.value && workspace.value && !inputDisabled.value) {
+    submit()
+  } else {
+    promptInput.value?.focus()
+  }
+}
 
 let statusTimer = 0
 function onVisibility() {
@@ -102,210 +106,238 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="chat">
-    <header class="chat-bar">
-      <div class="flex items-center gap-2 ml-auto">
-        <Button size="sm" variant="ghost" @click="deleting = ''; historyVisible = true">
-          <History :size="15" /><span>{{ t('历史对话') }}</span>
-        </Button>
-        <Button size="sm" variant="secondary" @click="newThread(); promptInput?.focus()">
-          <Plus :size="15" /><span>{{ t('新对话') }}</span>
-        </Button>
+  <section class="flex h-full min-h-0 flex-col bg-[oklch(var(--qc-chat-canvas))]">
+    <!-- Welcome Screen (Claude.ai centered layout) -->
+    <div v-if="!turns.length" class="flex min-h-full flex-col items-center justify-center px-4 py-12">
+      <div class="mb-7 flex flex-wrap items-center justify-center gap-3.5 text-center">
+        <span class="inline-flex h-10 w-10 flex-none items-center justify-center rounded-xl border border-border bg-secondary text-foreground">
+          <FaberMark :width="24" :height="17" />
+        </span>
+        <h2 class="m-0 font-serif text-[28px] font-normal leading-tight tracking-tight text-foreground sm:text-[34px]">
+          {{ t('来杯咖啡，与 Faber 共度片刻？') }}
+        </h2>
       </div>
-    </header>
 
-    <Conversation :key="thread" :busy="sending">
-      <div v-if="!turns.length" class="welcome">
-        <div class="qc-logo qc-logo-lg" aria-hidden="true">
-          <img src="/workbench-mark.svg" alt="Faber" />
+      <div class="w-full max-w-[680px]">
+        <div v-if="error || modelError" class="mb-3 flex items-center gap-2 rounded-xl bg-danger-bg px-3.5 py-2.5 text-xs text-danger" role="alert">
+          <span class="max-h-[30vh] min-w-0 flex-1 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{{ t(error || modelError) }}</span>
+          <Button v-if="modelError && !options.length" variant="secondary" size="sm" :disabled="busy" @click="router?.push({ name: 'settings' })">
+            {{ t('去设置模型') }}
+          </Button>
+          <Button variant="secondary" size="sm" :disabled="busy" @click="load">{{ t('重试') }}</Button>
         </div>
-        <h2>{{ t('今天想聊点什么？') }}</h2>
-        <p>{{ t('支持本机与自定义模型，并可调用已配置的 Faber 插件；对话记录保存在本机。') }}</p>
-      </div>
-      <VirtualTurns v-else v-slot="{ turn, index }" :turns="turns">
-        <Message role="user" :content="turn.prompt" :mention-labels="mentionLabels" :attachments="turn.attachments ?? []" @copy-path="path => copy(workspace + '/' + path)" />
-        <Message
-          role="assistant"
-          :content="turn.activities?.length ? '' : turn.answer"
-          :model="turn.model"
-          :streaming="sending && index === turns.length - 1"
+
+        <Item v-if="browserChoice" variant="outline" size="sm" class="mb-3 rounded-xl bg-card">
+          <ItemContent>
+            <ItemTitle><span role="status">{{ t('请选择本次打开网页使用的浏览器配置') }}</span></ItemTitle>
+          </ItemContent>
+          <ItemActions class="max-h-[26vh] w-full flex-wrap overflow-y-auto">
+            <Button v-for="(count, index) in browserChoice.tabCounts" :key="index" variant="secondary" size="sm"
+              :disabled="choosingProfile || stopping" @click="chooseBrowserProfile(index)">
+              {{ t('配置 {index} · {count} 个可见标签页', { index: index + 1, count }) }}
+            </Button>
+            <Button variant="ghost" size="sm" :disabled="choosingProfile || stopping" @click="stop">{{ t('取消') }}</Button>
+          </ItemActions>
+        </Item>
+
+        <div v-if="queued.length" class="mb-3 max-h-32 overflow-y-auto rounded-xl bg-secondary px-3 py-1.5 text-xs" aria-live="polite">
+          <div v-for="(item, index) in queued" :key="index" class="flex items-center gap-2 py-0.5">
+            <Clock3 :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span class="shrink-0 text-muted-foreground">{{ t('待发送') }}</span>
+            <span class="min-w-0 flex-1 truncate" :title="threadTitle(item.prompt)">{{ threadTitle(item.prompt) }}</span>
+            <span v-if="item.files.length" class="flex items-center gap-1 text-muted-foreground" :title="item.files.map(file => file.name).join(', ')">
+              <Paperclip :size="13" />{{ item.files.length }}
+            </span>
+            <Button v-if="!sending && index === 0" size="sm" variant="ghost" :disabled="busy || !model" @click="sendNext">
+              <Play :size="14" />{{ t('继续发送') }}
+            </Button>
+            <Button variant="ghost" size="icon" class="size-6 shrink-0" :aria-label="t('移除待发送消息')" @click="queued.splice(index, 1)">
+              <X :size="14" />
+            </Button>
+          </div>
+        </div>
+
+        <PromptInput
+          ref="promptInput"
+          v-model="draft"
+          :disabled="inputDisabled"
+          :sending="sending"
           :stopping="stopping"
-          :status="turn.status"
-          v-bind="{ ...(turn.error && { error: turn.error }), ...(turn.errorDetail && { errorDetail: turn.errorDetail }) }"
+          :can-send="canSend"
+          :workspace="workspace"
+          :attachments="attachments"
+          :reading-files="readingFiles"
+          @add-files="addFiles"
+          @remove-file="index => attachments.splice(index, 1)"
+          :permission-mode="permissionMode"
+          :plugin-status="pluginStatus"
+          :selected-model="selected"
+          v-model:thinking-effort="thinkingEffort"
+          :model-options="options"
+          :allowed-efforts="allowedEfforts"
+          :refreshing-models="refreshing"
+          @update:permission-mode="setPermissionMode"
+          @update:selected-model="value => selected = value"
+          @submit="submit()"
+          @stop="stop"
+          @open-workspace="directory = workspace; workspaceVisible = true"
+          @open-settings="router?.push({ name: 'settings' })"
+          @refresh-models="refreshModels"
+        />
+      </div>
+
+      <!-- 5 Claude.ai Starter Pill Chips -->
+      <div class="mt-5 flex max-w-[680px] flex-wrap items-center justify-center gap-2">
+        <button
+          v-for="chip in starterChips"
+          :key="chip.label"
+          type="button"
+          class="inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] border border-transparent bg-secondary px-[13px] py-[6.5px] text-[13px] text-muted-foreground transition-colors duration-130 hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+          @click="applyStarter(chip.prompt)"
         >
-          <ToolCallGroup v-if="turn.activities?.length" :activities="turn.activities" :answer="turn.answer" :streaming="sending && index === turns.length - 1" />
-          <template v-if="!turn.activities?.length && turn.tools.length" #tools>
-            <details class="min-w-0 text-xs text-muted-foreground">
-              <summary class="cursor-pointer">{{ t('{count} 步操作', { count: turn.tools.length }) }}</summary>
-              <div v-for="(step, i) in turn.tools" :key="i" class="mt-1 font-mono">{{ step }}</div>
-            </details>
-          </template>
-          <template #actions>
-            <Button v-if="turn.answer" size="icon" variant="ghost" class="size-7" :title="t('复制')" :aria-label="t('复制')" @click="copy(turn.answer)">
-              <Copy :size="14" />
-            </Button>
-            <Button
-              v-if="index === turns.length - 1"
-              size="icon"
-              variant="ghost"
-              class="size-7"
-              :disabled="busy || !model || queued.length > 0"
-              :title="t('重新生成')"
-              :aria-label="t('重新生成')"
-              @click="submit(true)"
-            >
-              <RotateCcw :size="14" />
-            </Button>
-          </template>
-        </Message>
-      </VirtualTurns>
-    </Conversation>
-
-    <footer class="chat-footer">
-      <div v-if="error || modelError" class="mb-2 flex items-center gap-2 text-sm text-destructive" role="alert">
-        <span class="max-h-[30vh] min-w-0 flex-1 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{{ t(error || modelError) }}</span>
-        <Button v-if="modelError && !options.length" variant="outline" size="sm" :disabled="busy" @click="router.push({ name: 'settings' })">
-          {{ t('去设置模型') }}
-        </Button>
-        <Button variant="outline" size="sm" :disabled="busy" @click="load">{{ t('重试') }}</Button>
+          <component :is="chip.icon" :size="14" aria-hidden="true" />
+          <span>{{ t(chip.label) }}</span>
+        </button>
       </div>
+    </div>
 
-      <Item v-if="browserChoice" variant="outline" size="sm" class="mb-2 bg-background">
-        <ItemContent>
-          <ItemTitle><span role="status">{{ t('请选择本次打开网页使用的浏览器配置') }}</span></ItemTitle>
-        </ItemContent>
-        <ItemActions class="max-h-[26vh] w-full flex-wrap overflow-y-auto">
-          <Button v-for="(count, index) in browserChoice.tabCounts" :key="index" variant="outline" size="sm"
-            :disabled="choosingProfile || stopping" @click="chooseBrowserProfile(index)">
-            {{ t('配置 {index} · {count} 个可见标签页', { index: index + 1, count }) }}
+    <!-- Active Thread Reading Layout -->
+    <template v-else>
+      <Conversation :key="thread" :busy="sending">
+        <VirtualTurns v-slot="{ turn, index }" :turns="turns">
+          <Message role="user" :content="turn.prompt" :mention-labels="mentionLabels" :attachments="turn.attachments ?? []" @copy-path="path => copy(workspace + '/' + path)" />
+          <Message
+            role="assistant"
+            :content="turn.activities?.length ? '' : turn.answer"
+            :model="turn.model"
+            :streaming="sending && index === turns.length - 1"
+            :stopping="stopping"
+            :status="turn.status"
+            v-bind="{ ...(turn.error && { error: turn.error }), ...(turn.errorDetail && { errorDetail: turn.errorDetail }) }"
+          >
+            <ToolCallGroup v-if="turn.activities?.length" :activities="turn.activities" :answer="turn.answer" :streaming="sending && index === turns.length - 1" />
+            <template v-if="!turn.activities?.length && turn.tools.length" #tools>
+              <details class="mb-3 rounded-xl border border-border bg-secondary px-3.5 py-2 text-xs text-muted-foreground">
+                <summary class="cursor-pointer font-medium">{{ t('{count} 步操作', { count: turn.tools.length }) }}</summary>
+                <div v-for="(step, i) in turn.tools" :key="i" class="mt-1 font-mono">{{ step }}</div>
+              </details>
+            </template>
+            <template #actions>
+              <Button v-if="turn.answer" size="sm" variant="subtle" class="h-7 px-2 text-xs" :title="t('复制')" :aria-label="t('复制')" @click="copy(turn.answer)">
+                <Copy :size="12" aria-hidden="true" /><span>{{ t('复制') }}</span>
+              </Button>
+              <Button
+                v-if="index === turns.length - 1"
+                size="sm"
+                variant="subtle"
+                class="h-7 px-2 text-xs"
+                :disabled="busy || !model || queued.length > 0"
+                :title="t('重新生成')"
+                :aria-label="t('重新生成')"
+                @click="submit(true)"
+              >
+                <RotateCcw :size="12" aria-hidden="true" /><span>{{ t('重试') }}</span>
+              </Button>
+            </template>
+          </Message>
+        </VirtualTurns>
+      </Conversation>
+
+      <footer class="mx-auto w-[min(680px,calc(100%-32px))] flex-none pb-5 pt-2">
+        <div v-if="error || modelError" class="mb-2 flex items-center gap-2 rounded-xl bg-danger-bg px-3.5 py-2 text-xs text-danger" role="alert">
+          <span class="max-h-[30vh] min-w-0 flex-1 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{{ t(error || modelError) }}</span>
+          <Button v-if="modelError && !options.length" variant="secondary" size="sm" :disabled="busy" @click="router?.push({ name: 'settings' })">
+            {{ t('去设置模型') }}
           </Button>
-          <Button variant="ghost" size="sm" :disabled="choosingProfile || stopping" @click="stop">{{ t('取消') }}</Button>
-        </ItemActions>
-      </Item>
-      <div v-if="queued.length" class="mb-2 max-h-32 overflow-y-auto rounded-xl bg-muted px-3 py-1 text-xs" aria-live="polite">
-        <div v-for="(item, index) in queued" :key="index" class="flex items-center gap-2">
-          <Clock3 :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span class="shrink-0 text-muted-foreground">{{ t('待发送') }}</span>
-          <span class="min-w-0 flex-1 truncate" :title="threadTitle(item.prompt)">{{ threadTitle(item.prompt) }}</span>
-          <span v-if="item.files.length" class="flex items-center gap-1 text-muted-foreground" :title="item.files.map(file => file.name).join(', ')">
-            <Paperclip :size="13" />{{ item.files.length }}
-          </span>
-          <Button v-if="!sending && index === 0" size="sm" variant="ghost" :disabled="busy || !model" @click="sendNext">
-            <Play :size="14" />{{ t('继续发送') }}
-          </Button>
-          <Button variant="ghost" size="icon" class="size-7 shrink-0" :aria-label="t('移除待发送消息')" @click="queued.splice(index, 1)">
-            <X :size="14" />
-          </Button>
+          <Button variant="secondary" size="sm" :disabled="busy" @click="load">{{ t('重试') }}</Button>
         </div>
-      </div>
-      <PromptInput
-        ref="promptInput"
-        v-model="draft"
-        :disabled="inputDisabled"
-        :sending="sending"
-        :stopping="stopping"
-        :can-send="canSend"
-        :workspace="workspace"
-        :attachments="attachments"
-        :reading-files="readingFiles"
-        @add-files="addFiles"
-        @remove-file="index => attachments.splice(index, 1)"
-        :permission-mode="permissionMode"
-        :plugin-status="pluginStatus"
-        :selected-model="selected"
-        v-model:thinking-effort="thinkingEffort"
-        :model-options="options"
-        :allowed-efforts="allowedEfforts"
-        :refreshing-models="refreshing"
-        @update:permission-mode="setPermissionMode"
-        @update:selected-model="value => selected = value"
-        @submit="submit()"
-        @stop="stop"
-        @open-workspace="directory = workspace; workspaceVisible = true"
-        @open-settings="router.push({ name: 'settings' })"
-        @refresh-models="refreshModels"
-      />
-    </footer>
+
+        <Item v-if="browserChoice" variant="outline" size="sm" class="mb-2 rounded-xl bg-card">
+          <ItemContent>
+            <ItemTitle><span role="status">{{ t('请选择本次打开网页使用的浏览器配置') }}</span></ItemTitle>
+          </ItemContent>
+          <ItemActions class="max-h-[26vh] w-full flex-wrap overflow-y-auto">
+            <Button v-for="(count, index) in browserChoice.tabCounts" :key="index" variant="secondary" size="sm"
+              :disabled="choosingProfile || stopping" @click="chooseBrowserProfile(index)">
+              {{ t('配置 {index} · {count} 个可见标签页', { index: index + 1, count }) }}
+            </Button>
+            <Button variant="ghost" size="sm" :disabled="choosingProfile || stopping" @click="stop">{{ t('取消') }}</Button>
+          </ItemActions>
+        </Item>
+
+        <div v-if="queued.length" class="mb-2 max-h-32 overflow-y-auto rounded-xl bg-secondary px-3 py-1.5 text-xs" aria-live="polite">
+          <div v-for="(item, index) in queued" :key="index" class="flex items-center gap-2 py-0.5">
+            <Clock3 :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span class="shrink-0 text-muted-foreground">{{ t('待发送') }}</span>
+            <span class="min-w-0 flex-1 truncate" :title="threadTitle(item.prompt)">{{ threadTitle(item.prompt) }}</span>
+            <span v-if="item.files.length" class="flex items-center gap-1 text-muted-foreground" :title="item.files.map(file => file.name).join(', ')">
+              <Paperclip :size="13" />{{ item.files.length }}
+            </span>
+            <Button v-if="!sending && index === 0" size="sm" variant="ghost" :disabled="busy || !model" @click="sendNext">
+              <Play :size="14" />{{ t('继续发送') }}
+            </Button>
+            <Button variant="ghost" size="icon" class="size-6 shrink-0" :aria-label="t('移除待发送消息')" @click="queued.splice(index, 1)">
+              <X :size="14" />
+            </Button>
+          </div>
+        </div>
+
+        <PromptInput
+          ref="promptInput"
+          v-model="draft"
+          :disabled="inputDisabled"
+          :sending="sending"
+          :stopping="stopping"
+          :can-send="canSend"
+          :workspace="workspace"
+          :attachments="attachments"
+          :reading-files="readingFiles"
+          @add-files="addFiles"
+          @remove-file="index => attachments.splice(index, 1)"
+          :permission-mode="permissionMode"
+          :plugin-status="pluginStatus"
+          :selected-model="selected"
+          v-model:thinking-effort="thinkingEffort"
+          :model-options="options"
+          :allowed-efforts="allowedEfforts"
+          :refreshing-models="refreshing"
+          @update:permission-mode="setPermissionMode"
+          @update:selected-model="value => selected = value"
+          @submit="submit()"
+          @stop="stop"
+          @open-workspace="directory = workspace; workspaceVisible = true"
+          @open-settings="router?.push({ name: 'settings' })"
+          @refresh-models="refreshModels"
+        />
+      </footer>
+    </template>
 
     <SideDrawer v-if="workspaceVisible" :title="t('工作目录')" :busy="busy" @close="workspaceVisible = false">
       <FormField :label="t('工作目录')">
         <InputGroup>
-          <InputGroupInput v-model="directory" :disabled="busy" @keydown.enter="changeDirectory" />
+          <InputGroupInput v-model="directory" class="font-mono text-xs" :disabled="busy" @keydown.enter="changeDirectory" />
           <InputGroupButton v-if="isTauri()" :disabled="busy" :aria-label="t('工作目录')" @click="browse"><FolderOpen :size="15" /></InputGroupButton>
         </InputGroup>
       </FormField>
       <p class="mt-3 text-xs text-muted-foreground">{{ t('只更改对话的工作目录。切换后将打开新对话，原对话保留在原目录的历史记录中。') }}</p>
       <template #footer>
-        <Button :disabled="busy || !directory.trim() || directory.trim() === workspace" @click="changeDirectory">{{ t('应用工作目录') }}</Button>
+        <Button variant="subtle" size="sm" :disabled="busy" @click="workspaceVisible = false">{{ t('取消') }}</Button>
+        <Button size="sm" :disabled="busy || !directory.trim() || directory.trim() === workspace" @click="changeDirectory">{{ t('应用') }}</Button>
       </template>
-    </SideDrawer>
-    <SideDrawer v-if="historyVisible" :title="t('历史对话')" @close="historyVisible = false">
-      <div class="mb-4 truncate text-xs text-muted-foreground" :title="workspace">{{ workspace }}</div>
-      <p v-if="!threads.length" class="text-sm text-muted-foreground">{{ t('暂无历史对话') }}</p>
-      <InputGroup v-if="threads.length" class="mb-3">
-        <InputGroupInput v-model="query" type="search" :placeholder="t('搜索对话内容或文件名')" :aria-label="t('搜索对话内容或文件名')" />
-      </InputGroup>
-      <p v-if="results && !results.length" class="text-sm text-muted-foreground">{{ t('未找到匹配的对话') }}</p>
-      <div v-for="item in results ?? threads" :key="item.id" class="history-row" :class="{ 'bg-muted': item.id === thread }">
-        <button type="button" class="min-w-0 flex-1 cursor-pointer text-left" :disabled="pendingDeletes.has(item.id)" @click="open(item); historyVisible = false">
-          <div class="truncate text-sm font-medium">{{ threadTitle(item.title) }}</div>
-          <div class="mt-1 truncate text-xs text-muted-foreground">{{ new Date(item.updated).toLocaleString(dateLocale) }} · {{ item.model }}</div>
-        </button>
-        <template v-if="deleting === item.id">
-          <Button size="sm" variant="ghost" @click="deleting = ''">{{ t('取消') }}</Button>
-          <Button size="sm" variant="destructive" :disabled="pendingDeletes.has(item.id)" @click="remove(item.id)">{{ t('确认删除') }}</Button>
-        </template>
-        <Button v-else variant="ghost" size="icon" :aria-label="t('删除')" @click="deleting = item.id"><Trash2 :size="15" /></Button>
-      </div>
     </SideDrawer>
   </section>
 </template>
 
 <style scoped>
-.chat {
-  height: 100%;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-template-columns: minmax(0, 1fr);
-  min-height: 0;
-  background: oklch(var(--qc-chat-canvas));
-}
-.chat-bar {
-  padding: 12px var(--qc-gutter);
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.welcome {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 180px;
-  gap: 12px;
-  text-align: center;
-  padding-inline: 24px;
-}
-.welcome h2 { font-size: 24px; line-height: 1.4; font-weight: 600; letter-spacing: -.03em; margin: 0; }
-.welcome p { color: oklch(var(--muted-foreground)); max-width: 460px; margin: 0; }
-.chat-footer {
-  width: min(780px, 100% - var(--qc-gutter) * 2);
-  margin: 0 auto;
-  padding: 10px 0 20px;
-}
-.history-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; margin-bottom: 4px; }
-.history-row:hover { background: oklch(var(--accent)); }
-:deep(.chat-markdown) { line-height: 1.75; font-size: 14.5px; }
-:deep(.chat-markdown p), :deep(.chat-markdown pre:not([data-slot])), :deep(.chat-markdown blockquote) { margin: .55em 0; }
-:deep(.chat-markdown :is(h3,h4,h5,h6)) { font-weight: 600; font-size: 1.08em; margin: .9em 0 .45em; }
-:deep(.chat-markdown ul) { list-style: disc; padding-left: 1.5em; }
-:deep(.chat-markdown ol) { list-style: decimal; padding-left: 1.5em; }
-:deep(.chat-markdown blockquote) { border-left: 3px solid oklch(var(--border)); padding-left: 12px; color: oklch(var(--muted-foreground)); }
-:deep(.chat-markdown code) { font-size: .88em; background: oklch(var(--qc-chat-tool)); border-radius: 5px; padding: 2px 5px; }
-:deep(.chat-markdown pre:not([data-slot])) { background: oklch(var(--qc-chat-tool)); border: 1px solid oklch(var(--border)); border-radius: 10px; padding: 12px 14px; overflow: auto; }
+:deep(.chat-markdown) { line-height: 1.75; font-size: 14.5px; color: oklch(var(--foreground)); }
+:deep(.chat-markdown p) { margin: 0.6em 0; }
+:deep(.chat-markdown pre:not([data-slot])), :deep(.chat-markdown blockquote) { margin: 0.75em 0; }
+:deep(.chat-markdown :is(h3,h4,h5,h6)) { font-family: var(--font-serif); font-weight: 500; font-size: 1.1em; margin: 1em 0 0.45em; }
+:deep(.chat-markdown ul) { list-style: disc; padding-left: 1.4em; }
+:deep(.chat-markdown ol) { list-style: decimal; padding-left: 1.4em; }
+:deep(.chat-markdown blockquote) { border-left: 2px solid var(--border-control); padding-left: 12px; color: oklch(var(--muted-foreground)); }
+:deep(.chat-markdown code) { font-family: var(--font-mono); font-size: 12.5px; background: oklch(var(--qc-chat-tool)); border: 1px solid oklch(var(--border)); border-radius: 5px; padding: 1px 5px; }
+:deep(.chat-markdown pre:not([data-slot])) { background: oklch(var(--qc-chat-tool)); border: 1px solid oklch(var(--border)); border-radius: 12px; padding: 12px 14px; overflow: auto; }
 :deep(.chat-markdown pre code) { padding: 0; background: transparent; border: 0; }
 :deep(.chat-markdown table) { border-collapse: collapse; font-size: 13.5px; margin: 10px 0; }
 :deep(.chat-markdown :is(th,td)) { border: 1px solid oklch(var(--border)); text-align: left; padding: 6px 12px; }
