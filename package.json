@@ -56,11 +56,14 @@
   },
   "overrides": {
     "cross-spawn": "7.1.1",
-    "minimatch": "11.0.8",
+    "@hono/node-server": "2.2.0",
+    "hono": "4.13.28",
+    "minimatch": "11.0.31",
+    "semver": "7.8.6",
     "picomatch": "$picomatch",
     "source-map-js": "1.2.2",
     "undici": "8.12.2",
-    "ws": "8.23.0",
+    "ws": "8.23.4",
     "zod": "4.6.7"
   }
 }
