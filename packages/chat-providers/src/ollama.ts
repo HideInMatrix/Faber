@@ -183,6 +183,7 @@ export class OllamaProvider implements ChatProvider {
     };
     return {
       model,
+      compactBrowserObservations: true,
       ...(capabilities ? { supportsTools: capabilities.includes("tools") } : {}),
       stream: (_, context, options, onFailure) => streamSimple(model, context, {
         ...options,

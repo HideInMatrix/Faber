@@ -17,9 +17,9 @@ const MAX_TOOL_IMAGES = 2;
 // External MCP clients still receive the full standalone tool descriptions.
 const chatDescriptions: Record<string, string> = {
   computer_targets: "List tabs or windows. Explicit browser discovery can start a managed browser.",
-  computer_observe: "Read a target. Omit adapter for page: IDs. Use summary for large pages. Reobserve after activation.",
-  computer_inspect: "Search current controls without recapture. Use query or offset=next_offset. Keep filters when paging.",
-  computer_act: 'DOM examples: {"target":"id","action_type":"set_value","params":{"value":"text"}} or {"target":"id","action_type":"invoke_function","params":{"operation":"click"}}. For Enter use {"operation":"press","key":"Enter"}. WebMCP uses call_webmcp_tool. Verify returned state.',
+  computer_observe: "Read a target. Copy the entire page:... target, including the final tab number. Never use a profile ID alone. Omit adapter for page: IDs.",
+  computer_inspect: "For form fields use editable=true alone, without query or type. Otherwise search cached controls with query alone first (use the search words for result links). Omit type and source unless known. type matches an exact control role, never HTML tags or any wildcard. Use offset=next_offset for more. Omit observation_id for the latest view.",
+  computer_act: 'Use the editable input itself for set_value and Enter. Never click a search container to fill it. DOM examples: {"target":"id","action_type":"set_value","params":{"value":"text"}} or {"target":"id","action_type":"invoke_function","params":{"operation":"click"}}. For Enter use {"operation":"press","key":"enter"}. WebMCP uses call_webmcp_tool. Verify returned state.',
 };
 
 function normalizeContent(parts: readonly (TextContent | ImageContent)[]): (TextContent | ImageContent)[] {
@@ -204,6 +204,9 @@ export function chatPluginTools(_workspace: string, thread: string, registry: Pl
       const page = computer?.followPage ? tools.find(t => t.name === "computer_observe") : undefined;
       const startup = browserMode === "extension" && computer ? undefined : targets;
       tools.unshift(openUrlTool(startup, observe, act, chooseProfile, page));
+      // Keep private, gated startup discovery inside open_url. An exclusive
+      // new-tab task has no need to enumerate unrelated tabs in the transcript.
+      if (computer?.newTabOnly) return tools.filter(tool => tool.name !== "computer_targets");
     }
   }
   return tools;

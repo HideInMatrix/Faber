@@ -19,7 +19,7 @@ function compactElement(item: Fields, summary: boolean) {
   const metadata = object(item.metadata) ? item.metadata : item.states;
   if (object(metadata)) {
     result[object(item.metadata) ? "metadata" : "states"] =
-      pick(metadata, "source role operations enabled visible focused offscreen selected editable");
+      pick(metadata, "source role operations enabled visible focused offscreen selected editable search_submit");
   }
   for (const key of ["name", "label", "value", "text"]) {
     const value = item[key];
@@ -75,7 +75,10 @@ function project(data: Fields, detail: Detail, budget: number, cost: Cost): stri
     ? source.environment.aria_snapshot : "";
   const receipt = pick(data, "opened target pending redirected execution verification status last_error error recovery stream_id frame_seq security_epoch atomic");
   if (detail === "history") {
+    const title = excerpt && meta.adapter === "browser" && object(source.app_state) &&
+      typeof source.app_state.title === "string" ? source.app_state.title.slice(0, 256) : "";
     return JSON.stringify({historical:true, ...pick(meta, "adapter target"), ...receipt,
+      ...(title ? {untrusted_content:true, page_title:title} : {}),
       ...(excerpt && aria ? {untrusted_content:true, page_excerpt:aria.slice(0,budget)} : {})});
   }
   const header = pick(meta, "observation_id adapter target expires_at source coverage browser_release desktop_screenshot");
@@ -95,6 +98,9 @@ function project(data: Fields, detail: Detail, budget: number, cost: Cost): stri
   if (raw && object(view.meta)) view.meta.presentation = page;
   else view.presentation = page;
   if (!raw) Object.assign(view, { total_matches: total, offset, next_offset: offset });
+  if (list === "elements" && meta.adapter === "browser" && total === 0) {
+    view.next_step = "No cached controls matched. Use query alone with the original search words. Omit type, source and root. Do not guess HTML tags. If still empty, inspect without filters and page with next_offset.";
+  }
   view[list] = items;
   // Reserve the small fixed envelope first. A large output or receipt must not
   // displace execution/verification or leave the model with a partial ID.
@@ -130,6 +136,27 @@ function project(data: Fields, detail: Detail, budget: number, cost: Cost): stri
       if (view.environment && source.environment.webmcp) include(env, "webmcp", source.environment.webmcp, room / 4);
     }
     if (source.data_summary) include(view, "data_summary", source.data_summary, room / 6);
+  }
+  // Search results often follow a long navigation sidebar. Show matching
+  // visible link text as untrusted evidence without moving the control cursor.
+  if (raw && meta.adapter === "browser" && detail === "compact" && rows.length > 8) {
+    const search = rows.find(row => row.editable && object(row.metadata) && row.metadata.search_submit === true);
+    const query = typeof search?.value === "string" ? search.value.trim().toLowerCase() : "";
+    if (query.length >= 2 && query.length <= 128) {
+      // The first result may be translated and omit the search words. Preserve
+      // heading order separately from keyword matches, without exposing handles.
+      const headings = aria.split("\n").map(line => line.trim()).filter(line =>
+        /^- ['"]?heading\s/.test(line)).slice(0, 4).map(line => line.slice(0, 160));
+      if (headings.length) include(view, "page_headings", headings, room / 4);
+      const labels = rows.filter(row => row.type === "link" && object(row.metadata) &&
+        row.metadata.visible === true && row.metadata.navigation_scope !== true &&
+        typeof row.label === "string" && row.label.toLowerCase().includes(query))
+        .map(row => String(row.label).slice(0, 140));
+      const matches = [...new Set(labels)].slice(0, 8);
+      const limit = room / 4;
+      while (matches.length && cost(JSON.stringify({matching_link_labels:matches})) + 1 > limit) matches.pop();
+      if (matches.length) include(view, "matching_link_labels", matches, limit);
+    }
   }
   // Keep the SDK's order. An inspect continuation must never skip omitted rows.
   for (const row of rows.slice(0, cap)) {
@@ -197,16 +224,30 @@ function messageTokens(message: Message) {
 
 // Apply a fresh budget to a transient Pi transcript on every inference. Never
 // alter the tool event, approvals, UI history, or a provider's cached capture.
-export function budgetObservations(context: TranscriptContext, model: { contextWindow: number; maxTokens: number }) {
+export function budgetObservations(context: TranscriptContext, model: { contextWindow: number; maxTokens: number }, compactBrowser = false) {
   if (!context.messages.some(m => m.role === "toolResult" && object(m.details) && m.details.computerObservation)) return context;
   const messages = [...context.messages];
   const boundary = messages.findLastIndex(m => m.role === "assistant");
-  // For a cross-tab answer, keep one bounded excerpt from the preceding
-  // open in this transient request only. No screenshot or control is reused.
-  const opened = (m: Message) => m.role === "toolResult" && object(m.details) &&
-    m.details.computerObservation === "computer_open_url";
-  const priorPage = messages.slice(boundary + 1).some(opened)
-    ? messages.findLastIndex((m, i) => i < boundary && opened(m)) : -1;
+  // A pending open returns only a target. Its later observation carries
+  // the page title. Keep one different tab's excerpt, never a reusable handle.
+  function pageOf(m: Message) {
+    if (m.role !== "toolResult" || !object(m.details) ||
+        !["computer_open_url","computer_observe"].includes(String(m.details.computerObservation))) return;
+    const part = m.content[0];
+    if (part?.type !== "text") return;
+    try {
+      const data = JSON.parse(part.text);
+      const meta = (data.observation ?? data).meta;
+      const target = meta?.target ?? data.target;
+      if (typeof target === "string" && target.startsWith("page:")) return target.replace(/\/visual$/, "");
+    } catch { /* No page evidence. */ }
+  }
+  const latest = messages.slice(boundary + 1).map(pageOf).find(Boolean);
+  const priorPage = latest ? messages.findLastIndex((m, i) => {
+    if (i >= boundary) return false;
+    const target = pageOf(m);
+    return !!target && target !== latest;
+  }) : -1;
   const current: number[] = [];
   let fixed = 16 * messages.length;
   for (const [index, message] of messages.entries()) {
@@ -231,9 +272,12 @@ export function budgetObservations(context: TranscriptContext, model: { contextW
     if (message.role !== "toolResult" || !object(message.details)) continue;
     const first = message.content[0];
     if (first?.type !== "text") continue;
-    const budget = Math.floor(remaining / (current.length - i));
+    // A large advertised context does not imply fast local prompt processing.
+    // Bound only the transient browser view, preserving the original tool receipt
+    // and cached controls for targeted lookup and pagination.
+    const budget = Math.min(compactBrowser ? 3000 : Infinity, Math.floor(remaining / (current.length - i)));
     const detail = model.contextWindow <= 8192 || budget < 1200 ? "summary"
-      : model.contextWindow < 65536 ? "compact" : "full";
+      : compactBrowser || model.contextWindow < 65536 ? "compact" : "full";
     const text = observationText(String(message.details.computerObservation), first.text, detail, budget, estimateTextTokens) ?? first.text;
     remaining -= estimateTextTokens(text);
     messages[index] = { ...message, content: [{ type: "text", text }, ...message.content.slice(1)] };

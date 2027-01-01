@@ -8,6 +8,7 @@ type HttpFailure = (status: number, body: string) => void;
 export interface PiModelBinding {
   model: Model<Api>;
   supportsTools?: boolean;
+  compactBrowserObservations?: boolean;
   stream: (...args: [...Parameters<StreamFn>, onFailure?: HttpFailure]) => ReturnType<StreamFn>;
 }
 

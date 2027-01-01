@@ -54,7 +54,7 @@ export function createHostedServer(host: ComputerUseHost, version: string, manag
       (args, signal) => runtime.targets(args, signal)),
     tool("computer_observe", "Use adapter=browser and the exact page ID from computer_targets for web tasks. Prefer WebMCP then DOM then same-tab /visual. Desktop returns controls, desktop-visual a window image, remote-desktop an entire display. Use detail=summary for large windows or pages, then computer_inspect. Re-observe after activation.", observationInput, true,
       (args, signal) => runtime.observe(args, signal)),
-    tool("computer_inspect", "Search a cached observation by label, ID, role or action without recapture. Page with offset=next_offset using the same filters. Resolve ambiguity before acting.", inspectInput, true,
+    tool("computer_inspect", "Search cached controls by label, ID, role or action. Omit root for the whole page. For page title use app_state.title, for headings check full observation environment.aria_snapshot. Page with offset=next_offset using the same filters. Resolve ambiguity before acting.", inspectInput, true,
       (args, signal) => runtime.inspect(args, signal)),
     tool("computer_validate", "Check action support and observation freshness without execution.", actionInput, true,
       (args, signal) => runtime.validate(args, signal)),
@@ -73,7 +73,7 @@ export function createHostedServer(host: ComputerUseHost, version: string, manag
       (args, signal) => runtime.application(args.operation !== "list", s => desktop.application(args, s), signal, args)),
   );
   if (grants.desktop === "write" || grants.browser === "write") definitions.push(
-    tool("computer_act", "Use a current element ID as target. DOM examples: set_value with params {\"value\":\"text\"}, invoke_function with params {\"operation\":\"click\"} or {\"operation\":\"press\",\"key\":\"Enter\"}. For WebMCP use invoke_function with call_webmcp_tool. Check the returned observation.", actionInput, false,
+    tool("computer_act", "Use a current element ID as target. DOM examples: set_value with params {\"value\":\"text\"}, invoke_function with params {\"operation\":\"click\"} or {\"operation\":\"press\",\"key\":\"enter\"}. For WebMCP use invoke_function with call_webmcp_tool. Check the returned observation.", actionInput, false,
       (args, signal) => runtime.act(args, signal)),
   );
   if (grants.desktop === "write") definitions.push(
@@ -113,7 +113,9 @@ export function createHostedServer(host: ComputerUseHost, version: string, manag
       if (image) content.push({ type: "image", data: image.data, mimeType: image.mimeType });
       return { content, structuredContent: { result } };
     } catch (error) {
-      const failure = computerFailure(error);
+      const failure = computerFailure(error, params.name === "computer_act" &&
+        params.arguments?.action_type === "set_value" && typeof params.arguments.target === "string" &&
+        params.arguments.target.startsWith("dom:"));
       return { isError: true, content: [{ type: "text", text: JSON.stringify(failure) }] };
     }
   });
@@ -122,14 +124,17 @@ export function createHostedServer(host: ComputerUseHost, version: string, manag
 
 // One recovery policy for every MCP caller. A replacement ID is only a hint
 // for a gated read. Never turn a refusal into a second input.
-function computerFailure(error: unknown) {
+function computerFailure(error: unknown, domField: boolean) {
   const code = error instanceof ComputerUseError ? error.code : "OPERATION_FAILED";
   const details = error instanceof ComputerUseError ? error.details : undefined;
   const outcome = details?.outcome ?? "unknown";
   const inspect = outcome === "not_dispatched" && details?.phase === "precheck" &&
     (code === "STALE_OBSERVATION" || code === "INVALID_ACTION") && typeof details.observation_id === "string";
   let next_step = "Check current state. Never replay an action with unknown outcome.";
-  if (inspect) next_step = "No input was sent. Use computer_inspect with recovery.observation_id. Check the current controls and correct the action before continuing.";
+  // Only a confirmed pre-dispatch refusal has a safe, read-only recovery.
+  // Keep the replacement ID behind a separate approved inspection.
+  if (inspect && domField) next_step = "No text was sent. Call computer_inspect with recovery.observation_id and editable=true only. Omit query, type and root. Verify the intended editable field and its current value. A search container is not the input. Do not click it.";
+  else if (inspect) next_step = "No input was sent. Use computer_inspect with recovery.observation_id. Check the current controls and correct the action before continuing.";
   else if (["BROWSER_USER_PAUSED","USER_RESUME_REQUIRED","STALE_PAUSE"].includes(code))
     next_step = "Stop now. Only the user can authorize resuming control.";
   else if (["BROWSER_RECOVERY_REQUIRED","BROWSER_EXTENSION_NOT_CONNECTED"].includes(code))
@@ -138,5 +143,5 @@ function computerFailure(error: unknown) {
     next_step = "Observe the intended target. Do not reuse the old ID or repeat any uncertain action.";
   return { error: code, message: error instanceof Error ? error.message : "Computer Use failed", details, next_step,
     recovery: { action_outcome: outcome, automatic_retry: false,
-      ...(inspect ? {next_tool:"computer_inspect", observation_id:details.observation_id} : {}) } };
+      ...(inspect ? {next_tool:"computer_inspect", observation_id:details.observation_id, ...(domField ? {editable:true} : {})} : {}) } };
 }

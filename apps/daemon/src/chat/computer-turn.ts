@@ -25,10 +25,14 @@ export class ChatComputerTurn {
   #latest: string | undefined;
   readonly web: boolean;
   readonly followPage: boolean;
+  readonly newTabOnly: boolean;
   constructor(readonly prompt = "") {
     this.web = browserTask(prompt);
     const instruction = prompt.replace(/https?:\/\/[^\s，。；]+/gi, "");
-    this.followPage = !/只(?:要|需)?打开|仅打开|不要(?:读取|查看|操作)|\bjust open\b/i.test(instruction) &&
+    // A restriction on other tabs still allows reading the requested new tab.
+    const otherTabs = /(?:不要|禁止|不得)(?:操作|查看|读取|访问|切换到)(?:其他|其它|别的)标签(?:页)?/;
+    this.newTabOnly = this.web && /新(?:开|建)[^，。；\n]{0,40}标签/.test(instruction) && otherTabs.test(instruction);
+    this.followPage = !/只(?:要|需)?打开|仅打开|不要(?:读取|查看|操作)|\bjust open\b/i.test(instruction.replace(otherTabs, "")) &&
       /搜索|查找|查询|输入|点击|填写|浏览内容|阅读|提取|总结|查看|分析|操作页面|\b(search|find|type|click|fill|read|summarize|extract)\b/i.test(instruction);
   }
 
