@@ -12,7 +12,7 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "0.87.1",
     "@earendil-works/pi-ai": "0.87.1",
-    "@hideinmatrix/computer-use": "1.2.0",
+    "@hideinmatrix/computer-use": "1.2.1",
     "@micromatrix/approval": "0.1.0",
     "@micromatrix/chat-engine": "0.1.0",
     "@micromatrix/chat-providers": "0.1.0",
