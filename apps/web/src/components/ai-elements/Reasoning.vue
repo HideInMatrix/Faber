@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { Brain } from '@lucide/vue'
 import type { ChatReasoning } from '@micromatrix/control-plane'
 import { t } from '@/composables/useLocale'
 import { elapsedLabel } from './toolLabel'
@@ -11,7 +10,7 @@ const states = { running: '正在思考', complete: '思考完成', error: '思�
 </script>
 
 <template>
-  <Trace :icon="Brain" :title="t(states[item.status])" :running="item.status === 'running'" :failed="item.status === 'error'"
+  <Trace :title="t(states[item.status])" :running="item.status === 'running'" :failed="item.status === 'error'"
     :status="item.durationMs === undefined ? '' : elapsedLabel(item.durationMs)">
     <p v-if="item.summary" class="whitespace-pre-wrap">{{ item.summary }}</p>
     <div v-else-if="item.status === 'running'" class="flex items-center">

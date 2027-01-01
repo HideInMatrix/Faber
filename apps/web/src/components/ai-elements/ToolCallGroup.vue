@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type ComponentPublicInstance } from 'vue'
+import { useVirtualizer } from '@tanstack/vue-virtual'
 import {
   Brain, ChevronRight, Clock3, Folder, ListChecks,
   MessageSquareText, Monitor, Search, Terminal as TerminalIcon, Wrench,
@@ -8,7 +9,7 @@ import type { ChatActivity, ChatToolActivity, ChatTurn } from '@micromatrix/cont
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Timeline, TimelineItem } from '@/components/ui/timeline'
 import { t } from '@/composables/useLocale'
-import ChatMarkdown from '../chat/ChatMarkdown'
+import ChatMarkdown from '../chat/ChatMarkdown.vue'
 import Reasoning from './Reasoning.vue'
 import SpinnerAnimationRow from './SpinnerAnimationRow.vue'
 import Task from './Task.vue'
@@ -76,6 +77,64 @@ const split = computed(() => {
   const finalAnswer = cursor < props.answer.length ? props.answer.slice(cursor) : ''
   return { processParts, finalAnswer }
 })
+
+function partKey(part: ProcessPart, index: number): string | number {
+  if (typeof part === 'string') return `text-${index}`
+  if (Array.isArray(part)) return `group-${part[0]?.id ?? index}`
+  return `${part.kind}-${part.id}`
+}
+
+const timelineScroll = shallowRef<HTMLElement | null>(null)
+const followBottom = ref(true)
+
+const stepVirtualizer = useVirtualizer(computed(() => {
+  const parts = split.value.processParts
+  const active = open.value
+  return {
+    count: parts.length,
+    getScrollElement: () => (active ? timelineScroll.value : null),
+    getItemKey: (index: number) => {
+      const part = parts[index]
+      return part === undefined ? index : partKey(part, index)
+    },
+    estimateSize: () => 28,
+    overscan: 6,
+  }
+}))
+
+const virtualRows = computed(() => {
+  const parts = split.value.processParts
+  return stepVirtualizer.value.getVirtualItems().flatMap(row => {
+    const part = parts[row.index]
+    return part === undefined ? [] : [{ row, part }]
+  })
+})
+
+function measureStep(element: Element | ComponentPublicInstance | null) {
+  const node = element instanceof HTMLElement
+    ? element
+    : element && '$el' in element && element.$el instanceof HTMLElement
+      ? element.$el
+      : null
+  stepVirtualizer.value.measureElement(node)
+}
+
+function onTimelineScroll() {
+  const el = timelineScroll.value
+  if (!el) return
+  followBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight <= 24
+}
+
+watch(() => props.streaming, streaming => {
+  if (streaming) followBottom.value = true
+})
+
+watch([() => split.value.processParts.length, open, () => props.streaming], async () => {
+  if (!open.value || !props.streaming || !followBottom.value) return
+  await nextTick()
+  const el = timelineScroll.value
+  if (el && followBottom.value) el.scrollTop = el.scrollHeight
+}, { flush: 'post' })
 
 const toolCount = computed(() => props.activities.filter(item => item.kind === 'tool').length)
 const hasRunningTool = computed(() => props.activities.some(item => item.kind === 'tool' && item.status === 'running'))
@@ -174,20 +233,36 @@ function publicContext(next: ProcessPart | undefined) {
         />
       </CollapsibleTrigger>
       <CollapsibleContent class="overflow-hidden duration-200 data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down">
-        <Timeline class="border-t border-border/80 px-3 py-2.5">
-          <TimelineItem v-for="(part, index) in split.processParts" :key="index" :status="stepStatus(part)">
-            <template #icon>
-              <component :is="stepIcon(part)" :size="11" />
-            </template>
-            <ChatMarkdown v-if="typeof part === 'string'" :source="part" :rich="!streaming" class="px-1 py-0.5 text-[13px] text-muted-foreground" />
-            <Task v-else-if="Array.isArray(part)" :items="part" />
-            <Reasoning v-else-if="part.kind === 'reasoning'" :item="part" v-bind="publicContext(split.processParts[index + 1] ?? (split.finalAnswer.trim() ? split.finalAnswer : undefined))" />
-            <Tool v-else :item="part" />
-          </TimelineItem>
-        </Timeline>
+        <div
+          ref="timelineScroll"
+          data-slot="timeline-scroll"
+          class="max-h-[420px] overflow-y-auto overscroll-contain border-t border-border/80 px-3 py-2.5"
+          @scroll="onTimelineScroll"
+        >
+          <Timeline class="w-full" :style="{ height: stepVirtualizer.getTotalSize() + 'px' }">
+            <TimelineItem
+              v-for="{ row, part } in virtualRows"
+              :key="String(row.key)"
+              :ref="measureStep"
+              :data-index="row.index"
+              :status="stepStatus(part)"
+              :last="row.index === split.processParts.length - 1"
+              class="absolute inset-x-0 top-0"
+              :style="{ transform: 'translateY(' + row.start + 'px)' }"
+            >
+              <template #icon>
+                <component :is="stepIcon(part)" :size="13" />
+              </template>
+              <ChatMarkdown v-if="typeof part === 'string'" :source="part" :streaming="streaming && row.index === split.processParts.length - 1" class="px-1 py-0.5 text-[13px] text-muted-foreground" />
+              <Task v-else-if="Array.isArray(part)" :items="part" />
+              <Reasoning v-else-if="part.kind === 'reasoning'" :item="part" v-bind="publicContext(split.processParts[row.index + 1] ?? (split.finalAnswer.trim() ? split.finalAnswer : undefined))" />
+              <Tool v-else :item="part" />
+            </TimelineItem>
+          </Timeline>
+        </div>
       </CollapsibleContent>
     </Collapsible>
 
-    <ChatMarkdown v-if="split.finalAnswer.trim()" :source="split.finalAnswer" :rich="!streaming" class="min-w-0 pt-[1.5px]" />
+    <ChatMarkdown v-if="split.finalAnswer.trim()" :source="split.finalAnswer" :streaming="streaming" class="min-w-0 pt-[1.5px] text-[14.5px]" />
   </div>
 </template>

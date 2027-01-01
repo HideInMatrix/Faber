@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from './composables/useLocale'
 import { computed, onMounted, onBeforeUnmount, provide, ref, watch } from 'vue'
+import { provideMarkdownProvider, useDarkDetector } from 'vue-stream-markdown'
 import { LoaderCircle, Menu, Moon, Sun } from '@lucide/vue'
 import { useAppUpdater } from './composables/useAppUpdater'
 import { RouterView, useRoute, useRouter } from 'vue-router'
@@ -48,6 +49,15 @@ const pillDotClass = computed(() => {
 
 watch(() => route.name, () => { if (workBody.value) workBody.value.scrollTop = 0 })
 
+const markdownDark = computed(() => darkAppearance.value)
+const markdownCssVariables = computed<Record<string, string>>(() => ({}))
+const { isDark: resolvedMarkdownDark, stop: stopMarkdownDark } = useDarkDetector(markdownDark, markdownCssVariables)
+provideMarkdownProvider({
+  cssVariables: markdownCssVariables,
+  extensions: computed(() => undefined),
+  isDark: resolvedMarkdownDark,
+})
+
 const updater = useAppUpdater()
 let updateTimer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
@@ -56,7 +66,10 @@ onMounted(() => {
   void updater.check()
   updateTimer = setInterval(() => void updater.check(), 24 * 60 * 60 * 1000)
 })
-onBeforeUnmount(() => { if (updateTimer) clearInterval(updateTimer) })
+onBeforeUnmount(() => {
+  if (updateTimer) clearInterval(updateTimer)
+  stopMarkdownDark()
+})
 
 const {
   permissionResponding,

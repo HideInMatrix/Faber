@@ -81,7 +81,12 @@ function npmEntries(files, root) {
       if (text?.includes('Copyright (c) 2014 Nathan Rajlich') && text.includes('Permission is hereby granted') && text.includes('MERCHANTABILITY')) notices = [{ file: 'README.md#License', sha256: digest(text), text }]
     }
     if (!notices.length) notices = catalogNotices(root, 'npm', pkg, directory)
-    const license = typeof pkg.license === 'string' ? pkg.license : pkg.license?.type ?? null
+    let license = typeof pkg.license === 'string' ? pkg.license : pkg.license?.type ?? null
+    // This exact tarball ships the full MIT LICENSE.md text but omits the package.json license field.
+    if (!license && pkg.name === '@stream-markdown/core' && pkg.version === '2.3.0'
+      && notices.some(notice => notice.file === 'LICENSE.md' && notice.sha256 === '82abb6a8e0319941bbe41ac099e475d78a19184e8a8a8dfbf39f32ed6d00160d')) {
+      license = 'MIT'
+    }
     entries.set(id, { ecosystem: 'npm', name: pkg.name, version: pkg.version, license,
       source: `https://registry.npmjs.org/${pkg.name.replace('/', '%2f')}/${pkg.version}`, notices })
   }

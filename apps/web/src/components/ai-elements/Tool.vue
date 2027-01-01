@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Folder, Monitor, Search, Terminal as TerminalIcon, Wrench, ShieldCheck } from '@lucide/vue'
+import { ShieldCheck } from '@lucide/vue'
 import type { ChatToolActivity } from '@micromatrix/control-plane'
 import { t } from '@/composables/useLocale'
 import { elapsedLabel, toolLabel } from './toolLabel'
@@ -21,17 +21,10 @@ const status = computed(() => {
   }
   return t(states[props.item.status])
 })
-const icon = computed(() => {
-  const name = props.item.name
-  if (name.startsWith('computer_')) return Monitor
-  if (name === 'bash') return TerminalIcon
-  if (name.endsWith('_search')) return Search
-  return ['write','read','edit','ls','find','grep'].includes(name) ? Folder : Wrench
-})
 </script>
 
 <template>
-  <Trace :icon="icon" :title="toolLabel(item.name)" :terminal="item.name === 'bash'"
+  <Trace :title="toolLabel(item.name)" :terminal="item.name === 'bash'"
     :detail="item.detail" :status="status" :running="item.status === 'running'" :failed="item.status === 'error'">
     <div class="mb-1 flex flex-wrap justify-between gap-1">
       <code>{{ item.name }}</code>

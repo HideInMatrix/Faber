@@ -11,6 +11,15 @@
       "source": "https://raw.githubusercontent.com/standard-webhooks/standard-webhooks/b4d2c14fc5b4ccff3ff271e3b087dff812254c59/libraries/LICENSE"
     },
     {
+      "ecosystem": "npm",
+      "name": "vue-stream-markdown",
+      "version": "2.3.0",
+      "license": "MIT",
+      "file": "VUE_STREAM_MARKDOWN_LICENSE",
+      "sha256": "82abb6a8e0319941bbe41ac099e475d78a19184e8a8a8dfbf39f32ed6d00160d",
+      "source": "https://raw.githubusercontent.com/jinghaihan/vue-stream-markdown/v2.3.0/LICENSE"
+    },
+    {
       "ecosystem": "cargo",
       "name": "alloc-stdlib",
       "version": "0.3.0",

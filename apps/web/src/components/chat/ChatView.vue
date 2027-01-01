@@ -381,21 +381,3 @@ onBeforeUnmount(() => unsubscribe?.())
     </SideDrawer>
   </section>
 </template>
-
-<style scoped>
-:deep(.chat-markdown) { line-height: 1.75; font-size: 14.5px; color: oklch(var(--foreground)); }
-:deep(.chat-markdown > :first-child) { margin-top: 0; }
-:deep(.chat-markdown > :last-child) { margin-bottom: 0; }
-:deep(.chat-markdown p) { margin: 0.6em 0; }
-:deep(.chat-markdown pre:not([data-slot])), :deep(.chat-markdown blockquote) { margin: 0.75em 0; }
-:deep(.chat-markdown :is(h3,h4,h5,h6)) { font-family: var(--font-serif); font-weight: 500; font-size: 1.1em; margin: 1em 0 0.45em; }
-:deep(.chat-markdown ul) { list-style: disc; padding-left: 1.4em; }
-:deep(.chat-markdown ol) { list-style: decimal; padding-left: 1.4em; }
-:deep(.chat-markdown blockquote) { border-left: 2px solid var(--border-control); padding-left: 12px; color: oklch(var(--muted-foreground)); }
-:deep(.chat-markdown code) { font-family: var(--font-mono); font-size: 12.5px; background: oklch(var(--qc-chat-tool)); border: 1px solid oklch(var(--border)); border-radius: 5px; padding: 1px 5px; }
-:deep(.chat-markdown pre:not([data-slot])) { background: oklch(var(--qc-chat-tool)); border: 1px solid oklch(var(--border)); border-radius: 12px; padding: 12px 14px; overflow: auto; }
-:deep(.chat-markdown pre code) { padding: 0; background: transparent; border: 0; }
-:deep(.chat-markdown table) { border-collapse: collapse; font-size: 13.5px; margin: 10px 0; }
-:deep(.chat-markdown :is(th,td)) { border: 1px solid oklch(var(--border)); text-align: left; padding: 6px 12px; }
-:deep(.chat-markdown th) { background: oklch(var(--qc-chat-tool)); }
-</style>

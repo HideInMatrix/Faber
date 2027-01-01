@@ -9,7 +9,7 @@ import type { ChatTurn } from '@micromatrix/control-plane'
 import { t } from '@/composables/useLocale'
 import AttachmentPreview from './AttachmentPreview.vue'
 import SpinnerAnimationRow from './SpinnerAnimationRow.vue'
-import ChatMarkdown from '../chat/ChatMarkdown'
+import ChatMarkdown from '../chat/ChatMarkdown.vue'
 
 defineEmits<{ copyPath: [path: string] }>()
 
@@ -54,7 +54,7 @@ defineProps<{
       </div>
       <MessageContent class="min-w-0 flex-1 gap-2">
         <slot name="tools" />
-        <ChatMarkdown v-if="content" :source="content" :rich="!streaming" class="min-w-0 pt-[1.5px]" />
+        <ChatMarkdown v-if="content" :source="content" :streaming="Boolean(streaming)" class="min-w-0 pt-[1.5px] text-[14.5px]" />
         <slot />
         <div v-if="streaming && !hideStreamingIndicator" role="status" class="flex min-h-7 items-center">
           <SpinnerAnimationRow :label="stopping ? t('正在停止') : t('正在生成')" :stopping="Boolean(stopping)" />
