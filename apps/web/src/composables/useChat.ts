@@ -1,6 +1,7 @@
 import { computed, reactive, ref, shallowReactive, shallowRef, toRaw, watch } from 'vue'
 import type {
   ChatAttachment,
+  ChatBuiltinRequest,
   ChatEvent,
   ChatModel,
   ChatPluginStatus,
@@ -13,6 +14,7 @@ import type {
 } from '@micromatrix/control-plane'
 import { chatAttachments } from '@micromatrix/control-plane/attachments'
 import { readChatFile, readOriginal } from '../lib/chat-files'
+import { computerTask, inspectBuiltin, type SetupTask, type SetupStep } from '../lib/builtin-setup'
 import { chatApi } from '../api/desktop'
 import { toast } from 'vue-sonner'
 import { t } from './useLocale'
@@ -20,11 +22,21 @@ import { t } from './useLocale'
 // Keep an active stream alive when the user visits another workbench page.
 const workspace = ref('')
 type FollowUp = { prompt: string; files: ChatAttachment[] }
+type Replacement = { index: number; turnId: string; edit: boolean }
+type PendingBuiltin = {
+  task: SetupTask
+  request?: ChatBuiltinRequest
+  step: SetupStep
+  prompt: string
+  input?: FollowUp
+  replace?: Replacement
+}
 function session(selected = '', id: string = crypto.randomUUID()) {
   return reactive({
     id, selected, thinkingEffort: 'default' as ChatThinkingEffort,
     turns: [] as ChatTurn[], draft: '', attachments: [] as ChatAttachment[], queued: [] as FollowUp[],
     sending: false, stopping: false, sendAfterStop: false, startedAt: null as number | null, readingFiles: false, error: '', choosingProfile: false,
+    setup: null as PendingBuiltin | null,
     browserChoice: null as Extract<ChatEvent, { type: 'browser_profiles' }> | null,
   })
 }
@@ -34,7 +46,7 @@ const current = shallowRef(session())
 const active = shallowReactive(new Map<string, Session>())
 const drafts = new Map<string, Session>()
 function keepDraft(state: Session) {
-  if (state.turns.length && !state.sending && (state.draft || state.attachments.length || state.queued.length || state.readingFiles)) {
+  if (state.turns.length && !state.sending && (state.setup || state.draft || state.attachments.length || state.queued.length || state.readingFiles)) {
     drafts.set(state.id, state)
   }
 }
@@ -103,8 +115,9 @@ const stopping = computed(() => current.value.stopping)
 const startedAt = computed(() => current.value.startedAt)
 const error = computed(() => current.value.error)
 const modelError = ref('')
-const busy = computed(() => loading.value || sending.value || readingFiles.value)
-const inputDisabled = computed(() => loading.value || readingFiles.value || stopping.value || deleting.has(thread.value))
+const builtinSetup = computed(() => current.value.setup)
+const busy = computed(() => !!builtinSetup.value || loading.value || sending.value || readingFiles.value)
+const inputDisabled = computed(() => !!builtinSetup.value || loading.value || readingFiles.value || stopping.value || deleting.has(thread.value))
 const key = (m: Pick<ChatModel, 'provider' | 'model'>) => m.provider + '/' + m.model
 const model = computed(() => models.value.find(m => key(m) === selected.value))
 const options = computed(() => models.value.map(m => ({ ...m, value: key(m) })))
@@ -312,7 +325,7 @@ function removeQueued(index: number) {
 
 async function sendQueuedNow(index: number) {
   const state = current.value
-  if (index < 0 || index >= state.queued.length || deleting.has(state.id) || !workspace.value) return
+  if (state.setup || index < 0 || index >= state.queued.length || deleting.has(state.id) || !workspace.value) return
   if (!models.value.some(m => key(m) === state.selected)) return
   if (!state.sending) {
     const [item] = state.queued.splice(index, 1)
@@ -389,15 +402,62 @@ async function send(retry = false) {
 function sendNext() { return advanceQueue(current.value) }
 
 function advanceQueue(state: Session) {
-  if (state.sending || deleting.has(state.id) || !models.value.some(m => key(m) === state.selected)) return
+  if (state.setup || state.sending || deleting.has(state.id) || !models.value.some(m => key(m) === state.selected)) return
   const next = state.queued.shift()
   if (next) return generate(state, next)
 }
 
-async function generate(
+function cancelBuiltinSetup() {
+  const state = current.value
+  const pending = state.setup
+  if (!pending) return
+  state.setup = null
+  if (pending.request || pending.replace || !pending.input) return
+  const { prompt, files } = pending.input
+  if (state.draft || state.attachments.length || state.queued.length || state.readingFiles) {
+    state.queued.unshift({ prompt, files })
+  } else {
+    state.draft = prompt
+    state.attachments = files
+  }
+}
+
+async function checkBuiltinSetup(state: Session, sendWhenReady: boolean, allowWithoutRecording = false) {
+  const pending = state.setup
+  if (!pending) return
+  const selectedBefore = state.selected
+  const directory = workspace.value
+  pending.step = { kind: 'checking' }
+  try { pending.step = await inspectBuiltin(pending.task) }
+  catch { pending.step = { kind: 'failed' } }
+  if (pending !== state.setup || deleting.has(state.id)) return
+  const ready = pending.step.kind === 'ready'
+    || (allowWithoutRecording && pending.step.kind === 'permissions' && !pending.step.accessibility)
+  if (!pending.input || !ready || !sendWhenReady || directory !== workspace.value || selectedBefore !== state.selected
+      || !models.value.some(m => key(m) === state.selected)) return
+  state.setup = null
+  await dispatch(state, pending.input, pending.replace)
+}
+
+function resumeBuiltinSetup(sendWhenReady: boolean, allowWithoutRecording = false) {
+  const state = current.value
+  if (state.setup && state.setup.step.kind !== 'checking') {
+    return checkBuiltinSetup(state, sendWhenReady, allowWithoutRecording)
+  }
+}
+
+async function generate(state: Session, input: FollowUp, replace?: Replacement) {
+  if (state.setup) return
+  const task = computerTask(input.prompt)
+  if (!task) return dispatch(state, input, replace)
+  state.setup = { task, prompt: input.prompt, input, ...(replace && { replace }), step: { kind: 'checking' } }
+  await checkBuiltinSetup(state, true)
+}
+
+async function dispatch(
   state: Session,
   { prompt, files }: FollowUp,
-  replace?: { index: number; turnId: string; edit: boolean },
+  replace?: Replacement,
 ) {
   const target = models.value.find(m => key(m) === state.selected)
   if (!target) return
@@ -437,6 +497,7 @@ async function generate(
   state.turns.push(pending)
   const turn = state.turns.at(-1)!
   // Coalesce token bursts without reordering activity offsets or final status.
+  let requested: ChatBuiltinRequest | undefined
   let buffer = ''
   let frame: number | undefined
   function flush() {
@@ -454,6 +515,7 @@ async function generate(
         return
       }
       flush()
+      if (event.type === 'builtin_request') requested = event.request
       if (event.type === 'browser_profiles') state.browserChoice = event
       if (event.type === 'start') {
         turn.id = event.id
@@ -512,7 +574,22 @@ async function generate(
     state.startedAt = null
     if (active.get(state.id) === state) {
       active.delete(state.id)
-      if (advance) void advanceQueue(state)
+      const lastComputer = turn.activities?.findLast(item => item.kind === 'tool' && item.name.startsWith('computer_'))
+      const hint = lastComputer?.kind === 'tool' && lastComputer.status === 'error' && lastComputer.computerSetup
+      if (requested && turn.status === 'complete' && !state.error && !shouldSendAfterStop) {
+        const { target } = requested
+        const task = target === 'shell' ? 'shell' : { browser: target === 'browser', desktop: target === 'desktop' }
+        // Continuing is a new, explicit user turn. Never replay a command or
+        // replace the original turn and any work completed before the request.
+        state.setup = { task, prompt, request: requested, step: { kind: 'checking' },
+          input: { prompt: t('继续之前的任务'), files: [] } }
+        void checkBuiltinSetup(state, false)
+      } else if (hint && !state.error && turn.status !== 'stopped' && !shouldSendAfterStop) {
+        // This turn already ran. Never replay its actions after setup.
+        const task = { browser: hint === 'browser', desktop: hint === 'desktop' }
+        state.setup = { task, prompt, step: { kind: 'checking' } }
+        void checkBuiltinSetup(state, false)
+      } else if (advance) void advanceQueue(state)
       if (state !== current.value) keepDraft(state)
     }
   }
@@ -531,6 +608,7 @@ export function useChat() {
     sendNext,
     sendQueuedNow,
     removeQueued,
+    builtinSetup, cancelBuiltinSetup, resumeBuiltinSetup,
     inputDisabled,
     attachments,
     addFiles,

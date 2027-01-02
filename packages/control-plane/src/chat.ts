@@ -95,6 +95,7 @@ interface Activity {
 
 export interface ChatToolActivity extends Activity {
   kind: "tool";
+  computerSetup?: "browser" | "desktop";
   name: string;
   detail: string;
   input?: string;
@@ -145,7 +146,13 @@ export interface ChatInput extends ChatModel {
   toolMode?: ChatToolMode;
 }
 
+export interface ChatBuiltinRequest {
+  target: "shell" | "browser" | "desktop";
+  reason: string;
+}
+
 export type ChatEvent =
+  | { type: "builtin_request"; request: ChatBuiltinRequest }
   | { type: "heartbeat" }
   | { type: "browser_profiles"; id: string; tabCounts: number[] }
   | { type: "start"; id: string; paths?: string[] }

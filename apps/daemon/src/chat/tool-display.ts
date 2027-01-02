@@ -81,6 +81,18 @@ export function toolResult(item: ChatToolActivity, result: unknown, failed: bool
   }
   if (failed) {
     item.error = classifyToolError(item.name, text);
+    // Only machine-readable failures can suggest setup. Never act on prose,
+    // navigation ambiguity, an approval denial or a website policy restriction.
+    if (item.name.startsWith("computer_")) {
+      let code: unknown;
+      try { code = fields(JSON.parse(text)).error; }
+      catch { if (item.name === "computer_open_url") code = text; }
+      if (code === "BROWSER_EXTENSION_NOT_CONNECTED" || code === "BROWSER_USER_PAUSED"
+          || code === "disconnected" || code === "paused") item.computerSetup = "browser";
+      if (code === "ACCESSIBILITY_PERMISSION_REQUIRED" || code === "SCREEN_RECORDING_PERMISSION_REQUIRED") {
+        item.computerSetup = "desktop";
+      }
+    }
     return;
   }
   if (item.name.startsWith("computer_")) {

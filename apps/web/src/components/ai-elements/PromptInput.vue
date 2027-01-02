@@ -91,7 +91,7 @@ const permissionLabel = computed(() =>
 )
 
 const plugins = computed(() => (props.pluginStatus?.plugins ?? []).filter(item =>
-  item.kind !== 'skill' && item.enabled && (item.available || item.canLoad),
+  item.kind === 'computer' || (item.kind !== 'skill' && item.enabled && (item.available || item.canLoad)),
 ))
 
 const filteredMentions = computed<ChatPluginItem[]>(() => {
@@ -378,7 +378,7 @@ defineExpose({ focus })
             <span class="min-w-0 flex-1 truncate text-sm font-medium text-foreground" :title="item.name">{{ item.name }}</span>
             <span v-if="item.kind === 'computer'" class="shrink-0 text-xs text-muted-foreground">{{ t('电脑') }}</span>
           </span>
-          <span class="mt-0.5 block truncate text-xs text-muted-foreground">{{ t(item.description) }}</span>
+          <span class="mt-0.5 block truncate text-xs text-muted-foreground">{{ t(item.enabled ? item.description : '未启用 · 发送消息时可设置') }}</span>
         </span>
       </button>
     </div>
@@ -440,7 +440,7 @@ defineExpose({ focus })
                     <component :is="iconFor(item.kind)" :size="16" class="shrink-0" />
                     <span class="min-w-0 flex-1">
                       <span class="block truncate font-medium" :title="item.name">{{ item.name }}</span>
-                      <span class="block truncate text-xs text-muted-foreground">{{ t(item.description) }}</span>
+                      <span class="block truncate text-xs text-muted-foreground">{{ t(item.enabled ? item.description : '未启用 · 发送消息时可设置') }}</span>
                     </span>
                   </button>
                 </template>

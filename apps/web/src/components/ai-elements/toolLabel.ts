@@ -3,7 +3,7 @@ import { t } from '@/composables/useLocale'
 const names: Record<string,string> = {
   faber_memory_search: '搜索项目记忆', faber_memory_record: '记录项目记忆', faber_memory_save: '更新项目记忆',
   capabilities_search: '搜索可用能力', skills_read: '读取 Skill', mcp_call: '调用插件', mcp_connect: '连接插件',
-  bash: '运行命令', read: '读取文件', ls: '列出目录', write: '写入文件', edit: '编辑文件', find: '查找文件', grep: '搜索文件内容',
+  request_builtin: '请求启用内置工具', bash: '运行命令', read: '读取文件', ls: '列出目录', write: '写入文件', edit: '编辑文件', find: '查找文件', grep: '搜索文件内容',
   computer_capabilities: '检查电脑能力', computer_targets: '查找窗口和显示器', computer_observe: '观察目标',
   computer_application: '管理应用', computer_batch: '执行批量操作', computer_act: '操作电脑',
   computer_session: '管理电脑会话', computer_open_url: '打开网页', computer_run: '执行电脑操作',

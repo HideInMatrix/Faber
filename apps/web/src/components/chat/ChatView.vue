@@ -22,11 +22,13 @@ import Conversation from '../ai-elements/Conversation.vue'
 import Message from '../ai-elements/Message.vue'
 import { MENTION_PATTERN } from '../ai-elements/wysiwyg'
 import ToolCallGroup from '../ai-elements/ToolCallGroup.vue'
+import BuiltinSetupConfirmation from './BuiltinSetupConfirmation.vue'
 import PromptInput from '../ai-elements/PromptInput.vue'
 
 const router = useRouter()
 const {
   workspace, thread, turns, draft, selected, thinkingEffort, allowedEfforts, options, model,
+  builtinSetup, cancelBuiltinSetup, resumeBuiltinSetup,
   browserChoice, choosingProfile, chooseBrowserProfile,
   pluginStatus, busy, sending, stopping, startedAt, refreshing, error, modelError,
   load, refreshModels, refreshPluginStatus,
@@ -180,7 +182,10 @@ onBeforeUnmount(() => unsubscribe?.())
           </div>
         </div>
 
-        <PromptInput
+        <BuiltinSetupConfirmation v-if="builtinSetup" :key="thread" :step="builtinSetup.step"
+          :prompt="builtinSetup.prompt" :request="builtinSetup.request" :recovery="!builtinSetup.input" @cancel="cancelBuiltinSetup" @check="resumeBuiltinSetup"
+          @changed="refreshPluginStatus" />
+        <PromptInput v-else
           ref="promptInput"
           v-model="draft"
           :disabled="inputDisabled"
@@ -210,7 +215,7 @@ onBeforeUnmount(() => unsubscribe?.())
       </div>
 
       <!-- 5 Claude.ai Starter Pill Chips -->
-      <div class="mt-5 flex max-w-[680px] flex-wrap items-center justify-center gap-2">
+      <div v-if="!builtinSetup" class="mt-5 flex max-w-[680px] flex-wrap items-center justify-center gap-2">
         <button
           v-for="chip in starterChips"
           :key="chip.label"
@@ -350,7 +355,10 @@ onBeforeUnmount(() => unsubscribe?.())
           </div>
         </div>
 
-        <PromptInput
+        <BuiltinSetupConfirmation v-if="builtinSetup" :key="thread" :step="builtinSetup.step"
+          :prompt="builtinSetup.prompt" :request="builtinSetup.request" :recovery="!builtinSetup.input" @cancel="cancelBuiltinSetup" @check="resumeBuiltinSetup"
+          @changed="refreshPluginStatus" />
+        <PromptInput v-else
           ref="promptInput"
           v-model="draft"
           :disabled="inputDisabled"

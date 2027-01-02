@@ -266,6 +266,7 @@ export class ChatService implements ChatControl {
       }
       signal.throwIfAborted();
       await runAgent(binding, turn, history, tools, signal, emit, { toolMode, workspace, capabilities, plugins,
+        ...(toolMode === "plugins" && this.plugins.pluginStatus ? { builtinStatus: this.plugins.pluginStatus() } : {}),
         ...(this.plugins.observeApproval ? {observeApproval: this.plugins.observeApproval, thread} : {}),
       });
     } catch (error) {

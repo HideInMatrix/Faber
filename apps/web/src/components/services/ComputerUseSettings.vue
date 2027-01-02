@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { FormField } from '@/components/ui/form'
 import { Switch } from '@/components/ui/switch'
+import { extensionStoreUrl as storeUrl } from '../../lib/builtin-setup'
 import { computerPermissionLabel } from '../../lib/computer-use-permissions'
 import { desktopApi } from '../../api/desktop'
 import { updateInstallationLocked } from '../../composables/useAppUpdater'
@@ -142,7 +143,6 @@ function changeBrowserMode() {
     void action(readExtensionStatus, true)
   }
 }
-const storeUrl = 'https://chromewebstore.google.com/detail/faber/ninapmjihifjbcfigcbhnddnlbakgoji?hl=zh-cn'
 
 async function connectExtension() {
   if (locked.value || extensionStatus.value?.connected) return

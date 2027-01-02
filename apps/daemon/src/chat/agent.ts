@@ -1,3 +1,4 @@
+import { builtinRequestTool } from "./builtin-request.js";
 import { budgetObservations } from "./computer-observation.js";
 import { attachmentInfo, computeHistoryTokenBudget, estimateTextTokens, estimateTurnTokens, historyForModel, historySearch } from "./history-context.js";
 export { computeHistoryTokenBudget, estimateTextTokens, estimateTurnTokens } from "./history-context.js";
@@ -6,7 +7,7 @@ import { ComputerLoop } from "./computer-loop.js";
 import { runInference } from "@micromatrix/chat-engine";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { createInitialSystemMessage, toToolDeclaration, type ImageContent, type Message, type TextContent } from "@earendil-works/pi-ai";
-import type { ChatEvent, ChatPluginItem, ChatToolMode, ChatTurn } from "@micromatrix/control-plane";
+import type { ChatBuiltinRequest, ChatPluginStatus, ChatEvent, ChatPluginItem, ChatToolMode, ChatTurn } from "@micromatrix/control-plane";
 import { PROJECT_MEMORY, PROJECT_MEMORY_INSTRUCTIONS } from "@micromatrix/plugin-kit";
 import type { CapabilityEntry } from "../plugins/capabilities.js";
 import type { PiModelBinding } from "./provider.js";
@@ -22,6 +23,7 @@ export interface RunAgentOptions {
   workspace?: string;
   capabilities?: readonly CapabilityEntry[];
   plugins?: readonly ChatPluginItem[];
+  builtinStatus?: ChatPluginStatus;
 }
 
 export function resolvePromptMentions(prompt: string, plugins: readonly ChatPluginItem[]): ChatPluginItem[] {
@@ -64,6 +66,9 @@ function buildSystemPrompt(tools: AgentTool[], currentPrompt: string, options: R
   if (workspaceTools.length) {
     sections.push(`Workspace tools available: ${workspaceTools.join(", ")}.`);
   }
+  if (names.has("request_builtin")) {
+    sections.push("If the task needs a disabled built-in, use request_builtin alone to ask the user. Do not bypass disabled tools or treat a request as approval.");
+  }
   if (names.has("bash")) {
     sections.push("Shell tool available: bash (subject to Faber's approval policy).");
   }
@@ -100,6 +105,9 @@ function buildSystemPrompt(tools: AgentTool[], currentPrompt: string, options: R
   if (mentioned.length) {
     const lines = mentioned.map(item => {
       const onDemand = item.kind === "mcp" && options.capabilities?.some(entry => entry.id === item.id && entry.can_connect);
+      if (item.kind === "computer" && !item.enabled && names.has("request_builtin")) {
+        return "- Computer is disabled. Ask via request_builtin for browser or desktop as appropriate.";
+      }
       if (!item.enabled || (!item.available && !onDemand)) {
         return `- @${item.mention} (${item.name}): unavailable (${item.status}). Explain the status and ask the user to check Plugins.`;
       }
@@ -211,7 +219,7 @@ function transcript(
       ...(computer ? [core, ["computer_observe", "computer_inspect"], ["computer_inspect"],
         ["computer_session", "computer_capabilities"]] : []),
       tools.filter(tool => recent.has(tool.name) && !tool.name.startsWith("computer_stream_")).map(tool => tool.name),
-      ["chat_history_search"], discovery, ["ls", "read"], ["find", "grep"], ["edit", "write"],
+      ["request_builtin"], ["chat_history_search"], discovery, ["ls", "read"], ["find", "grep"], ["edit", "write"],
       [PROJECT_MEMORY.search, PROJECT_MEMORY.record, PROJECT_MEMORY.save],
       ...tools.filter(tool => !tool.name.startsWith("computer_stream_")).map(tool => [tool.name]),
     ];
@@ -281,6 +289,10 @@ export async function runAgent(
   options: RunAgentOptions = {},
 ) {
   const mode: ChatToolMode = options.toolMode ?? (tools.length ? "readonly" : "off");
+  let request: ChatBuiltinRequest | undefined;
+  const setupTool = mode === "plugins" && options.builtinStatus && !tools.some(tool => tool.name === "request_builtin")
+    ? builtinRequestTool(options.builtinStatus, value => { request = value; }) : undefined;
+  if (setupTool) tools = [...tools, setupTool];
   const computer = mode === "plugins" && tools.some(tool => tool.name.startsWith("computer_"));
   const previous = computer ? previousComputerTask(history, turn.prompt) : undefined;
   // Keep prior task text at user priority, adjacent to the continuation even
@@ -302,7 +314,13 @@ export async function runAgent(
   const infer = (prompts: Parameters<typeof runInference>[0]["prompts"]) => runInference({
     prompts, context: base,
     model: binding.model, maxCallsPerReply, signal: parent,
-    async beforeToolCall({ toolCall, args, context }) {
+    async beforeToolCall({ toolCall, args, context, assistantMessage }) {
+      if (setupTool) {
+        const calls = assistantMessage.content.filter(part => part.type === "toolCall");
+        if (calls.length > 1 && calls.some(call => call.name === setupTool.name)) {
+          return { block: true, reason: "Call request_builtin alone, without other operations." };
+        }
+      }
       if (toolCall.name !== "bash" || !context.messages.some(message => message.role === "user" &&
           Array.isArray(message.content) && message.content.some(part => part.type === "image"))) return;
       const { command } = args as { command: string };
@@ -354,6 +372,16 @@ export async function runAgent(
     await activity.finish();
   });
   parent.throwIfAborted();
+  if (request) {
+    if (!turn.answer.trim()) {
+      const value = request.target === "shell" ? "需要启用 Shell 工具才能继续。" : "需要启用电脑控制才能继续。";
+      turn.answer += value;
+      await emit({ type: "text", value });
+    }
+    await emit({ type: "builtin_request", request });
+    turn.status = "complete";
+    return;
+  }
   const last = messages.at(-1);
   if (last?.role !== "assistant") throw new Error("模型响应中断");
   if (last.stopReason === "error") {

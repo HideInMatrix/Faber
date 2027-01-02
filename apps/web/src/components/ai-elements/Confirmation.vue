@@ -9,12 +9,22 @@ import { Badge } from '@/components/ui/badge'
 import { t } from '@/composables/useLocale'
 import type { PermissionRequestDto } from '@/types'
 
-defineProps<{ request: PermissionRequestDto; busy: boolean; summary: string; failure: string }>()
+defineProps<
+  | { inline: true; request?: never; busy?: boolean; summary: string; failure?: string }
+  | { inline?: false; request: PermissionRequestDto; busy: boolean; summary: string; failure: string }
+>()
 defineEmits<{ decide: [id: string, decision: 'deny' | 'once' | 'session'] }>()
 </script>
 
 <template>
-  <DialogRoot :open="true">
+  <Card v-if="inline" role="group" :aria-label="summary" :aria-busy="busy"
+    class="max-h-[55vh] overflow-y-auto p-4 text-sm text-foreground">
+    <div aria-live="polite" class="font-medium">{{ summary }}</div>
+    <div class="mt-1 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]"><slot /></div>
+    <p v-if="failure" role="alert" class="mt-2 text-xs text-danger [overflow-wrap:anywhere]">{{ failure }}</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2"><slot name="actions" /></div>
+  </Card>
+  <DialogRoot v-else-if="request" :open="true">
     <DialogPortal>
       <DialogOverlay class="fixed inset-0 z-[1000] bg-[rgba(18,18,17,0.36)] backdrop-blur-[2px]" />
       <DialogContent
