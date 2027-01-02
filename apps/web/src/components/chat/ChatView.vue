@@ -10,7 +10,7 @@ import { Item, ItemActions, ItemContent, ItemTitle } from '@/components/ui/item'
 import { Button } from '@/components/ui/button'
 import SideDrawer from '@/components/ui/drawer/SideDrawer.vue'
 import FaberMark from '@/components/FaberMark.vue'
-import type { ChatTurn } from '@micromatrix/control-plane'
+import type { ChatSource, ChatTurn } from '@micromatrix/control-plane'
 import { t } from '@/composables/useLocale'
 import { useChat } from '@/composables/useChat'
 import { isTauri } from '@tauri-apps/api/core'
@@ -21,6 +21,9 @@ import VirtualTurns from '../ai-elements/VirtualTurns.vue'
 import Conversation from '../ai-elements/Conversation.vue'
 import Message from '../ai-elements/Message.vue'
 import { MENTION_PATTERN } from '../ai-elements/wysiwyg'
+import FileChanges from '../ai-elements/FileChanges.vue'
+import Sources from '../ai-elements/Sources.vue'
+import Plan from '../ai-elements/Plan.vue'
 import ToolCallGroup from '../ai-elements/ToolCallGroup.vue'
 import type { ThinkingPhase } from '../ai-elements/thinkingPhase'
 import BuiltinSetupConfirmation from './BuiltinSetupConfirmation.vue'
@@ -28,12 +31,12 @@ import PromptInput from '../ai-elements/PromptInput.vue'
 
 const router = useRouter()
 const {
-  workspace, thread, turns, draft, selected, thinkingEffort, allowedEfforts, options, model,
+  workspace, thread, turns, contextUsage, draft, selected, thinkingEffort, allowedEfforts, options, model,
   builtinSetup, cancelBuiltinSetup, resumeBuiltinSetup,
   browserChoice, choosingProfile, chooseBrowserProfile,
   pluginStatus, busy, sending, stopping, startedAt, refreshing, error, modelError,
   load, refreshModels, refreshPluginStatus,
-  queued, sendAfterStop, sendNext, sendQueuedNow, removeQueued, deleting, inputDisabled, attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, retryTurn, editTurn, stop,
+  queued, sendAfterStop, sendNext, sendQueuedNow, removeQueued, deleting, inputDisabled, attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, continueOutput, retryTurn, editTurn, stop,
 } = useChat()
 
 const mentionLabels = computed(() => new Map(
@@ -101,6 +104,13 @@ async function changeDirectory() {
 function submit(retry = false) {
   void send(retry)
   promptInput.value?.focus()
+}
+
+function copySource(source: ChatSource) {
+  if (source.kind === 'web') return
+  if (source.kind !== 'file' || !source.target) return copy(source.label)
+  const separator = workspace.value.includes('\\') ? '\\' : '/'
+  return copy(workspace.value.replace(/[\\/]$/, '') + separator + source.target.replaceAll('/', separator))
 }
 
 async function copy(text: string) {
@@ -208,6 +218,7 @@ onBeforeUnmount(() => unsubscribe?.())
           @add-files="addFiles"
           @remove-file="index => attachments.splice(index, 1)"
           :permission-mode="permissionMode"
+          :context-usage="contextUsage"
           :plugin-status="pluginStatus"
           :selected-model="selected"
           v-model:thinking-effort="thinkingEffort"
@@ -267,6 +278,10 @@ onBeforeUnmount(() => unsubscribe?.())
             :status="turn.status"
             v-bind="{ ...(turn.error && { error: turn.error }), ...(turn.errorDetail && { errorDetail: turn.errorDetail }) }"
           >
+            <template #plan>
+              <Plan v-if="turn.plan?.steps.length" :key="turn.id" :plan="turn.plan"
+                :streaming="sending && index === turns.length - 1" :stopping="stopping" />
+            </template>
             <ToolCallGroup
               v-if="turn.activities?.length"
               :activities="turn.activities"
@@ -283,9 +298,18 @@ onBeforeUnmount(() => unsubscribe?.())
                 <div v-for="(step, i) in turn.tools" :key="i" class="mt-1 font-mono">{{ step }}</div>
               </details>
             </template>
+            <template #sources>
+              <FileChanges :turn="turn" @copy="copySource" />
+              <Sources v-if="turn.sources?.length" :sources="turn.sources" @copy="copySource" />
+            </template>
             <template #actions>
               <Button v-if="turn.answer" size="sm" variant="subtle" class="h-7 px-2 text-xs" :title="t('复制')" :aria-label="t('复制')" @click="copy(turn.answer)">
                 <Copy :size="12" aria-hidden="true" /><span>{{ t('复制') }}</span>
+              </Button>
+              <Button v-if="!sending && index === turns.length - 1 && turn.status === 'length'"
+                size="sm" variant="secondary" class="h-7 rounded-full px-2.5 text-xs"
+                :disabled="busy || inputDisabled || !model || queued.length > 0" @click="continueOutput(turn.id)">
+                <Play :size="12" aria-hidden="true" />{{ t('继续输出') }}
               </Button>
               <Button
                 v-if="index === turns.length - 1"
@@ -382,6 +406,7 @@ onBeforeUnmount(() => unsubscribe?.())
           @add-files="addFiles"
           @remove-file="index => attachments.splice(index, 1)"
           :permission-mode="permissionMode"
+          :context-usage="contextUsage"
           :plugin-status="pluginStatus"
           :selected-model="selected"
           v-model:thinking-effort="thinkingEffort"

@@ -1,15 +1,18 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
 import {
   Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger,
   TraceDescription, TraceLine, TraceTitle,
 } from '@/components/ui/trace'
 
-defineProps<{ expanded?: boolean; terminal?: boolean; title: string; detail?: string; status: string; running: boolean; failed: boolean }>()
+const props = defineProps<{ expanded?: boolean; terminal?: boolean; title: string; detail?: string; fullDetail?: string; status: string; running: boolean; failed: boolean }>()
+const open = ref(!!props.expanded)
+watch(() => props.expanded, value => { open.value = !!value })
 </script>
 
 <template>
   <Trace class="rounded-lg">
-    <TraceCollapsible v-slot="{ open }" :default-open="!!expanded">
+    <TraceCollapsible v-model:open="open">
       <TraceCollapsibleTrigger class="w-full rounded-md px-1.5 py-1 hover:bg-accent/60">
         <TraceLine v-bind="failed ? { status: 'error' as const } : running ? { status: 'running' as const } : {}" class="w-full flex-1 items-center text-xs leading-4">
           <TraceTitle class="leading-4">
@@ -17,8 +20,9 @@ defineProps<{ expanded?: boolean; terminal?: boolean; title: string; detail?: st
           </TraceTitle>
           <span
             v-if="detail"
+            :title="fullDetail || detail"
             class="min-w-0 flex-1 truncate font-mono text-[11px] leading-4 text-text-muted"
-            :class="{ 'sr-only': terminal && open, 'whitespace-pre-wrap': terminal }"
+            :class="{ 'sr-only': terminal && open }"
           >{{ detail }}</span>
           <span v-else class="flex-1" />
           <TraceDescription

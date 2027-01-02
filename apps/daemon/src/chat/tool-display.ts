@@ -2,6 +2,7 @@ import type { ChatToolActivity } from "@micromatrix/control-plane";
 
 import { diagnosticText } from "./diagnostics.js";
 import { shellCommand, shellResult } from "./terminal.js";
+import { hostname } from "./sources.js";
 import { openUrlError } from "./open-url.js";
 
 type Fields = Record<string, unknown>;
@@ -23,16 +24,13 @@ export function toolDetail(name: string, args: unknown) {
   if (name.startsWith("faber_memory_")) return displayText(input.title);
   if (name.startsWith("computer_")) {
     const url = input.url ?? fields(input.params).url;
-    let host = "";
-    if (typeof url === "string") {
-      try { host = displayText(new URL(url.includes("://") ? url : "https://" + url).hostname); } catch { /* omit */ }
-    }
+    const host = hostname(url);
     const steps = Array.isArray(input.actions) ? input.actions : input.steps;
     const actions = Array.isArray(steps) ? steps.slice(0, 6).map(step => fields(step).action_type ?? fields(step).type) : [];
     return [input.operation, input.action_type, fields(input.params).operation, input.adapter, input.target, host, ...actions]
       .map(displayText).filter(Boolean).join(" · ").slice(0, 180);
   }
-  return [input.pattern, input.path].map(displayText).filter(Boolean).join(" · ").slice(0, 180);
+  return [input.pattern, input.path].map(displayText).filter(Boolean).join(" · ");
 }
 
 export function classifyToolError(name: string, text: string): string {

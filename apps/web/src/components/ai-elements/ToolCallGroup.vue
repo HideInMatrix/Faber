@@ -351,7 +351,7 @@ function publicContext(next: ProcessPart | undefined) {
                   <component :is="stepIcon(part)" v-else :size="13" />
                 </template>
                 <ChatMarkdown v-if="typeof part === 'string'" :source="part" :streaming="streaming && row.index === visibleParts.length - 1" class="px-1 py-0.5 text-[13px] text-muted-foreground" />
-                <Task v-else-if="Array.isArray(part)" :items="part" />
+                <Task v-else-if="Array.isArray(part)" :items="part" :streaming="streaming" />
                 <Reasoning v-else-if="part.kind === 'reasoning'" :item="part" v-bind="publicContext(visibleParts[row.index + 1] ?? (split.finalAnswer.trim() ? split.finalAnswer : undefined))" />
                 <Tool v-else :item="part" />
               </TimelineItem>

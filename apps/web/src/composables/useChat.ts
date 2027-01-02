@@ -72,6 +72,7 @@ const threads = computed(() => {
 })
 const thread = computed(() => current.value.id)
 const turns = computed(() => current.value.turns)
+const contextUsage = computed(() => turns.value.findLast(turn => turn.contextUsage)?.contextUsage ?? null)
 const draft = computed({ get: () => current.value.draft, set: value => { current.value.draft = value } })
 const queued = computed(() => current.value.queued)
 const sendAfterStop = computed(() => current.value.sendAfterStop)
@@ -381,6 +382,13 @@ async function editTurn(index: number, nextPrompt: string) {
   )
 }
 
+async function continueOutput(id: string) {
+  const last = turns.value.at(-1)
+  if (!id || last?.id !== id || last.status !== 'length' || busy.value || inputDisabled.value
+    || !model.value || !workspace.value || queued.value.length) return
+  await generate(current.value, { prompt: t('请接着上面的内容继续输出，不要重复已输出部分。'), files: [] })
+}
+
 async function send(retry = false) {
   if (retry) {
     await retryTurn()
@@ -515,6 +523,9 @@ async function dispatch(
         return
       }
       flush()
+      if (event.type === 'sources') turn.sources = event.sources
+      if (event.type === 'context') turn.contextUsage = event.usage
+      if (event.type === 'plan') turn.plan = event.plan
       if (event.type === 'builtin_request') requested = event.request
       if (event.type === 'browser_profiles') state.browserChoice = event
       if (event.type === 'start') {
@@ -602,6 +613,7 @@ export function useChat() {
     deleting,
     thread,
     turns,
+    contextUsage,
     draft,
     queued,
     sendAfterStop,
@@ -643,6 +655,7 @@ export function useChat() {
     testProvider,
     setPermissionMode,
     send,
+    continueOutput,
     retryTurn,
     editTurn,
     stop,

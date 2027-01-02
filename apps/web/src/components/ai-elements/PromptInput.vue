@@ -5,10 +5,11 @@ import {
   Square,
 } from '@lucide/vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
-import type { ChatAttachment, ChatModel, ChatPluginItem, ChatPluginStatus, ChatThinkingEffort } from '@micromatrix/control-plane'
+import type { ChatAttachment, ChatContextUsage, ChatModel, ChatPluginItem, ChatPluginStatus, ChatThinkingEffort } from '@micromatrix/control-plane'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupButton } from '@/components/ui/chat-input-group'
 import AttachmentPreview from './AttachmentPreview.vue'
+import ContextIndicator from './ContextIndicator.vue'
 import ModelSelector from './ModelSelector.vue'
 import { Select } from '@/components/ui/select'
 import { t } from '@/composables/useLocale'
@@ -22,6 +23,7 @@ import {
 
 const props = defineProps<{
   modelValue: string
+  contextUsage?: ChatContextUsage | null
   disabled?: boolean
   sending?: boolean
   stopping?: boolean
@@ -481,41 +483,44 @@ defineExpose({ focus })
             </span>
           </Select>
 
-          <ModelSelector
-            v-if="modelOptions.length"
-            :model="selectedModel"
-            :effort="thinkingEffort"
-            :options="modelOptions"
-            :allowed-efforts="allowedEfforts"
-            :disabled="!!disabled || !!sending"
-            :refreshing="!!refreshingModels"
-            @open="emit('refreshModels')"
-            @update:model="emit('update:selectedModel', $event)"
-            @update:effort="emit('update:thinkingEffort', $event)"
-          />
-          <button
-            v-else
-            type="button"
-            class="ai-pill-btn"
-            :disabled="disabled || sending"
-            @click="emit('openSettings')"
-          >
-            <LoaderCircle v-if="refreshingModels" :size="12" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            <span class="leading-none">{{ refreshingModels ? t('正在查找模型') : t('去设置模型') }}</span>
-          </button>
+          <div class="ai-model-actions flex min-w-0 items-center gap-1.5">
+            <ContextIndicator v-if="contextUsage" :usage="contextUsage" />
+            <ModelSelector
+              v-if="modelOptions.length"
+              :model="selectedModel"
+              :effort="thinkingEffort"
+              :options="modelOptions"
+              :allowed-efforts="allowedEfforts"
+              :disabled="!!disabled || !!sending"
+              :refreshing="!!refreshingModels"
+              @open="emit('refreshModels')"
+              @update:model="emit('update:selectedModel', $event)"
+              @update:effort="emit('update:thinkingEffort', $event)"
+            />
+            <button
+              v-else
+              type="button"
+              class="ai-pill-btn"
+              :disabled="disabled || sending"
+              @click="emit('openSettings')"
+            >
+              <LoaderCircle v-if="refreshingModels" :size="12" class="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              <span class="leading-none">{{ refreshingModels ? t('正在查找模型') : t('去设置模型') }}</span>
+            </button>
 
-          <InputGroupButton
-            type="button"
-            size="icon-sm" variant="default"
-            class="size-8 rounded-xl"
-            :disabled="showStop ? stopping : !canSend"
-            :aria-label="actionLabel"
-            :title="sending && !showStop ? t('加入待发送列表，按 Esc 停止生成') : actionLabel"
-            @click="showStop ? emit('stop') : emit('submit')"
-          >
-            <Square v-if="showStop" :size="12" fill="currentColor" />
-            <ArrowUp v-else :size="16" />
-          </InputGroupButton>
+            <InputGroupButton
+              type="button"
+              size="icon-sm" variant="default"
+              class="size-8 shrink-0 rounded-xl"
+              :disabled="showStop ? stopping : !canSend"
+              :aria-label="actionLabel"
+              :title="sending && !showStop ? t('加入待发送列表，按 Esc 停止生成') : actionLabel"
+              @click="showStop ? emit('stop') : emit('submit')"
+            >
+              <Square v-if="showStop" :size="12" fill="currentColor" />
+              <ArrowUp v-else :size="16" />
+            </InputGroupButton>
+          </div>
         </div>
       </InputGroupAddon>
     </InputGroup>
@@ -594,13 +599,14 @@ defineExpose({ focus })
   color: oklch(var(--muted-foreground));
   transition: background-color 130ms ease, color 130ms ease;
 }
-@media (max-width: 400px) {
-  .ai-prompt-actions { width: 100%; gap: 2px; }
+@media (max-width: 480px) {
+  .ai-prompt-actions { display: contents; }
+  .ai-model-actions { width: 100%; gap: 4px; justify-content: flex-end; }
   .ai-prompt-actions :deep(.ai-effort-select),
   .ai-prompt-actions :deep(.ai-model-select) { padding-inline: 4px; gap: 3px; }
   .ai-prompt-actions :deep(.ai-model-select) {
-    flex: 1 1 94px;
-    max-width: calc(100% - 72px);
+    flex: 1 1 0;
+    max-width: none;
     min-width: 0;
   }
   .ai-workspace span { display: none; }
@@ -612,9 +618,6 @@ defineExpose({ focus })
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-}
-@media (max-width: 355px) {
-  .ai-prompt-actions :deep(.ai-model-select) { flex-basis: 50%; }
 }
 .ai-pill-btn:hover:not(:disabled) {
   background: oklch(var(--accent));

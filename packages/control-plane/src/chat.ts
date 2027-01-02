@@ -115,7 +115,35 @@ export interface ChatReasoning extends Activity {
 
 export type ChatActivity = ChatToolActivity | ChatReasoning;
 
+export type ChatPlanStepStatus = "pending" | "in_progress" | "done" | "failed" | "skipped";
+export interface ChatPlanStep {
+  id: string;
+  title: string;
+  status: ChatPlanStepStatus;
+}
+export interface ChatPlan {
+  title: string;
+  steps: ChatPlanStep[];
+}
+
+export type ChatSourceKind = "file" | "web" | "memory" | "skill";
+export interface ChatSource {
+  kind: ChatSourceKind;
+  label: string;
+  target?: string;
+  action?: "read" | "write" | "visit";
+}
+export interface ChatContextUsage {
+  usedTokens: number;
+  contextWindow: number;
+  ratio: number;
+  truncatedTurns?: number;
+}
+
 export interface ChatTurn extends ChatModel {
+  sources?: ChatSource[];
+  contextUsage?: ChatContextUsage;
+  plan?: ChatPlan;
   activities?: ChatActivity[];
   thinkingEffort?: ChatThinkingEffort;
   attachments?: ChatAttachment[];
@@ -152,6 +180,9 @@ export interface ChatBuiltinRequest {
 }
 
 export type ChatEvent =
+  | { type: "context"; usage: ChatContextUsage }
+  | { type: "sources"; sources: ChatSource[] }
+  | { type: "plan"; plan: ChatPlan }
   | { type: "builtin_request"; request: ChatBuiltinRequest }
   | { type: "heartbeat" }
   | { type: "browser_profiles"; id: string; tabCounts: number[] }

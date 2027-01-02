@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { ChatThread, ChatTurn } from "@micromatrix/control-plane";
 import { chatFolder, checkFiles, migrateFiles, referencedFiles, removeFiles, storedAttachment } from "./files.js";
 import { publicAnswer } from "./visible-text.js";
+import { terminalText } from "./terminal.js";
 import { displayText } from "./tool-display.js";
 
 export interface ChatStore {
@@ -166,7 +167,13 @@ export class SqliteChatStore implements ChatStore {
       if (turn.attachments?.length) checkFiles(workspace, thread, turn.attachments);
       for (const item of turn.activities ?? []) {
         if (item.kind === "reasoning") delete item.tokens;
+        else if (item.name === "bash") {
+          item.detail = terminalText(item.detail);
+          if (item.input) item.input = terminalText(item.input);
+          if (item.output) item.output = terminalText(item.output);
+        }
       }
+      turn.tools = turn.tools.map(label => label.startsWith("bash ") ? terminalText(label) : label);
       if (!turn.activities) {
         turn.answer = publicAnswer(turn.answer);
         turn.tools = turn.tools.map(displayText);

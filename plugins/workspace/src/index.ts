@@ -26,6 +26,24 @@ function guardExistingPath(tool: AgentTool, boundary: WorkspaceBoundary): AgentT
   };
 }
 
+// Pi's default receipt is identical for creation and overwrite. Use the
+// existing path check inside Pi's mutation queue, scoped to this invocation.
+function workspaceWriter(workspace: string, boundary: WorkspaceBoundary): AgentTool {
+  const writer = (report?: (created: boolean) => void) =>
+    createWriteTool(workspace, { operations: boundary.writeOperations(report) });
+  return {
+    ...writer(),
+    async execute(id, args, signal, update) {
+      let created: boolean | undefined;
+      const input = args as Parameters<ReturnType<typeof writer>["execute"]>[1];
+      const result = await writer(value => { created = value; }).execute(id, input, signal, update);
+      if (created === undefined) return result;
+      const action = created ? "created" : "updated";
+      return { ...result, content: [{ type: "text" as const, text: `Successfully ${action} ${input.path}` }] };
+    },
+  };
+}
+
 function buildWorkspaceTools(workspace: string): readonly AgentTool[] {
   const boundary = new WorkspaceBoundary(workspace);
   return [
@@ -34,7 +52,7 @@ function buildWorkspaceTools(workspace: string): readonly AgentTool[] {
     guardExistingPath(createFindTool(workspace), boundary),
     createLsTool(workspace, { operations: boundary.lsOperations() }),
     createEditTool(workspace, { operations: boundary.editOperations() }),
-    createWriteTool(workspace, { operations: boundary.writeOperations() }),
+    workspaceWriter(workspace, boundary),
   ];
 }
 

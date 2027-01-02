@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block'
 import { useMessageScrollerContext } from '@/components/ui/message-scroller/useMessageScroller'
 import type { ChatToolActivity } from '@micromatrix/control-plane'
 import { t } from '@/composables/useLocale'
-defineProps<{ item: ChatToolActivity }>()
+import { parseTerminal } from './terminalParse'
+import TestResults from './TestResults.vue'
+import StackTrace from './StackTrace.vue'
+
+const props = defineProps<{ item: ChatToolActivity }>()
+const parsed = computed(() => {
+  const { status, output } = props.item
+  if (!output || status === 'running' || status === 'stopped') return null
+  return parseTerminal(output, status === 'error')
+})
 
 // The terminal mounts when the user expands a command. Keep the start of
 // that command in view instead of following the end of the conversation.
@@ -31,6 +40,8 @@ onMounted(() => {
 </script>
 <template>
   <div ref="terminal">
+    <TestResults v-if="parsed?.tests" :summary="parsed.tests" />
+    <StackTrace v-if="parsed?.stack" :trace="parsed.stack" />
     <CodeBlock size="sm" class="bg-secondary">
       <CodeBlockContent wrap class="max-h-[55vh] whitespace-pre-wrap [overflow-wrap:anywhere]">
         {{ '$ ' + (item.detail || t('未记录命令')) + (item.output ? '\n' + item.output : '') }}

@@ -2,16 +2,18 @@ import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { ApprovalEvent } from "@micromatrix/approval";
 import type { ChatActivity, ChatEvent, ChatReasoning, ChatToolActivity, ChatTurn } from "@micromatrix/control-plane";
 import { publicSummary, toolInput, VisibleText } from "@micromatrix/chat-providers";
-import { shellDisplayState } from "./terminal.js";
+import { addSource, sourceCandidate } from "./sources.js";
+import { shellDisplayState, terminalText } from "./terminal.js";
 import { displayText, toolDetail, toolResult } from "./tool-display.js";
 
 // Pi executes the tools sequentially. ChatService admits one live turn per
 // thread. Approval events are observed only on the local Chat policy.
-export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promise<void>, signal: AbortSignal) {
+export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promise<void>, signal: AbortSignal, silentPlan = true) {
   const timeline: ChatActivity[] = turn.activities = [];
   const filter = new VisibleText();
   const starts = new Map<number, number>();
   let tool: ChatToolActivity | undefined;
+  let source: ReturnType<typeof sourceCandidate>;
   let callId: string | undefined;
   let thought: ChatReasoning | undefined;
   let recentThought: ChatReasoning | undefined;
@@ -66,6 +68,8 @@ export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promis
   }
   async function handle(event: AgentEvent) {
     signal.throwIfAborted();
+    if (silentPlan && (event.type === "tool_execution_start" || event.type === "tool_execution_update"
+        || event.type === "tool_execution_end") && event.toolName === "update_plan") return;
     if (event.type === "message_start" && event.message.role === "assistant") {
       messageOffset = turn.answer.length;
     } else if (event.type === "message_update") {
@@ -90,9 +94,11 @@ export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promis
       const name = displayText(event.toolName);
       const detail = toolDetail(name, event.args);
       tool = { ...start(), kind: "tool", name, detail, approvals: [] };
-      const args = event.args;
+      source = sourceCandidate(name, event.args);
+      const args = name === "computer_open_url" ? { hostname: source?.label } : event.args;
       if (name !== "bash" || Object.keys(args ?? {}).some(key => key !== "command")) {
-        tool.input = toolInput(args);
+        const input = toolInput(args);
+        tool.input = name === "bash" ? terminalText(input) : input;
       }
       if (name === "bash") tool.terminal = shellDisplayState(detail);
       timeline.push(tool);
@@ -110,6 +116,14 @@ export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promis
       delete tool.count;
       toolResult(tool, event.result, event.isError);
       end(tool, event.isError ? "error" : "complete");
+      if (!event.isError && source && (tool.name !== "faber_memory_search" || (tool.count ?? 0) > 0)) {
+        const sources = addSource(turn.sources ?? [], source);
+        if (sources !== turn.sources) {
+          turn.sources = sources;
+          send({ type: "sources", sources });
+        }
+      }
+      source = undefined;
       tool = undefined;
       messageOffset = turn.answer.length;
     }

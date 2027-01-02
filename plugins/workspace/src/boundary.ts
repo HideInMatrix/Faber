@@ -78,6 +78,10 @@ export class WorkspaceBoundary {
   }
 
   async creatable(path: string): Promise<string> {
+    return (await this.#creationTarget(path)).candidate;
+  }
+
+  async #creationTarget(path: string) {
     const candidate = this.#lexical(path);
     const canonicalRoot = await realpath(this.root);
     let ancestor = candidate;
@@ -94,7 +98,7 @@ export class WorkspaceBoundary {
     }
     const canonicalAncestor = await realpath(ancestor);
     if (!isWithin(canonicalRoot, canonicalAncestor)) throw new WorkspaceBoundaryError(path);
-    return candidate;
+    return { candidate, existed: ancestor === candidate };
   }
 
   readOperations(): ReadOperations {
@@ -113,7 +117,7 @@ export class WorkspaceBoundary {
     };
   }
 
-  writeOperations(): WriteOperations {
+  writeOperations(onWrite?: (created: boolean) => void): WriteOperations {
     return {
       mkdir: async (path) => {
         const candidate = await this.creatable(path);
@@ -121,9 +125,10 @@ export class WorkspaceBoundary {
         await this.existing(candidate);
       },
       writeFile: async (path, content) => {
-        const candidate = await this.creatable(path);
+        const { candidate, existed } = await this.#creationTarget(path);
         await writeFile(candidate, content, "utf8");
         await this.existing(candidate);
+        onWrite?.(!existed);
       },
     };
   }

@@ -230,6 +230,7 @@ onBeforeUnmount(() => {
         <FaberMark :width="16" :height="11" />
       </div>
       <MessageContent class="min-w-0 flex-1 gap-2">
+        <slot name="plan" />
         <slot name="tools" />
         <ChatMarkdown v-if="content" :source="content" :streaming="Boolean(streaming)" class="min-w-0 pt-[1.5px] text-[14.5px]" />
         <slot />
@@ -250,7 +251,8 @@ onBeforeUnmount(() => {
           <p v-else-if="status && status !== 'complete'" class="mt-1 text-xs text-text-muted">
             {{ status === 'length' ? t('已达到输出上限') : t('已停止') }}
           </p>
-          <MessageFooter v-if="$slots.actions || model" class="mt-1.5 flex items-center gap-1.5 px-0 text-xs text-text-muted">
+          <slot name="sources" />
+          <MessageFooter v-if="$slots.actions || model" class="mt-1.5 flex flex-wrap items-center gap-1.5 px-0 text-xs text-text-muted">
             <span v-if="model" class="mr-1 min-w-0 truncate font-mono text-[11px] leading-none text-text-muted">{{ model }}</span>
             <slot name="actions" />
           </MessageFooter>

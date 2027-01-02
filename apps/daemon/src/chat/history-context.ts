@@ -33,16 +33,16 @@ export function estimateTurnTokens(
   return tokens;
 }
 
+export function modelContextWindow(model: { contextWindow?: number }): number {
+  const size = model.contextWindow;
+  return typeof size === "number" && Number.isFinite(size) && size >= 1 ? Math.floor(size) : 32768;
+}
+
 export function computeHistoryTokenBudget(
   model: { contextWindow?: number; maxTokens?: number },
   fixedTokens: number,
 ): number {
-  const contextWindow = Math.max(
-    2048,
-    typeof model.contextWindow === "number" && Number.isFinite(model.contextWindow) && model.contextWindow > 0
-      ? Math.floor(model.contextWindow)
-      : 32768,
-  );
+  const contextWindow = Math.max(2048, modelContextWindow(model));
   const safety = Math.min(4096, Math.floor(contextWindow * 0.1));
   const quarter = Math.floor(contextWindow * 0.25);
   const modelOutput = typeof model.maxTokens === "number" && Number.isFinite(model.maxTokens) && model.maxTokens > 0
