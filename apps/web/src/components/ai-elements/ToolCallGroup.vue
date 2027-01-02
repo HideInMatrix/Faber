@@ -57,12 +57,19 @@ type ProcessPart = string | ChatActivity | ChatToolActivity[]
 
 const split = computed(() => {
   const processParts: ProcessPart[] = []
+  let lastToolIndex = -1
+  for (let i = 0; i < props.activities.length; i++) {
+    if (props.activities[i]?.kind === 'tool') lastToolIndex = i
+  }
   let cursor = 0
-  for (const activity of props.activities) {
-    const offset = Math.max(cursor, Math.min(activity.offset, props.answer.length))
-    if (cursor < offset) {
-      const chunk = props.answer.slice(cursor, offset)
-      if (chunk.trim()) processParts.push(chunk)
+  for (const [index, activity] of props.activities.entries()) {
+    if (index <= lastToolIndex) {
+      const offset = Math.max(cursor, Math.min(activity.offset, props.answer.length))
+      if (cursor < offset) {
+        const chunk = props.answer.slice(cursor, offset)
+        if (chunk.trim()) processParts.push(chunk)
+      }
+      cursor = offset
     }
     const previous = processParts.at(-1)
     if (activity.kind === 'tool' && Array.isArray(previous) && previous[0]?.name === activity.name) {
@@ -73,7 +80,6 @@ const split = computed(() => {
     } else {
       processParts.push(activity)
     }
-    cursor = offset
   }
   const finalAnswer = cursor < props.answer.length ? props.answer.slice(cursor) : ''
   return { processParts, finalAnswer }

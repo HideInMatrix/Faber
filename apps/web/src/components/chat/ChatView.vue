@@ -47,8 +47,11 @@ function hasActiveProcessOnly(turn: ChatTurn) {
   const activities = turn.activities
   if (!activities?.length) return false
   if (activities.some(item => item.status === 'running')) return true
-  const lastOffset = activities.reduce((max, item) => Math.max(max, Math.min(item.offset, turn.answer.length)), 0)
-  return !turn.answer.slice(lastOffset).trim()
+  const lastToolOffset = activities.reduce(
+    (max, item) => item.kind === 'tool' ? Math.max(max, Math.min(item.offset, turn.answer.length)) : max,
+    0,
+  )
+  return !turn.answer.slice(lastToolOffset).trim()
 }
 
 function streamingPhase(turn: ChatTurn): ThinkingPhase {

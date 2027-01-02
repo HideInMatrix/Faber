@@ -15,6 +15,7 @@ export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promis
   let callId: string | undefined;
   let thought: ChatReasoning | undefined;
   let recentThought: ChatReasoning | undefined;
+  let messageOffset = 0;
   let separator = false;
   let partialAt = 0;
   let pending = Promise.resolve();
@@ -27,19 +28,19 @@ export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promis
   function publish(activity: ChatActivity) {
     send({ type: "activity", activity: structuredClone(activity) });
   }
-  function start() {
+  function start(offset = turn.answer.length) {
     const id = timeline.length;
     starts.set(id, Date.now());
-    return {id, offset: turn.answer.length, status: "running" as const};
+    return {id, offset, status: "running" as const};
   }
   function end(activity: ChatActivity, status: ChatActivity["status"]) {
     activity.status = status;
     activity.durationMs = Math.max(0, Date.now() - starts.get(activity.id)!);
     publish(activity);
   }
-  function reasoning(active: boolean, status: ChatActivity["status"] = "complete") {
+  function reasoning(active: boolean, status: ChatActivity["status"] = "complete", offset?: number) {
     if (active && !thought) {
-      thought = { ...start(), kind: "reasoning" };
+      thought = { ...start(offset), kind: "reasoning" };
       recentThought = thought;
       timeline.push(thought);
       publish(thought);
@@ -65,7 +66,9 @@ export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promis
   }
   async function handle(event: AgentEvent) {
     signal.throwIfAborted();
-    if (event.type === "message_update") {
+    if (event.type === "message_start" && event.message.role === "assistant") {
+      messageOffset = turn.answer.length;
+    } else if (event.type === "message_update") {
       const part = event.assistantMessageEvent;
       if (part.type === "text_delta") filter.push(part.delta, write, reasoning);
       if (part.type === "thinking_start" || part.type === "thinking_delta") reasoning(true);
@@ -76,10 +79,11 @@ export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promis
       }
     } else if (event.type === "message_end" && event.message.role === "assistant") {
       const { stopReason, usage } = event.message;
-      if (!recentThought && usage?.reasoning && usage.reasoning > 0) reasoning(true);
+      if (!recentThought && usage?.reasoning && usage.reasoning > 0) reasoning(true, "complete", messageOffset);
       reasoning(false, stopReason === "error" ? "error" : stopReason === "aborted" ? "stopped" : "complete");
       recentThought = undefined;
       write(filter.end());
+      messageOffset = turn.answer.length;
     } else if (event.type === "tool_execution_start") {
       callId = event.toolCallId;
       partialAt = 0;
@@ -107,6 +111,7 @@ export function trackActivity(turn: ChatTurn, emit: (event: ChatEvent) => Promis
       toolResult(tool, event.result, event.isError);
       end(tool, event.isError ? "error" : "complete");
       tool = undefined;
+      messageOffset = turn.answer.length;
     }
     await pending;
   }
