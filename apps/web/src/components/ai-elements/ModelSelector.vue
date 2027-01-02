@@ -24,6 +24,7 @@ const props = defineProps<{
   disabled: boolean
   refreshing: boolean
 }>()
+const emit = defineEmits<{ open: [] }>()
 const selectedModel = defineModel<string>('model', { required: true })
 const selectedEffort = defineModel<ChatThinkingEffort>('effort', { required: true })
 
@@ -80,7 +81,7 @@ const modelLabel = computed(() => {
 </script>
 
 <template>
-  <DropdownMenu>
+  <DropdownMenu @update:open="open => { if (open) emit('open') }">
     <DropdownMenuTrigger as-child>
       <InputGroupButton
         size="sm"

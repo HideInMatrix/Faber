@@ -47,6 +47,7 @@ const emit = defineEmits<{
   'update:permissionMode': [value: 'safe' | 'trusted' | 'dangerous']
   'update:selectedModel': [value: string]
   'update:thinkingEffort': [value: ChatThinkingEffort]
+  'refreshModels': []
   'openWorkspace': []
   'openSettings': []
 }>()
@@ -488,6 +489,7 @@ defineExpose({ focus })
             :allowed-efforts="allowedEfforts"
             :disabled="!!disabled || !!sending"
             :refreshing="!!refreshingModels"
+            @open="emit('refreshModels')"
             @update:model="emit('update:selectedModel', $event)"
             @update:effort="emit('update:thinkingEffort', $event)"
           />

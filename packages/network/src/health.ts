@@ -33,8 +33,12 @@ export async function probePublicService(base: string, instanceId: string, signa
       // Cancel unread bodies without awaiting cancellation-insensitive I/O.
       const cancelBody = () => { void response.body?.cancel().catch(() => {}); };
       if (bounded.aborted) { cancelBody(); bounded.throwIfAborted(); }
-      if (!response.ok) { cancelBody(); throw new PublicRouteError("http_error", `Public health returned HTTP ${response.status}`); }
-      if (!response.headers.get("content-type")?.includes("application/json")) { cancelBody(); throw new PublicRouteError("unexpected_content_type", "Public route did not return service health JSON"); }
+      // A 530 alone does not identify a tunnel failure. Accept only the
+      // explicit Cloudflare code and never include remote error text in logs.
+      const cloudflare530 = response.status === 530 && response.headers.get("server")?.toLowerCase() === "cloudflare";
+      const httpError = () => new PublicRouteError("http_error", `Public health returned HTTP ${response.status}`);
+      if (!response.ok && !cloudflare530) { cancelBody(); throw httpError(); }
+      if (response.ok && !response.headers.get("content-type")?.includes("application/json")) { cancelBody(); throw new PublicRouteError("unexpected_content_type", "Public route did not return service health JSON"); }
       let size = 0; const chunks: Uint8Array[] = [];
       const reader = response.body?.getReader();
       if (reader) {
@@ -47,6 +51,7 @@ export async function probePublicService(base: string, instanceId: string, signa
             bounded.throwIfAborted();
             if (done) break;
             size += value.length;
+            if (cloudflare530 && size > 256) throw httpError();
             if (size > 16384) throw new PublicRouteError("response_too_large", "Public health response exceeded limit");
             chunks.push(value);
           }
@@ -55,6 +60,12 @@ export async function probePublicService(base: string, instanceId: string, signa
           cancelReader();
           reader.releaseLock();
         }
+      }
+      if (cloudflare530) {
+        if (Buffer.concat(chunks).toString("utf8").trim() === "error code: 1033") {
+          throw new PublicRouteError("cloudflare_tunnel_unavailable", "Cloudflare HTTP 530 / 1033：当前域名没有可用的隧道连接。");
+        }
+        throw httpError();
       }
       let health: unknown;
       try { health = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
@@ -88,6 +99,7 @@ export async function waitForPublicService(base: string, instanceId: string, sig
   const code = lastError instanceof PublicRouteError ? lastError.code : "timeout";
   const details: Readonly<Record<string, string>> = {
     instance_mismatch: "公网域名指向其他服务实例。请检查隧道转发目标、公网域名绑定，以及是否仍有旧 Faber 实例运行。",
+    cloudflare_tunnel_unavailable: "请检查 Cloudflare Tunnel 的连接状态、域名绑定和 cloudflared 运行日志。",
     http_error: "公网地址返回了异常 HTTP 状态。请检查隧道的源站地址与端口是否指向当前本地 MCP 服务，并查看隧道日志。",
     unexpected_content_type: "公网地址返回的不是服务健康检查 JSON，可能是错误页、登录页或其他网站。请检查域名绑定、访问策略和转发目标。",
     invalid_json: "公网地址返回了无效的健康检查数据。请检查域名、反向代理及隧道转发目标。",

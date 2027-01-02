@@ -181,29 +181,43 @@ export class ChatService implements ChatControl {
     const workspace = this.workspace();
     const provider = this.#findProvider(data.provider);
     if (!provider || typeof data.model !== "string" || !data.model.trim() || typeof data.prompt !== "string" || !data.prompt.trim()
-      || typeof data.retry !== "boolean") {
+      || typeof data.retry !== "boolean" || (data.edit !== undefined && typeof data.edit !== "boolean")) {
       throw new Error("Invalid chat request");
     }
     const requestedMode = resolveToolMode(data);
     if (this.#active.has(thread)) throw new Error("请先停止生成");
-    const history = this.store.history(workspace, thread);
-    const last = history.at(-1);
-    if (workspace !== data.workspace || (last?.id ?? null) !== data.previous ||
-      (data.retry && last?.prompt !== data.prompt)) throw new Error("对话已变更，请重新打开。");
-    const sameModel = last?.provider === data.provider && last.model === data.model;
+    const isEdit = Boolean(data.edit);
+    const isReplace = data.retry || isEdit;
+    const fullHistory = this.store.history(workspace, thread);
+    if (workspace !== data.workspace) throw new Error("对话已变更，请重新打开。");
+    let targetTurn: ChatTurn | undefined;
+    let history: ChatTurn[];
+    if (isReplace) {
+      const replaceIndex = fullHistory.findIndex(item => item.id === data.previous);
+      if (replaceIndex < 0) throw new Error("对话已变更，请重新打开。");
+      targetTurn = fullHistory[replaceIndex]!;
+      if (data.retry && !isEdit && targetTurn.prompt !== data.prompt) throw new Error("对话已变更，请重新打开。");
+      history = fullHistory.slice(0, replaceIndex);
+    } else {
+      const last = fullHistory.at(-1);
+      if ((last?.id ?? null) !== data.previous) throw new Error("对话已变更，请重新打开。");
+      targetTurn = last;
+      history = fullHistory;
+    }
+    const sameModel = targetTurn?.provider === data.provider && targetTurn.model === data.model;
     const thinkingEffort: ChatThinkingEffort = data.thinkingEffort === undefined
-      ? (data.retry && sameModel ? last.thinkingEffort ?? "default" : "default")
+      ? (isReplace && sameModel ? targetTurn?.thinkingEffort ?? "default" : "default")
       : data.thinkingEffort;
     if (!["default", "none", "low", "medium", "high", "xhigh"].includes(thinkingEffort)) throw new Error("Invalid thinking effort");
-    // Regeneration reuses the original content, irrespective of client input.
-    const attachments = data.retry ? last?.attachments ?? [] : chatAttachments(data.attachments);
-    if (!data.retry && attachments.length) archiveFiles(workspace, thread, attachments, data.originals);
-    if (data.retry) history.pop();
+    // Regeneration and edit reuse the original attachments, irrespective of client input.
+    const attachments = isReplace ? targetTurn?.attachments ?? [] : chatAttachments(data.attachments);
+    if (!isReplace && attachments.length) archiveFiles(workspace, thread, attachments, data.originals);
     const stop = new AbortController();
     const signal = AbortSignal.any([stop.signal, disconnected]);
     const startedAt = Date.now();
     const turn: ChatTurn = { id: randomUUID(), prompt: data.prompt, answer: "", tools: [],
       ...(attachments.length ? { attachments } : {}),
+      createdAt: startedAt,
       provider: provider.id, model: data.model, thinkingEffort, status: "stopped" };
     const computer = new ChatComputerTurn(previousComputerTask(history, turn.prompt)?.previous_user_task ?? turn.prompt);
     const active = { stop, deleted: false, paths: attachments.flatMap(file => file.path ? [file.path] : []) };
@@ -269,9 +283,9 @@ export class ChatService implements ChatControl {
       }
       turn.durationMs = Math.max(0, Date.now() - startedAt);
       this.#active.delete(thread);
-      // Do not discard the original answer on a failed or cancelled regeneration.
-      if (!active.deleted && (!data.retry || turn.status === "complete" || turn.status === "length")) {
-        this.store.save(workspace, thread, turn, data.retry ? data.previous : null);
+      // Do not discard the original turns on a failed or cancelled regeneration or edit.
+      if (!active.deleted && (!isReplace || turn.status === "complete" || turn.status === "length")) {
+        this.store.save(workspace, thread, turn, isReplace ? data.previous : null);
       }
     }
     await emit({ type: "finish", status: turn.status, durationMs: turn.durationMs, ...(turn.error ? { error: turn.error } : {}),

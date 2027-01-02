@@ -29,8 +29,8 @@ const {
   workspace, thread, turns, draft, selected, thinkingEffort, allowedEfforts, options, model,
   browserChoice, choosingProfile, chooseBrowserProfile,
   pluginStatus, busy, sending, stopping, startedAt, refreshing, error, modelError,
-  load, refreshPluginStatus,
-  queued, sendAfterStop, sendNext, sendQueuedNow, removeQueued, deleting, inputDisabled, attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, stop,
+  load, refreshModels, refreshPluginStatus,
+  queued, sendAfterStop, sendNext, sendQueuedNow, removeQueued, deleting, inputDisabled, attachments, readingFiles, addFiles, changeWorkspace, setPermissionMode, send, retryTurn, editTurn, stop,
 } = useChat()
 
 const mentionLabels = computed(() => new Map(
@@ -201,6 +201,7 @@ onBeforeUnmount(() => unsubscribe?.())
           :refreshing-models="refreshing"
           @update:permission-mode="setPermissionMode"
           @update:selected-model="value => selected = value"
+          @refresh-models="refreshModels(true)"
           @submit="submit()"
           @stop="stop"
           @open-workspace="directory = workspace; workspaceVisible = true"
@@ -227,7 +228,19 @@ onBeforeUnmount(() => unsubscribe?.())
     <template v-else>
       <Conversation :key="thread" :busy="sending">
         <VirtualTurns v-slot="{ turn, index }" :turns="turns">
-          <Message role="user" :content="turn.prompt" :mention-labels="mentionLabels" :attachments="turn.attachments ?? []" @copy-path="path => copy(workspace + '/' + path)" />
+          <Message
+            role="user"
+            :content="turn.prompt"
+            :mention-labels="mentionLabels"
+            :attachments="turn.attachments ?? []"
+            :created-at="turn.createdAt"
+            :can-act="Boolean(turn.id && !busy && model && queued.length === 0)"
+            :has-later-turns="index < turns.length - 1"
+            @copy-path="path => copy(workspace + '/' + path)"
+            @copy-content="copy(turn.prompt)"
+            @retry="retryTurn(index)"
+            @edit="nextPrompt => editTurn(index, nextPrompt)"
+          />
           <Message
             role="assistant"
             :content="turn.activities?.length ? '' : turn.answer"
@@ -358,6 +371,7 @@ onBeforeUnmount(() => unsubscribe?.())
           :refreshing-models="refreshing"
           @update:permission-mode="setPermissionMode"
           @update:selected-model="value => selected = value"
+          @refresh-models="refreshModels(true)"
           @submit="submit()"
           @stop="stop"
           @open-workspace="directory = workspace; workspaceVisible = true"

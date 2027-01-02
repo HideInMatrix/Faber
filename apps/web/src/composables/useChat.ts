@@ -41,6 +41,9 @@ function keepDraft(state: Session) {
 function selectSession(next: Session) {
   keepDraft(current.value)
   drafts.delete(next.id)
+  if (models.value.length > 0 && !models.value.some(m => key(m) === next.selected)) {
+    next.selected = options.value[0]?.value ?? ''
+  }
   current.value = next
 }
 const deleting = reactive(new Set<string>())
@@ -120,18 +123,33 @@ watch(model, async (current, _, onCleanup) => {
 }, { flush: 'sync' })
 const message = (e: unknown) => e instanceof Error ? e.message : '操作失败，请重试。'
 
-async function refreshModels() {
-  if (refreshing.value) return
-  refreshing.value = true
-  modelError.value = ''
+let modelsRequest = 0
+async function refreshModels(silent = false) {
+  const request = ++modelsRequest
+  const showSpinner = !silent || !models.value.length
+  if (showSpinner) refreshing.value = true
+  if (!silent) modelError.value = ''
   try {
-    models.value = await chatApi.models()
-    if (!model.value) selected.value = options.value[0]?.value ?? ''
-    if (!models.value.length) modelError.value = '暂无可用模型，请前往设置配置模型服务商。'
+    const next = await chatApi.models()
+    if (request !== modelsRequest) return
+    models.value = next
+    const fallback = options.value[0]?.value ?? ''
+    if (!model.value) selected.value = fallback
+    for (const state of drafts.values()) {
+      if (!state.sending && !next.some(m => key(m) === state.selected)) {
+        state.selected = fallback
+      }
+    }
+    modelError.value = next.length ? '' : '暂无可用模型，请前往设置配置模型服务商。'
   } catch (e) {
-    modelError.value = message(e)
-    models.value = []
-  } finally { refreshing.value = false }
+    if (request !== modelsRequest) return
+    if (!silent || !models.value.length) {
+      modelError.value = message(e)
+      models.value = []
+    }
+  } finally {
+    if (request === modelsRequest) refreshing.value = false
+  }
 }
 
 async function refreshProviders() {
@@ -298,7 +316,7 @@ async function sendQueuedNow(index: number) {
   if (!models.value.some(m => key(m) === state.selected)) return
   if (!state.sending) {
     const [item] = state.queued.splice(index, 1)
-    if (item) await generate(state, item, false)
+    if (item) await generate(state, item)
     return
   }
   if (index > 0) {
@@ -317,20 +335,54 @@ async function sendQueuedNow(index: number) {
   }
 }
 
-async function send(retry = false) {
-  const previous = turns.value.at(-1)
-  const files = retry ? previous?.attachments ?? [] : attachments.value
-  const prompt = retry ? previous?.prompt : draft.value.trim() || (files.length ? t('请阅读并概括附件内容。') : '')
-  if (!prompt || !model.value || inputDisabled.value || !workspace.value || (retry && sending.value)) return
-  if (!retry) {
-    draft.value = ''
-    current.value.attachments = []
-    if (sending.value || queued.value.length) {
-      queued.value.push({ prompt, files })
-      return
-    }
+async function retryTurn(index = turns.value.length - 1) {
+  const targetTurn = turns.value[index]
+  if (
+    index < 0 || index >= turns.value.length || !targetTurn?.id
+    || sending.value || inputDisabled.value || !model.value || !workspace.value
+    || queued.value.length > 0
+  ) return
+  await generate(
+    current.value,
+    { prompt: targetTurn.prompt, files: targetTurn.attachments ?? [] },
+    { index, turnId: targetTurn.id, edit: false },
+  )
+}
+
+async function editTurn(index: number, nextPrompt: string) {
+  const trimmed = nextPrompt.trim()
+  const targetTurn = turns.value[index]
+  if (
+    !trimmed || index < 0 || index >= turns.value.length || !targetTurn?.id
+    || sending.value || inputDisabled.value || !model.value || !workspace.value
+    || queued.value.length > 0
+  ) return
+  if (trimmed === targetTurn.prompt) {
+    await retryTurn(index)
+    return
   }
-  await generate(current.value, { prompt, files }, retry)
+  await generate(
+    current.value,
+    { prompt: trimmed, files: targetTurn.attachments ?? [] },
+    { index, turnId: targetTurn.id, edit: true },
+  )
+}
+
+async function send(retry = false) {
+  if (retry) {
+    await retryTurn()
+    return
+  }
+  const files = attachments.value
+  const prompt = draft.value.trim() || (files.length ? t('请阅读并概括附件内容。') : '')
+  if (!prompt || !model.value || inputDisabled.value || !workspace.value) return
+  draft.value = ''
+  current.value.attachments = []
+  if (sending.value || queued.value.length) {
+    queued.value.push({ prompt, files })
+    return
+  }
+  await generate(current.value, { prompt, files })
 }
 
 // Resolve the previous turn only after its stream has finished and been saved.
@@ -339,24 +391,30 @@ function sendNext() { return advanceQueue(current.value) }
 function advanceQueue(state: Session) {
   if (state.sending || deleting.has(state.id) || !models.value.some(m => key(m) === state.selected)) return
   const next = state.queued.shift()
-  if (next) return generate(state, next, false)
+  if (next) return generate(state, next)
 }
 
-async function generate(state: Session, { prompt, files }: FollowUp, retry: boolean) {
+async function generate(
+  state: Session,
+  { prompt, files }: FollowUp,
+  replace?: { index: number; turnId: string; edit: boolean },
+) {
   const target = models.value.find(m => key(m) === state.selected)
   if (!target) return
   active.set(state.id, state)
-  const previous = state.turns.at(-1)
+  const isReplace = Boolean(replace)
+  const removedTurns = replace ? state.turns.slice(replace.index) : []
   const input = {
     provider: target.provider,
     model: target.model,
     thinkingEffort: state.thinkingEffort,
     workspace: workspace.value,
     thread: state.id,
-    previous: previous?.id ?? null,
-    retry,
+    previous: replace ? replace.turnId : (state.turns.at(-1)?.id ?? null),
+    retry: replace ? !replace.edit : false,
+    ...(replace?.edit ? { edit: true } : {}),
     prompt,
-    ...(!retry && files.length ? { attachments: files, originals: files.map(file => 'data' in file ? null : originals.get(toRaw(file))!) } : {}),
+    ...(!isReplace && files.length ? { attachments: files, originals: files.map(file => 'data' in file ? null : originals.get(toRaw(file))!) } : {}),
   }
   state.sending = true
   state.stopping = false
@@ -367,6 +425,7 @@ async function generate(state: Session, { prompt, files }: FollowUp, retry: bool
     ...(target.providerName ? { providerName: target.providerName } : {}),
     model: target.model,
     thinkingEffort: state.thinkingEffort,
+    createdAt: state.startedAt,
     id: '',
     prompt,
     ...(files.length ? { attachments: files } : {}),
@@ -374,7 +433,7 @@ async function generate(state: Session, { prompt, files }: FollowUp, retry: bool
     status: 'stopped',
     tools: [],
   }
-  if (retry) state.turns.pop()
+  if (replace) state.turns.splice(replace.index)
   state.turns.push(pending)
   const turn = state.turns.at(-1)!
   // Coalesce token bursts without reordering activity offsets or final status.
@@ -416,8 +475,8 @@ async function generate(state: Session, { prompt, files }: FollowUp, retry: bool
         else if (state.startedAt !== null) turn.durationMs = Math.max(0, Date.now() - state.startedAt)
         if (event.error) turn.error = event.error
         if (event.errorDetail) turn.errorDetail = event.errorDetail
-        if (retry && previous && (event.status === 'error' || event.status === 'stopped')) {
-          state.turns.splice(-1, 1, previous)
+        if (replace && removedTurns.length && (event.status === 'error' || event.status === 'stopped')) {
+          state.turns.splice(replace.index, state.turns.length - replace.index, ...removedTurns)
           if (event.status === 'error') state.error = [t(event.error ?? '模型生成失败'), event.errorDetail].filter(Boolean).join('\n')
           else toast.info(t('已停止'))
         }
@@ -427,14 +486,14 @@ async function generate(state: Session, { prompt, files }: FollowUp, retry: bool
     flush()
     if (active.get(state.id) !== state) return
     state.error = message(e)
-    if (!retry && !state.queued.length && !state.draft && !state.attachments.length && !state.readingFiles) {
+    if (!isReplace && !state.queued.length && !state.draft && !state.attachments.length && !state.readingFiles) {
       state.draft = prompt
       state.attachments = files
-    } else if (!retry) state.queued.unshift({ prompt, files })
+    } else if (!isReplace) state.queued.unshift({ prompt, files })
     try { state.turns = await chatApi.history(state.id) }
     catch {
-      state.turns.pop()
-      if (retry && previous) state.turns.push(previous)
+      if (replace) state.turns.splice(replace.index, state.turns.length - replace.index, ...removedTurns)
+      else state.turns.pop()
     }
   } finally {
     state.browserChoice = null
@@ -506,6 +565,8 @@ export function useChat() {
     testProvider,
     setPermissionMode,
     send,
+    retryTurn,
+    editTurn,
     stop,
   }
 }

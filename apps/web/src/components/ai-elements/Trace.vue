@@ -3,7 +3,6 @@ import {
   Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger,
   TraceDescription, TraceLine, TraceTitle,
 } from '@/components/ui/trace'
-import SpinnerAnimationRow from './SpinnerAnimationRow.vue'
 
 defineProps<{ expanded?: boolean; terminal?: boolean; title: string; detail?: string; status: string; running: boolean; failed: boolean }>()
 </script>
@@ -13,9 +12,8 @@ defineProps<{ expanded?: boolean; terminal?: boolean; title: string; detail?: st
     <TraceCollapsible v-slot="{ open }" :default-open="!!expanded">
       <TraceCollapsibleTrigger class="w-full rounded-md px-1.5 py-1 hover:bg-accent/60">
         <TraceLine v-bind="failed ? { status: 'error' as const } : running ? { status: 'running' as const } : {}" class="w-full flex-1 items-center text-xs leading-4">
-          <SpinnerAnimationRow v-if="running" :label="title" class="min-w-0 shrink-0" />
-          <TraceTitle v-else class="leading-4">
-            <span class="font-medium text-foreground">{{ title }}</span>
+          <TraceTitle class="leading-4">
+            <span class="font-medium" :class="running ? 'qc-thinking-shimmer' : 'text-foreground'">{{ title }}</span>
           </TraceTitle>
           <span
             v-if="detail"

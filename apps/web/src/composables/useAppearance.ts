@@ -2,16 +2,20 @@ import { ref } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
-const preferenceKey = 'faber-interface-appearance'
-export const darkAppearance = ref(false)
-let preference: 'light' | 'dark' | undefined
-let nativeAppearance = Promise.resolve()
+export type AppearanceMode = 'system' | 'light' | 'dark'
 
-function syncNativeTitlebar(dark: boolean) {
+const preferenceKey = 'faber-interface-appearance'
+export const appearanceMode = ref<AppearanceMode>('system')
+export const darkAppearance = ref(false)
+let nativeAppearance = Promise.resolve()
+let mediaQuery: MediaQueryList | undefined
+let listenerBound = false
+
+function syncNativeTitlebar(dark: boolean, mode: AppearanceMode) {
   // Only macOS uses a transparent native title bar. Other platforms keep
   // their window-manager decorations and the shared web toolbar.
   if (!isTauri() || !/Mac/i.test(navigator.platform)) return
-  const theme = preference ?? null
+  const theme = mode === 'system' ? null : mode
   nativeAppearance = nativeAppearance.then(async () => {
     const window = getCurrentWindow()
     await window.setTheme(theme)
@@ -21,25 +25,44 @@ function syncNativeTitlebar(dark: boolean) {
   })
 }
 
-function apply(dark: boolean) {
+function resolveDark(mode: AppearanceMode): boolean {
+  if (mode === 'dark') return true
+  if (mode === 'light') return false
+  mediaQuery ??= window.matchMedia('(prefers-color-scheme: dark)')
+  return mediaQuery.matches
+}
+
+function apply(mode: AppearanceMode) {
+  const dark = resolveDark(mode)
+  appearanceMode.value = mode
   darkAppearance.value = dark
   document.documentElement.classList.toggle('dark', dark)
-  syncNativeTitlebar(dark)
+  syncNativeTitlebar(dark, mode)
+}
+
+function onSystemChange() {
+  if (appearanceMode.value === 'system') apply('system')
 }
 
 export function initializeAppearance() {
+  let initial: AppearanceMode = 'system'
   try {
     const stored = window.localStorage.getItem(preferenceKey)
-    if (stored === 'light' || stored === 'dark') preference = stored
+    if (stored === 'light' || stored === 'dark' || stored === 'system') initial = stored
   } catch { /* Follow the system if storage is unavailable. */ }
-  const system = window.matchMedia('(prefers-color-scheme: dark)')
-  const sync = () => apply(preference === undefined ? system.matches : preference === 'dark')
-  sync()
-  system.addEventListener('change', sync)
+  mediaQuery ??= window.matchMedia('(prefers-color-scheme: dark)')
+  if (!listenerBound) {
+    mediaQuery.addEventListener('change', onSystemChange)
+    listenerBound = true
+  }
+  apply(initial)
+}
+
+export function setAppearance(mode: AppearanceMode) {
+  apply(mode)
+  try { window.localStorage.setItem(preferenceKey, mode) } catch { /* Keep the in-memory choice. */ }
 }
 
 export function toggleAppearance() {
-  preference = darkAppearance.value ? 'light' : 'dark'
-  apply(preference === 'dark')
-  try { window.localStorage.setItem(preferenceKey, preference) } catch { /* Keep the in-memory choice. */ }
+  setAppearance(darkAppearance.value ? 'light' : 'dark')
 }

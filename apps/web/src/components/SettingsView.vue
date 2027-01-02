@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { Eye, EyeOff, LoaderCircle, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import {
+  Boxes, Eye, EyeOff, KeyRound, LoaderCircle, Lock, Pencil, Plug, Plus, RefreshCw, Sparkles, Trash2,
+} from '@lucide/vue'
 import type { ChatProviderKind, ChatProviderSaveInput, ChatProviderView, SecretUpdate } from '@micromatrix/control-plane'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
@@ -15,9 +17,11 @@ import { t } from '@/composables/useLocale'
 import { streamPrivacyActive } from '@/lib/computer-stream'
 import { useChat } from '@/composables/useChat'
 
-const { providers, busy, refreshProviders, saveProvider, removeProvider, testProvider } = useChat()
+const { providers, options, busy, refreshProviders, refreshModels, saveProvider, removeProvider, testProvider } = useChat()
 
 const loading = ref(false)
+const modelsLoaded = ref(false)
+const testedCounts = reactive<Record<string, number>>({})
 const drawerOpen = ref(false)
 const saving = ref(false)
 const testing = ref(false)
@@ -58,14 +62,37 @@ const baseUrlPlaceholder = computed(() => ({
   'google-generative-ai': 'https://generativelanguage.googleapis.com/v1beta',
 })[form.value.kind])
 
+function kindShortLabel(kind: ChatProviderKind): string {
+  switch (kind) {
+    case 'openai-compatible': return t('OpenAI 兼容')
+    case 'openai-responses': return 'Responses'
+    case 'anthropic-messages': return 'Anthropic'
+    case 'google-generative-ai': return 'Gemini'
+    case 'ollama': return 'Ollama'
+  }
+}
+
+function providerModelCount(item: ChatProviderView): number | null {
+  if (!item.discoverModels) return item.models.length
+  if (testedCounts[item.id] !== undefined) return testedCounts[item.id]!
+  if (item.enabled && modelsLoaded.value) {
+    return options.value.filter(m => m.provider === item.id).length
+  }
+  return null
+}
+
 function parseModels(text: string): string[] {
   return [...new Set(text.split(/[\n,]/).map(item => item.trim()).filter(Boolean))]
 }
 
 async function refresh() {
   loading.value = true
-  try { await refreshProviders() }
-  finally { loading.value = false }
+  try {
+    await Promise.all([refreshProviders(), refreshModels()])
+    modelsLoaded.value = true
+  } finally {
+    loading.value = false
+  }
 }
 
 function startCreate() {
@@ -118,7 +145,7 @@ function buildPayload(): ChatProviderSaveInput {
     kind: form.value.kind,
     baseUrl: form.value.baseUrl.trim(),
     apiKey,
-    models: parseModels(form.value.modelsText),
+    models: form.value.kind === 'ollama' && form.value.discoverModels ? [] : parseModels(form.value.modelsText),
     discoverModels: form.value.discoverModels,
     enabled: form.value.enabled,
     vision: form.value.vision,
@@ -146,7 +173,9 @@ async function save() {
   formError.value = ''
   saving.value = true
   try {
+    const previousId = form.value.id
     await saveProvider(buildPayload())
+    if (previousId) delete testedCounts[previousId]
     toast.success(t('模型配置已保存'))
     drawerOpen.value = false
   } catch (e) {
@@ -169,6 +198,7 @@ async function toggleEnabled(item: ChatProviderView, enabled: boolean) {
       enabled,
       vision: item.vision,
     })
+    delete testedCounts[item.id]
   } catch (e) {
     toast.error(t(e instanceof Error ? e.message : String(e)))
   }
@@ -189,6 +219,8 @@ async function quickTest(item: ChatProviderView) {
       enabled: true,
       vision: item.vision,
     })
+    testedCounts[item.id] = result.models.length
+    void refreshModels(true)
     toast.success(t('连接成功，发现 {count} 个模型。', { count: result.models.length }))
   } catch (e) {
     toast.error(t(e instanceof Error ? e.message : String(e)))
@@ -245,15 +277,32 @@ onMounted(refresh)
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="text-sm font-medium text-foreground">{{ item.name }}</span>
-              <Badge>{{ kindOptions.find(option => option.value === item.kind)?.label }}</Badge>
-              <Badge v-if="item.hasApiKey">{{ t('已配置 API Key') }}</Badge>
-              <Badge v-if="item.vision">{{ t('视觉') }}</Badge>
-              <Badge :variant="item.enabled ? 'success' : 'default'">
+              <Badge class="gap-1">
+                <Plug :size="11" aria-hidden="true" />
+                <span>{{ kindShortLabel(item.kind) }}</span>
+              </Badge>
+              <Badge v-if="item.hasApiKey" class="gap-1" :title="t('已配置 API Key')">
+                <KeyRound :size="11" aria-hidden="true" />
+                <span>Key</span>
+              </Badge>
+              <Badge v-if="item.vision" class="gap-1">
+                <Eye :size="11" aria-hidden="true" />
+                <span>{{ t('视觉') }}</span>
+              </Badge>
+              <Badge :variant="item.enabled ? 'success' : 'default'" dot>
                 {{ t(item.enabled ? '已启用' : '已停用') }}
               </Badge>
             </div>
-            <div class="mt-0.5 truncate font-mono text-xs text-text-muted" :title="item.baseUrl">
-              {{ item.baseUrl }} · {{ t('{count} 个模型', { count: item.models.length }) }}{{ item.discoverModels ? ' · ' + t('自动发现') : '' }}
+            <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
+              <span class="truncate font-mono" :title="item.baseUrl">{{ item.baseUrl }}</span>
+              <span v-if="providerModelCount(item) !== null" class="inline-flex items-center gap-1">
+                <Boxes :size="12" aria-hidden="true" />
+                <span>{{ t('{count} 模型', { count: providerModelCount(item)! }) }}</span>
+              </span>
+              <span v-if="item.discoverModels" class="inline-flex items-center gap-1">
+                <Sparkles :size="12" aria-hidden="true" />
+                <span>{{ t('自动发现') }}</span>
+              </span>
             </div>
           </div>
 
@@ -286,9 +335,16 @@ onMounted(refresh)
       </div>
     </Card>
 
-    <p class="px-1 text-xs leading-5 text-text-muted">
-      {{ t('支持 Ollama、OpenAI 兼容接口、Responses、Anthropic Messages 和 Google Gemini。API Key 仅保存在本机配置文件中。') }}
-    </p>
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-1 text-xs text-text-muted">
+      <span class="inline-flex items-center gap-1.5">
+        <Plug :size="12" class="shrink-0" aria-hidden="true" />
+        <span>Ollama · OpenAI · Anthropic · Gemini</span>
+      </span>
+      <span class="inline-flex items-center gap-1.5">
+        <Lock :size="12" class="shrink-0" aria-hidden="true" />
+        <span>{{ t('密钥仅存本机') }}</span>
+      </span>
+    </div>
 
     <SideDrawer
       v-if="drawerOpen"
@@ -337,7 +393,10 @@ onMounted(refresh)
             </Button>
           </div>
           <div v-if="form.hasApiKey" class="flex items-center justify-between text-[11px] text-text-muted">
-            <span>{{ clearKey ? t('保存时将清除已保存的 API Key') : t('已保存 API Key，留空保留') }}</span>
+            <span class="inline-flex items-center gap-1">
+              <KeyRound :size="11" aria-hidden="true" />
+              <span>{{ clearKey ? t('保存后清除') : t('已保存，留空保留') }}</span>
+            </span>
             <button type="button" class="cursor-pointer border-0 bg-transparent p-0 text-muted-foreground underline hover:text-foreground" @click="clearKey = !clearKey; form.apiKey = ''">
               {{ clearKey ? t('撤销清除') : t('清除') }}
             </button>
@@ -345,30 +404,34 @@ onMounted(refresh)
         </div>
 
         <div class="flex items-center justify-between gap-3 rounded-xl bg-secondary px-3.5 py-2.5">
-          <div>
-            <div class="text-xs font-medium text-foreground">{{ t('自动拉取模型列表') }}</div>
-            <div class="text-[11px] text-text-muted">
-              {{ form.kind === 'ollama' ? t('通过 /api/tags 自动发现模型') : t('通过 /models 自动发现模型') }}
+          <div class="flex items-center gap-2">
+            <Sparkles :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div>
+              <div class="text-xs font-medium text-foreground">{{ t('自动发现') }}</div>
+              <div class="font-mono text-[11px] text-text-muted">{{ form.kind === 'ollama' ? '/api/tags' : '/models' }}</div>
             </div>
           </div>
-          <Switch v-model="form.discoverModels" :aria-label="t('自动拉取模型列表')" />
+          <Switch v-model="form.discoverModels" :aria-label="t('自动发现')" />
         </div>
 
-        <FormField :label="t('自定义模型（每行一个，可选）')">
+        <FormField v-if="form.kind !== 'ollama' || !form.discoverModels" :label="t('自定义模型')">
           <textarea
             v-model="form.modelsText"
             class="font-mono text-xs"
             rows="3"
-            :placeholder="form.kind === 'ollama' ? 'qwen3.5:9b' : 'model-name'"
+            :placeholder="t('每行一个模型 ID')"
           />
         </FormField>
 
         <div class="flex items-center justify-between gap-3 rounded-xl bg-secondary px-3.5 py-2.5">
-          <div>
-            <div class="text-xs font-medium text-foreground">{{ t('支持图片输入（视觉 / 截图）') }}</div>
-            <div class="text-[11px] text-text-muted">{{ t('开启后会将工具返回的截图传给模型') }}</div>
+          <div class="flex items-center gap-2">
+            <Eye :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div>
+              <div class="text-xs font-medium text-foreground">{{ t('视觉输入') }}</div>
+              <div class="text-[11px] text-text-muted">{{ t('支持图片与截图') }}</div>
+            </div>
           </div>
-          <Switch v-model="form.vision" :aria-label="t('支持图片输入（视觉 / 截图）')" />
+          <Switch v-model="form.vision" :aria-label="t('视觉输入')" />
         </div>
 
         <div class="flex items-center justify-between gap-3 rounded-xl bg-secondary px-3.5 py-2.5">
@@ -379,17 +442,31 @@ onMounted(refresh)
         <p v-if="formError" role="alert" class="text-xs text-danger">{{ t(formError) }}</p>
 
         <div v-if="testedModels.length" class="rounded-xl bg-secondary p-3">
-          <div class="mb-2 text-xs font-medium text-foreground">{{ t('发现的模型（点击可加入自定义列表）') }}</div>
+          <div class="mb-2 flex items-center gap-1.5 text-xs font-medium text-foreground">
+            <Boxes :size="13" class="text-muted-foreground" aria-hidden="true" />
+            <span>{{ t('发现的模型') }}</span>
+          </div>
           <div class="flex flex-wrap gap-1.5">
-            <button
-              v-for="id in testedModels.slice(0, 24)"
-              :key="id"
-              type="button"
-              class="cursor-pointer rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-foreground hover:bg-accent"
-              @click="addModelToList(id)"
-            >
-              + {{ id }}
-            </button>
+            <template v-if="form.kind === 'ollama' && form.discoverModels">
+              <span
+                v-for="id in testedModels.slice(0, 24)"
+                :key="id"
+                class="rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-foreground"
+              >
+                {{ id }}
+              </span>
+            </template>
+            <template v-else>
+              <button
+                v-for="id in testedModels.slice(0, 24)"
+                :key="id"
+                type="button"
+                class="cursor-pointer rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-foreground hover:bg-accent"
+                @click="addModelToList(id)"
+              >
+                + {{ id }}
+              </button>
+            </template>
           </div>
           <div v-if="testedModels.length > 24" class="mt-1.5 text-[11px] text-text-muted">
             {{ t('共 {count} 个模型', { count: testedModels.length }) }}

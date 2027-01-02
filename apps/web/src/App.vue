@@ -2,14 +2,21 @@
 import { t } from './composables/useLocale'
 import { computed, onMounted, onBeforeUnmount, provide, ref, watch } from 'vue'
 import { provideMarkdownProvider, useDarkDetector } from 'vue-stream-markdown'
-import { LoaderCircle, Menu, Moon, Sun } from '@lucide/vue'
+import { LoaderCircle, Menu, Monitor, Moon, Sun } from '@lucide/vue'
 import { useAppUpdater } from './composables/useAppUpdater'
 import { RouterView, useRoute, useRouter } from 'vue-router'
-import { darkAppearance, toggleAppearance } from './composables/useAppearance'
+import { appearanceMode, darkAppearance, setAppearance, type AppearanceMode } from './composables/useAppearance'
 import { approvalModalActive } from './components/ui/drawer/context'
 import { Toaster } from 'vue-sonner'
 import 'vue-sonner/style.css'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import Confirmation from './components/ai-elements/Confirmation.vue'
 import ComputerStreamPanel from './components/services/ComputerStreamPanel.vue'
 import AppSidebar from './components/AppSidebar.vue'
@@ -48,6 +55,17 @@ const pillDotClass = computed(() => {
 })
 
 watch(() => route.name, () => { if (workBody.value) workBody.value.scrollTop = 0 })
+
+const appearanceLabel = computed(() => {
+  if (appearanceMode.value === 'light') return t('浅色')
+  if (appearanceMode.value === 'dark') return t('深色')
+  return t('跟随系统')
+})
+function onSelectAppearance(value: unknown) {
+  if (value === 'light' || value === 'dark' || value === 'system') {
+    setAppearance(value as AppearanceMode)
+  }
+}
 
 const markdownDark = computed(() => darkAppearance.value)
 const markdownCssVariables = computed<Record<string, string>>(() => ({}))
@@ -130,16 +148,41 @@ provide(approvalModalActive, computed(() => Boolean(activePermissionRequest.valu
         <div class="flex shrink-0 items-center gap-1.5">
           <ComputerStreamPanel />
           <div id="page-actions" class="flex items-center gap-1.5 empty:hidden" />
-          <Button
-            variant="subtle"
-            size="icon"
-            class="size-8"
-            :aria-label="t(darkAppearance ? '切换浅色模式' : '切换深色模式')"
-            :title="t(darkAppearance ? '切换浅色模式' : '切换深色模式')"
-            @click="toggleAppearance"
-          >
-            <Sun v-if="darkAppearance" :size="14" aria-hidden="true" /><Moon v-else :size="14" aria-hidden="true" />
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button
+                variant="subtle"
+                size="icon"
+                class="size-8"
+                :aria-label="t('外观模式') + ' · ' + appearanceLabel"
+                :title="t('外观模式') + ' · ' + appearanceLabel"
+              >
+                <Monitor v-if="appearanceMode === 'system'" :size="14" aria-hidden="true" />
+                <Moon v-else-if="appearanceMode === 'dark'" :size="14" aria-hidden="true" />
+                <Sun v-else :size="14" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              :collision-padding="8"
+              class="z-50 min-w-36 rounded-xl border border-border bg-card p-1 text-foreground shadow-[0_10px_28px_rgba(0,0,0,0.12)]"
+            >
+              <DropdownMenuRadioGroup :model-value="appearanceMode" @update:model-value="onSelectAppearance">
+                <DropdownMenuRadioItem value="light" class="cursor-pointer rounded-lg text-xs">
+                  <Sun class="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span>{{ t('浅色') }}</span>
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="dark" class="cursor-pointer rounded-lg text-xs">
+                  <Moon class="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span>{{ t('深色') }}</span>
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="system" class="cursor-pointer rounded-lg text-xs">
+                  <Monitor class="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span>{{ t('跟随系统') }}</span>
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </header>
 

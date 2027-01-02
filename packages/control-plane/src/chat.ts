@@ -118,6 +118,7 @@ export interface ChatTurn extends ChatModel {
   activities?: ChatActivity[];
   thinkingEffort?: ChatThinkingEffort;
   attachments?: ChatAttachment[];
+  createdAt?: number;
   id: string;
   prompt: string;
   answer: string;
@@ -137,6 +138,7 @@ export interface ChatInput extends ChatModel {
   thread: string;
   previous: string | null;
   retry: boolean;
+  edit?: boolean;
   prompt: string;
   /** Legacy clients can still explicitly restrict a turn. New clients omit both fields. */
   readWorkspace?: boolean;

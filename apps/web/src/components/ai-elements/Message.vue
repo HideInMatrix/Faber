@@ -1,23 +1,33 @@
 <script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { Message, MessageContent, MessageFooter } from '@/components/ui/message'
 import { CodeBlock, CodeBlockContent } from '@/components/ui/code-block'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
-import { Copy } from '@lucide/vue'
+import { Check, Copy, Pencil, RefreshCw } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import FaberMark from '@/components/FaberMark.vue'
 import type { ChatTurn } from '@micromatrix/control-plane'
-import { t } from '@/composables/useLocale'
+import { useLocale } from '@/composables/useLocale'
+import { formatFullTimestamp, formatRelativeTime, useRelativeClock } from '@/lib/relative-time'
 import AttachmentPreview from './AttachmentPreview.vue'
 import SpinnerAnimationRow from './SpinnerAnimationRow.vue'
 import ChatMarkdown from '../chat/ChatMarkdown.vue'
 
-defineEmits<{ copyPath: [path: string] }>()
+const emit = defineEmits<{
+  copyPath: [path: string]
+  copyContent: []
+  retry: []
+  edit: [prompt: string]
+}>()
 
-defineProps<{
+const props = defineProps<{
   role: 'user' | 'assistant'
   content?: string
   mentionLabels?: ReadonlyMap<string, string>
   attachments?: ChatTurn['attachments']
+  createdAt?: number | undefined
+  canAct?: boolean | undefined
+  hasLaterTurns?: boolean | undefined
   model?: string
   streaming?: boolean
   stopping?: boolean
@@ -26,25 +36,190 @@ defineProps<{
   error?: string
   errorDetail?: string
 }>()
+
+const { dateLocale, t } = useLocale()
+const now = useRelativeClock()
+
+const relativeTime = computed(() =>
+  props.createdAt !== undefined && Number.isFinite(props.createdAt)
+    ? formatRelativeTime(props.createdAt, now.value, dateLocale.value)
+    : '',
+)
+const fullTimestamp = computed(() =>
+  props.createdAt !== undefined && Number.isFinite(props.createdAt)
+    ? formatFullTimestamp(props.createdAt, dateLocale.value)
+    : '',
+)
+const isoTimestamp = computed(() =>
+  props.createdAt !== undefined && Number.isFinite(props.createdAt)
+    ? new Date(props.createdAt).toISOString()
+    : undefined,
+)
+
+const copied = ref(false)
+let copyTimer: number | undefined
+function onCopyContent() {
+  emit('copyContent')
+  copied.value = true
+  if (copyTimer !== undefined && typeof window !== 'undefined') window.clearTimeout(copyTimer)
+  if (typeof window !== 'undefined') {
+    copyTimer = window.setTimeout(() => {
+      copied.value = false
+      copyTimer = undefined
+    }, 1500)
+  }
+}
+
+const editing = ref(false)
+const editDraft = ref('')
+const editInput = ref<HTMLTextAreaElement | null>(null)
+const canSubmitEdit = computed(() => Boolean(props.canAct && editDraft.value.trim()))
+
+function resizeEditor() {
+  const el = editInput.value
+  if (!el) return
+  el.style.height = 'auto'
+  el.style.height = `${el.scrollHeight}px`
+}
+
+async function startEdit() {
+  if (!props.canAct) return
+  editDraft.value = props.content ?? ''
+  editing.value = true
+  await nextTick()
+  const el = editInput.value
+  if (!el) return
+  resizeEditor()
+  el.focus()
+  el.setSelectionRange(el.value.length, el.value.length)
+}
+
+function cancelEdit() {
+  editing.value = false
+  editDraft.value = ''
+}
+
+function submitEdit() {
+  const trimmed = editDraft.value.trim()
+  if (!trimmed || !props.canAct) return
+  editing.value = false
+  emit('edit', trimmed)
+}
+
+function onEditKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    cancelEdit()
+    return
+  }
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault()
+    submitEdit()
+  }
+}
+
+onBeforeUnmount(() => {
+  if (copyTimer !== undefined && typeof window !== 'undefined') window.clearTimeout(copyTimer)
+})
 </script>
 
 <template>
-  <Message v-if="role === 'user'" align="end" class="mb-7">
-    <MessageContent class="items-end">
-      <Bubble align="end" variant="muted" class="max-w-[82%]">
-        <BubbleContent class="max-w-full rounded-2xl border-0 bg-[oklch(var(--qc-chat-bubble))] px-4 py-3 text-[14.5px] leading-[1.65] text-foreground [overflow-wrap:anywhere] [&_.chat-markdown>*:first-child]:mt-0 [&_.chat-markdown>*:last-child]:mb-0">
-          <div v-for="(file, index) in attachments" :key="index" class="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <AttachmentPreview :file="file" />
-            <span v-if="file.missing">{{ t('文件已移动或修改') }}</span>
-            <Button v-else-if="file.path" size="icon" variant="ghost" class="size-6 shrink-0"
-              :title="t('复制文件路径') + ' · ' + file.path" :aria-label="t('复制文件路径')" @click="$emit('copyPath', file.path)">
-              <Copy :size="13" />
+  <Message v-if="role === 'user'" align="end" class="group/user-msg mb-5">
+    <MessageContent class="items-end gap-1.5">
+      <div
+        v-if="editing"
+        class="w-full max-w-[82%] rounded-2xl border border-border bg-card p-3 shadow-xs"
+      >
+        <div v-for="(file, index) in attachments" :key="index" class="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <AttachmentPreview :file="file" />
+          <span v-if="file.missing">{{ t('文件已移动或修改') }}</span>
+        </div>
+        <textarea
+          ref="editInput"
+          v-model="editDraft"
+          rows="1"
+          :aria-label="t('编辑消息')"
+          class="max-h-[40vh] w-full resize-none overflow-y-auto bg-transparent text-[14.5px] leading-[1.65] text-foreground outline-none placeholder:text-muted-foreground"
+          @input="resizeEditor"
+          @keydown="onEditKeydown"
+        />
+        <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+          <p v-if="hasLaterTurns" class="m-0 text-xs text-muted-foreground">
+            {{ t('编辑后将重新生成后续回复') }}
+          </p>
+          <span v-else />
+          <div class="flex items-center gap-1.5">
+            <Button size="sm" variant="ghost" class="h-7 px-2.5 text-xs" @click="cancelEdit">
+              {{ t('取消') }}
+            </Button>
+            <Button size="sm" class="h-7 px-3 text-xs" :disabled="!canSubmitEdit" @click="submitEdit">
+              {{ t('发送') }}
             </Button>
           </div>
-          <ChatMarkdown v-if="content" :source="content" :mention-labels="mentionLabels" />
-          <slot v-else />
-        </BubbleContent>
-      </Bubble>
+        </div>
+      </div>
+      <template v-else>
+        <Bubble align="end" variant="muted" class="max-w-[82%]">
+          <BubbleContent class="max-w-full rounded-2xl border-0 bg-[oklch(var(--qc-chat-bubble))] px-4 py-3 text-[14.5px] leading-[1.65] text-foreground [overflow-wrap:anywhere] [&_.chat-markdown>*:first-child]:mt-0 [&_.chat-markdown>*:last-child]:mb-0">
+            <div v-for="(file, index) in attachments" :key="index" class="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <AttachmentPreview :file="file" />
+              <span v-if="file.missing">{{ t('文件已移动或修改') }}</span>
+              <Button v-else-if="file.path" size="icon" variant="ghost" class="size-6 shrink-0"
+                :title="t('复制文件路径') + ' · ' + file.path" :aria-label="t('复制文件路径')" @click="emit('copyPath', file.path)">
+                <Copy :size="13" />
+              </Button>
+            </div>
+            <ChatMarkdown v-if="content" :source="content" :mention-labels="mentionLabels" />
+            <slot v-else />
+          </BubbleContent>
+        </Bubble>
+        <div
+          class="flex items-center justify-end gap-0.5 pr-1 text-[11px] leading-none text-text-muted transition-opacity duration-150 group-hover/user-msg:opacity-100 group-focus-within/user-msg:opacity-100 max-sm:opacity-100"
+          :class="copied ? 'opacity-100' : 'opacity-0'"
+        >
+          <time
+            v-if="relativeTime"
+            :datetime="isoTimestamp"
+            :title="fullTimestamp"
+            class="mr-1 tabular-nums text-[11px] text-text-muted"
+          >
+            {{ relativeTime }}
+          </time>
+          <Button
+            size="icon"
+            variant="ghost"
+            class="size-6 text-text-muted hover:text-foreground"
+            :disabled="!canAct"
+            :title="t('重试')"
+            :aria-label="t('重试')"
+            @click="emit('retry')"
+          >
+            <RefreshCw :size="13" aria-hidden="true" />
+          </Button>
+          <Button
+            size="icon"
+            variant="ghost"
+            class="size-6 text-text-muted hover:text-foreground"
+            :disabled="!canAct"
+            :title="t('编辑')"
+            :aria-label="t('编辑')"
+            @click="startEdit"
+          >
+            <Pencil :size="13" aria-hidden="true" />
+          </Button>
+          <Button
+            size="icon"
+            variant="ghost"
+            class="size-6 text-text-muted hover:text-foreground"
+            :title="copied ? t('已复制') : t('复制')"
+            :aria-label="copied ? t('已复制') : t('复制')"
+            @click="onCopyContent"
+          >
+            <Check v-if="copied" :size="13" aria-hidden="true" />
+            <Copy v-else :size="13" aria-hidden="true" />
+          </Button>
+        </div>
+      </template>
     </MessageContent>
   </Message>
   <Message v-else class="mb-8">

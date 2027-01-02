@@ -161,7 +161,8 @@ export class SqliteChatStore implements ChatStore {
     if (!workspace || !existsSync(workspace)) return [];
     this.#open(workspace);
     const turns = records(workspace, thread);
-    return (limit < 0 ? turns : turns.slice(Math.max(0, turns.length - limit))).map(({ updated: _, ...turn }) => {
+    return (limit < 0 ? turns : turns.slice(Math.max(0, turns.length - limit))).map(({ updated, ...turn }) => {
+      if (turn.createdAt === undefined && Number.isFinite(updated)) turn.createdAt = updated;
       if (turn.attachments?.length) checkFiles(workspace, thread, turn.attachments);
       for (const item of turn.activities ?? []) {
         if (item.kind === "reasoning") delete item.tokens;
@@ -178,14 +179,22 @@ export class SqliteChatStore implements ChatStore {
   save(workspace: string, thread: string, turn: ChatTurn, replace: string | null) {
     const db = this.#open(workspace);
     const turns = records(workspace, thread);
-    const next = { ...turn, updated: Date.now() };
+    const now = Date.now();
+    const next: StoredTurn = { ...turn, createdAt: turn.createdAt ?? now, updated: now };
+    let orphaned: string[] = [];
     if (replace) {
-      if (turns.at(-1)?.id !== replace) throw new Error("对话已变更，请重新打开。");
-      turns.pop();
+      const index = turns.findIndex(item => item.id === replace);
+      if (index < 0) throw new Error("对话已变更，请重新打开。");
+      const dropped = turns.splice(index);
+      const retained = new Set(
+        [...turns, next].flatMap(item => item.attachments?.flatMap(file => file.path ? [file.path] : []) ?? []),
+      );
+      orphaned = dropped.flatMap(item => item.attachments?.flatMap(file => file.path && !retained.has(file.path) ? [file.path] : []) ?? []);
     }
     turns.push(next);
     writeRecords(workspace, thread, turns);
     indexThread(db, thread, turns, lstatSync(join(this.#current!.root, thread, transcript)).mtimeMs);
+    if (orphaned.length) removeFiles(workspace, thread, orphaned);
   }
 
   remove(workspace: string, thread: string, pendingPaths: string[] = []) {

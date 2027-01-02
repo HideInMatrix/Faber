@@ -118,16 +118,11 @@ export class OllamaProvider implements ChatProvider {
 
   async models(signal: AbortSignal): Promise<string[]> {
     if (!this.#discoverModels) return [...this.#manualModels];
-    try {
-      const data = await this.#request("tags", signal) as { models?: Array<{ name?: string }> };
-      const discovered = Array.isArray(data?.models)
-        ? data.models.map(item => typeof item?.name === "string" ? item.name : "")
-        : [];
-      return uniqueStrings([...this.#manualModels, ...discovered]);
-    } catch (error) {
-      if (this.#manualModels.length) return [...this.#manualModels];
-      throw error;
-    }
+    const data = await this.#request("tags", signal) as { models?: Array<{ name?: string }> };
+    const discovered = Array.isArray(data?.models)
+      ? data.models.map(item => typeof item?.name === "string" ? item.name : "")
+      : [];
+    return uniqueStrings(discovered);
   }
 
   async #capabilities(name: string, signal: AbortSignal) {

@@ -229,6 +229,45 @@ body {
 @keyframes qc-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes qc-backdrop-out { from { opacity: 1; } to { opacity: 0; } }
 
+/* Thinking label shimmer & cross-fade transitions */
+.qc-thinking-shimmer {
+  color: oklch(var(--muted-foreground));
+  background-image: linear-gradient(
+    90deg,
+    oklch(var(--muted-foreground)) 0%,
+    oklch(var(--muted-foreground)) 36%,
+    color-mix(in oklab, oklch(var(--muted-foreground)) 35%, oklch(var(--background))) 50%,
+    oklch(var(--muted-foreground)) 64%,
+    oklch(var(--muted-foreground)) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: qc-thinking-shimmer 2.1s linear infinite;
+}
+:root.dark .qc-thinking-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    oklch(var(--muted-foreground)) 0%,
+    oklch(var(--muted-foreground)) 36%,
+    oklch(var(--foreground)) 50%,
+    oklch(var(--muted-foreground)) 64%,
+    oklch(var(--muted-foreground)) 100%
+  );
+}
+@keyframes qc-thinking-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -120% 0; }
+}
+.qc-thinking-label-enter-active,
+.qc-thinking-label-leave-active {
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+.qc-thinking-label-enter-from { opacity: 0; transform: translateY(2px); }
+.qc-thinking-label-leave-to { opacity: 0; transform: translateY(-2px); }
+
 @media (prefers-reduced-motion: reduce) {
   #app *, .qc-drawer, .qc-drawer::backdrop { animation: none !important; transition: none !important; }
+  .qc-thinking-shimmer { -webkit-text-fill-color: currentColor; background: none; }
 }
