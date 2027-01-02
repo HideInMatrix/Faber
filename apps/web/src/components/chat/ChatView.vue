@@ -22,6 +22,7 @@ import Conversation from '../ai-elements/Conversation.vue'
 import Message from '../ai-elements/Message.vue'
 import { MENTION_PATTERN } from '../ai-elements/wysiwyg'
 import ToolCallGroup from '../ai-elements/ToolCallGroup.vue'
+import type { ThinkingPhase } from '../ai-elements/thinkingPhase'
 import BuiltinSetupConfirmation from './BuiltinSetupConfirmation.vue'
 import PromptInput from '../ai-elements/PromptInput.vue'
 
@@ -48,6 +49,12 @@ function hasActiveProcessOnly(turn: ChatTurn) {
   if (activities.some(item => item.status === 'running')) return true
   const lastOffset = activities.reduce((max, item) => Math.max(max, Math.min(item.offset, turn.answer.length)), 0)
   return !turn.answer.slice(lastOffset).trim()
+}
+
+function streamingPhase(turn: ChatTurn): ThinkingPhase {
+  if (stopping.value) return 'stopping'
+  if (turn.answer.trim()) return 'responding'
+  return 'thinking'
 }
 
 const workspaceVisible = ref(false)
@@ -252,6 +259,7 @@ onBeforeUnmount(() => unsubscribe?.())
             :model="turn.model"
             :streaming="sending && index === turns.length - 1"
             :stopping="stopping"
+            :streaming-phase="streamingPhase(turn)"
             :hide-streaming-indicator="sending && index === turns.length - 1 && hasActiveProcessOnly(turn)"
             :status="turn.status"
             v-bind="{ ...(turn.error && { error: turn.error }), ...(turn.errorDetail && { errorDetail: turn.errorDetail }) }"

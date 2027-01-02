@@ -267,7 +267,67 @@ body {
 .qc-thinking-label-enter-from { opacity: 0; transform: translateY(2px); }
 .qc-thinking-label-leave-to { opacity: 0; transform: translateY(-2px); }
 
+/* Deterministic phase-bound activity indicators */
+.qc-phase-think {
+  transform-origin: 9px 9px;
+  animation: qc-phase-think 1.8s ease-in-out infinite;
+}
+@keyframes qc-phase-think {
+  0%, 100% { transform: scale(0.84); opacity: 0.62; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+
+.qc-phase-radar {
+  transform-origin: 9px 9px;
+  animation: qc-phase-radar 1.6s ease-out infinite;
+}
+.qc-phase-radar-delayed {
+  animation-delay: 0.8s;
+}
+@keyframes qc-phase-radar {
+  0% { transform: scale(0.42); opacity: 0.85; }
+  100% { transform: scale(1.32); opacity: 0; }
+}
+
+.qc-phase-orbit {
+  transform-origin: 9px 9px;
+  animation: qc-phase-orbit 1.15s linear infinite;
+}
+@keyframes qc-phase-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.qc-phase-approval-halo {
+  transform-origin: 9px 9px;
+  animation: qc-phase-approval-halo 1.7s ease-in-out infinite;
+}
+.qc-phase-approval-core {
+  transform-origin: 9px 9px;
+  animation: qc-phase-approval-core 1.7s ease-in-out infinite;
+}
+@keyframes qc-phase-approval-halo {
+  0%, 100% { transform: scale(0.86); opacity: 0.14; }
+  50% { transform: scale(1.08); opacity: 0.34; }
+}
+@keyframes qc-phase-approval-core {
+  0%, 100% { opacity: 0.78; }
+  50% { opacity: 1; }
+}
+
+.qc-phase-wave {
+  animation: qc-phase-wave 1.15s ease-in-out infinite;
+}
+.qc-phase-wave-2 { animation-delay: 0.16s; }
+.qc-phase-wave-3 { animation-delay: 0.32s; }
+@keyframes qc-phase-wave {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-2.4px); opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   #app *, .qc-drawer, .qc-drawer::backdrop { animation: none !important; transition: none !important; }
   .qc-thinking-shimmer { -webkit-text-fill-color: currentColor; background: none; }
+  .qc-phase-radar { opacity: 0.35; }
+  .qc-phase-wave { opacity: 0.85; }
 }

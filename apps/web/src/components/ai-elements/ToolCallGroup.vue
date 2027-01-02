@@ -14,6 +14,7 @@ import Reasoning from './Reasoning.vue'
 import Task from './Task.vue'
 import ThinkingDots from './ThinkingDots.vue'
 import Tool from './Tool.vue'
+import { classifyActivityPhase, classifyToolPhase, type ThinkingPhase } from './thinkingPhase'
 import { formatWorkDuration, toolLabel } from './toolLabel'
 
 const props = defineProps<{
@@ -184,6 +185,31 @@ const activeHeadline = computed(() => {
   return t('正在思考')
 })
 
+const activePhase = computed<ThinkingPhase>(() => {
+  if (props.stopping) return 'stopping'
+  if (runningTool.value) return classifyToolPhase(runningTool.value)
+  if (props.activities.some(item => item.kind === 'reasoning' && item.status === 'running')) return 'thinking'
+  if (split.value.finalAnswer.trim()) return 'responding'
+  return 'thinking'
+})
+
+function stepPhase(part: ProcessPart): ThinkingPhase {
+  if (props.stopping) return 'stopping'
+  if (typeof part === 'string') return 'responding'
+  if (Array.isArray(part)) {
+    let target: ChatToolActivity | undefined
+    for (let i = part.length - 1; i >= 0; i--) {
+      if (part[i]?.status === 'running') {
+        target = part[i]
+        break
+      }
+    }
+    target ??= part.at(-1)
+    return target ? classifyToolPhase(target) : 'executing'
+  }
+  return classifyActivityPhase(part)
+}
+
 const elapsedMs = computed<number | undefined>(() => {
   if (props.streaming) {
     const start = props.startedAt ?? fallbackStart.value ?? now.value
@@ -262,7 +288,7 @@ function publicContext(next: ProcessPart | undefined) {
         class="group/process inline-flex max-w-full items-center gap-2 rounded-lg border-0 bg-transparent px-0.5 py-1 text-left text-[13px] leading-5 text-muted-foreground outline-none transition-colors enabled:cursor-pointer enabled:hover:text-foreground disabled:cursor-default disabled:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <template v-if="showActiveHeader">
-          <ThinkingDots :size="16" :paused="Boolean(stopping)" class="shrink-0" />
+          <ThinkingDots :size="16" :phase="activePhase" :paused="Boolean(stopping)" class="shrink-0" />
           <Transition name="qc-thinking-label" mode="out-in">
             <span
               :key="activeHeadline"
@@ -315,7 +341,7 @@ function publicContext(next: ProcessPart | undefined) {
                 :style="{ transform: 'translateY(' + row.start + 'px)' }"
               >
                 <template #icon>
-                  <ThinkingDots v-if="stepStatus(part) === 'running'" :size="13" :paused="Boolean(stopping)" />
+                  <ThinkingDots v-if="stepStatus(part) === 'running'" :size="13" :phase="stepPhase(part)" :paused="Boolean(stopping)" />
                   <component :is="stepIcon(part)" v-else :size="13" />
                 </template>
                 <ChatMarkdown v-if="typeof part === 'string'" :source="part" :streaming="streaming && row.index === visibleParts.length - 1" class="px-1 py-0.5 text-[13px] text-muted-foreground" />

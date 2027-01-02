@@ -11,6 +11,7 @@ import { useLocale } from '@/composables/useLocale'
 import { formatFullTimestamp, formatRelativeTime, useRelativeClock } from '@/lib/relative-time'
 import AttachmentPreview from './AttachmentPreview.vue'
 import SpinnerAnimationRow from './SpinnerAnimationRow.vue'
+import type { ThinkingPhase } from './thinkingPhase'
 import ChatMarkdown from '../chat/ChatMarkdown.vue'
 
 const emit = defineEmits<{
@@ -31,6 +32,7 @@ const props = defineProps<{
   model?: string
   streaming?: boolean
   stopping?: boolean
+  streamingPhase?: ThinkingPhase | undefined
   hideStreamingIndicator?: boolean
   status?: ChatTurn['status']
   error?: string
@@ -232,7 +234,11 @@ onBeforeUnmount(() => {
         <ChatMarkdown v-if="content" :source="content" :streaming="Boolean(streaming)" class="min-w-0 pt-[1.5px] text-[14.5px]" />
         <slot />
         <div v-if="streaming && !hideStreamingIndicator" role="status" class="flex min-h-7 items-center">
-          <SpinnerAnimationRow :label="stopping ? t('正在停止') : t('正在生成')" :stopping="Boolean(stopping)" />
+          <SpinnerAnimationRow
+            :label="stopping ? t('正在停止') : t('正在生成')"
+            :phase="stopping ? 'stopping' : (streamingPhase ?? (content ? 'responding' : 'thinking'))"
+            :stopping="Boolean(stopping)"
+          />
         </div>
         <template v-else-if="!streaming">
           <div v-if="status === 'error'" role="alert" class="mt-1 min-w-0 text-sm text-danger">
